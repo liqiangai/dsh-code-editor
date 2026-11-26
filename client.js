@@ -1,0 +1,1508 @@
+// dsh-code-editor — browser half.
+//
+// A right-sidebar tab type that opens a VS Code-style editor for the Session
+// workspace: file tree, tabs, syntax highlighting, quick open and save.
+// Only `react` and browser APIs are used; no @deepseek-ai/* imports, no build step.
+
+window.__ModuleLoader__.load({
+  id: 'dsh-code-editor',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
+
+    const NS = 'dsh-code-editor'
+    const TYPE_ID = 'dsh-code-editor'
+    const KIND = 'code-editor'
+    const ROUTE_PREFIX = 'plugins/dsh-code-editor/'
+    const STORAGE_PREFIX = 'dsh-code-editor.v1.'
+    const HIGHLIGHT_LIMIT = 160000
+    const INDENT = '  '
+
+    /* ------------------------------------------------------------------ */
+    /* Dictionaries                                                        */
+    /* ------------------------------------------------------------------ */
+
+    const ZH = {
+      'type.label': '代码编辑器',
+      'guide.title': '代码编辑器',
+      'guide.description': '浏览工作区并编辑文件',
+      'panel.root': '工作区',
+      'panel.rootPlaceholder': '输入绝对路径',
+      'panel.open': '打开',
+      'panel.reset': '会话目录',
+      'panel.refresh': '刷新',
+      'panel.newFile': '新建文件',
+      'panel.newFileName': '文件名（相对工作区）',
+      'panel.empty': '在左侧选择文件开始编辑',
+      'panel.noRoot': '没有可用的工作区目录',
+      'panel.loading': '加载中…',
+      'panel.retry': '重试',
+      'panel.save': '保存',
+      'panel.saving': '保存中…',
+      'panel.saved': '已保存',
+      'panel.unsaved': '未保存',
+      'panel.close': '关闭',
+      'panel.closeDirty': '有未保存的修改，关闭会丢失。确定关闭吗？',
+      'panel.stale': '文件在磁盘上已变化',
+      'panel.staleReload': '重新加载',
+      'panel.staleOverwrite': '强制保存',
+      'panel.binary': '二进制文件无法编辑',
+      'panel.tooLarge': '文件过大，无法在此编辑',
+      'panel.err': '操作失败：{message}',
+      'panel.truncated': '目录条目过多，仅显示前 {count} 项',
+      'panel.hidden': '隐藏文件',
+      'tree.empty': '空目录',
+      'tree.refresh': '刷新目录',
+      'quick.title': '快速打开',
+      'quick.placeholder': '按文件名搜索…',
+      'quick.empty': '没有匹配的文件',
+      'quick.hint': '↑↓ 选择 · Enter 打开 · Esc 关闭',
+      'status.line': '第 {line} 行，第 {col} 列',
+      'status.spaces': '空格: 2',
+      'status.utf8': 'UTF-8',
+      'status.lf': 'LF',
+      'status.crlf': 'CRLF',
+      'status.dirty': '未保存',
+      'status.tabs': '{count} 个标签',
+      'mode.label': '查看方式',
+      'mode.code': '代码编辑器',
+      'mode.markdown': 'Markdown 编辑器',
+      'mode.text': '文本编辑器',
+      'mode.preview': 'Markdown 预览',
+      'mode.switch': '切换查看方式',
+      'type.file': '文件',
+      'error.outside-root': '路径超出了工作区范围',
+      'error.not-found': '文件或目录不存在',
+      'error.not-directory': '目标不是目录',
+      'error.not-file': '目标不是文件',
+      'error.binary': '二进制文件无法编辑',
+      'error.too-large': '文件过大',
+      'error.stale': '文件已变化，请重新加载或强制保存',
+      'error.invalid-root': '请选择一个存在的绝对路径',
+      'error.read-failed': '无法读取目录',
+      'error.write-failed': '无法写入文件',
+      'error.invalid-request': '请求无效',
+      'error.network': '网络或服务连接失败',
+      'error.generic': '未知错误',
+    }
+
+    const EN = {
+      'type.label': 'Code editor',
+      'guide.title': 'Code editor',
+      'guide.description': 'Browse and edit workspace files',
+      'panel.root': 'Workspace',
+      'panel.rootPlaceholder': 'Absolute path',
+      'panel.open': 'Open',
+      'panel.reset': 'Session folder',
+      'panel.refresh': 'Refresh',
+      'panel.newFile': 'New file',
+      'panel.newFileName': 'File name (relative to the workspace)',
+      'panel.empty': 'Pick a file on the left to start editing',
+      'panel.noRoot': 'No workspace folder available',
+      'panel.loading': 'Loading…',
+      'panel.retry': 'Retry',
+      'panel.save': 'Save',
+      'panel.saving': 'Saving…',
+      'panel.saved': 'Saved',
+      'panel.unsaved': 'Unsaved',
+      'panel.close': 'Close',
+      'panel.closeDirty': 'This file has unsaved changes that will be lost. Close it?',
+      'panel.stale': 'The file changed on disk',
+      'panel.staleReload': 'Reload',
+      'panel.staleOverwrite': 'Overwrite',
+      'panel.binary': 'Binary files cannot be edited',
+      'panel.tooLarge': 'This file is too large to edit here',
+      'panel.err': 'Failed: {message}',
+      'panel.truncated': 'Too many entries; showing the first {count}',
+      'panel.hidden': 'Hidden files',
+      'tree.empty': 'Empty folder',
+      'tree.refresh': 'Refresh folder',
+      'quick.title': 'Quick open',
+      'quick.placeholder': 'Search by file name…',
+      'quick.empty': 'No matching files',
+      'quick.hint': '↑↓ choose · Enter open · Esc close',
+      'status.line': 'Ln {line}, Col {col}',
+      'status.spaces': 'Spaces: 2',
+      'status.utf8': 'UTF-8',
+      'status.lf': 'LF',
+      'status.crlf': 'CRLF',
+      'status.dirty': 'Unsaved',
+      'status.tabs': '{count} tabs',
+      'mode.label': 'View mode',
+      'mode.code': 'Code editor',
+      'mode.markdown': 'Markdown editor',
+      'mode.text': 'Text editor',
+      'mode.preview': 'Markdown preview',
+      'mode.switch': 'Switch view mode',
+      'type.file': 'File',
+      'error.outside-root': 'That path is outside the workspace',
+      'error.not-found': 'That file or folder no longer exists',
+      'error.not-directory': 'That path is not a folder',
+      'error.not-file': 'That path is not a file',
+      'error.binary': 'Binary files cannot be edited',
+      'error.too-large': 'That file is too large',
+      'error.stale': 'The file changed; reload or overwrite',
+      'error.invalid-root': 'Choose an existing absolute path',
+      'error.read-failed': 'Cannot read that folder',
+      'error.write-failed': 'Cannot write that file',
+      'error.invalid-request': 'The request was invalid',
+      'error.network': 'Network or service connection failed',
+      'error.generic': 'Something went wrong',
+    }
+
+    let boundTranslate = null
+
+    function interpolate(text, params) {
+      if (!params) return text
+      let result = text
+      for (const name of Object.keys(params)) result = result.split(`{${name}}`).join(String(params[name]))
+      return result
+    }
+
+    function t(key, params) {
+      let value = null
+      try {
+        if (typeof boundTranslate === 'function') value = boundTranslate(key)
+      } catch (error) {
+        value = null
+      }
+      if (typeof value !== 'string' || value.length === 0) {
+        const fallback = ZH[key]
+        value = typeof fallback === 'string' ? fallback : key
+      }
+      try {
+        return interpolate(value, params)
+      } catch (error) {
+        return value
+      }
+    }
+
+    const ERROR_KEYS = {
+      'outside-root': 'error.outside-root',
+      'not-found': 'error.not-found',
+      'not-directory': 'error.not-directory',
+      'not-file': 'error.not-file',
+      binary: 'error.binary',
+      'too-large': 'error.too-large',
+      stale: 'error.stale',
+      'invalid-root': 'error.invalid-root',
+      'read-failed': 'error.read-failed',
+      'write-failed': 'error.write-failed',
+      'invalid-request': 'error.invalid-request',
+      network: 'error.network',
+    }
+
+    function errorText(code, message) {
+      if (code === 'binary') return t('panel.binary')
+      if (code === 'too-large') return t('panel.tooLarge')
+      const key = typeof code === 'string' ? ERROR_KEYS[code] : null
+      if (key) return t(key)
+      return message ? t('panel.err', { message }) : t('error.generic')
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Host API                                                            */
+    /* ------------------------------------------------------------------ */
+
+    function endpoint(path, params) {
+      const relative = ROUTE_PREFIX + path
+      try {
+        const url = new URL(relative, document.baseURI)
+        if (params) for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value ?? '')
+        return url.pathname + url.search
+      } catch (error) {
+        return `/${relative}`
+      }
+    }
+
+    class ApiError extends Error {
+      constructor(code, message, status) {
+        super(message || code)
+        this.code = code
+        this.status = status
+      }
+    }
+
+    async function callApi(path, { params, method = 'GET', body } = {}) {
+      let response
+      try {
+        response = await fetch(endpoint(path, params), {
+          method,
+          credentials: 'same-origin',
+          headers: {
+            accept: 'application/json',
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        })
+      } catch (error) {
+        throw new ApiError('network', 'network')
+      }
+      let payload = null
+      try {
+        payload = await response.json()
+      } catch (error) {
+        payload = null
+      }
+      if (!response.ok) {
+        throw new ApiError(payload?.error ?? 'generic', payload?.message ?? `HTTP ${response.status}`, response.status)
+      }
+      return payload
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Language detection and highlighting                                 */
+    /* ------------------------------------------------------------------ */
+
+    function languageOf(path) {
+      const name = String(path).slice(String(path).lastIndexOf('/') + 1).toLowerCase()
+      if (name === 'dockerfile' || name.startsWith('dockerfile')) return 'docker'
+      const dot = name.lastIndexOf('.')
+      const ext = dot < 0 ? '' : name.slice(dot + 1)
+      const table = {
+        js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts',
+        json: 'json', jsonc: 'json', webmanifest: 'json',
+        css: 'css', scss: 'css', less: 'css',
+        html: 'html', htm: 'html', vue: 'html', svelte: 'html', xml: 'html', svg: 'html',
+        md: 'md', markdown: 'md', mdx: 'md',
+        py: 'py', pyw: 'py',
+        sh: 'sh', bash: 'sh', zsh: 'sh', ps1: 'sh', psm1: 'sh', bat: 'sh', cmd: 'sh',
+        yml: 'yaml', yaml: 'yaml', toml: 'yaml', ini: 'yaml', env: 'yaml', properties: 'yaml',
+        sql: 'sql',
+        go: 'go', rs: 'rust', java: 'java', kt: 'java', c: 'c', h: 'c', cpp: 'c', cc: 'c', hpp: 'c', cs: 'c', php: 'java', rb: 'py', swift: 'c',
+        diff: 'diff', patch: 'diff',
+      }
+      if (ext === '' && name.startsWith('.')) return 'yaml'
+      return table[ext] ?? 'text'
+    }
+
+    function familyOf(language) {
+      if (language === 'js' || language === 'ts' || language === 'go' || language === 'rust' || language === 'java' || language === 'c' || language === 'sql') return 'code'
+      if (language === 'json') return 'json'
+      if (language === 'css') return 'css'
+      if (language === 'html') return 'html'
+      if (language === 'md') return 'md'
+      if (language === 'py' || language === 'sh' || language === 'yaml' || language === 'docker') return 'hash'
+      if (language === 'diff') return 'diff'
+      return 'text'
+    }
+
+    const JS_KEYWORDS = 'const let var function return if else for while do switch case break continue class extends new this super typeof instanceof in of delete void yield await async import export from as default try catch finally throw static get set interface type enum implements readonly public private protected abstract namespace declare'
+    const KEYWORD_RE = new RegExp(`\\b(?:${JS_KEYWORDS.split(' ').join('|')})\\b`, 'y')
+
+    function rulesFor(family) {
+      const sticky = (source, cls, starts) => ({ re: new RegExp(source, 'y'), cls, starts })
+      if (family === 'md') {
+        return [
+          sticky('^#{1,6}[^\\n]*', 'kw', '#'),
+          sticky('```[\\s\\S]*?```', 'str', '`'),
+          sticky('`[^`\\n]*`', 'str', '`'),
+          sticky('\\*\\*[^*\\n]+\\*\\*', 'fn', '*'),
+          sticky('\\[[^\\]\\n]*\\]\\([^)\\n]*\\)', 'num', '['),
+          sticky('^\\s*(?:[-*+]|\\d+[.)])\\s', 'punct', '-*+0123456789'),
+        ]
+      }
+      if (family === 'diff') {
+        return [
+          sticky('^\\+[^\\n]*', 'add', '+'),
+          sticky('^-[^\\n]*', 'del', '-'),
+          sticky('^@@[^\\n]*', 'kw', '@'),
+          sticky('^diff[^\\n]*|^index[^\\n]*', 'punct', 'di'),
+        ]
+      }
+      if (family === 'html') {
+        return [
+          sticky('<!--[\\s\\S]*?-->', 'cmt', '<'),
+          sticky('</?[A-Za-z][\\w:.-]*', 'kw', '<'),
+          sticky('(?:[A-Za-z_:][\\w:.-]*)\\s*=', 'fn', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'),
+          sticky('"[^"]*"|\'[^\']*\'', 'str', '\'"'),
+          sticky('&[a-zA-Z#0-9]+;', 'num', '&'),
+        ]
+      }
+      if (family === 'css') {
+        return [
+          sticky('\\/\\*[\\s\\S]*?\\*\\/', 'cmt', '/'),
+          sticky('"[^"\\n]*"|\'[^\'\\n]*\'', 'str', '\'"'),
+          sticky('@[A-Za-z-]+', 'kw', '@'),
+          sticky('#[0-9a-fA-F]{3,8}\\b', 'num', '#'),
+          sticky('\\b-?\\d+(?:\\.\\d+)?(?:px|em|rem|%|vh|vw|s|ms|deg|fr)?\\b', 'num', '0123456789-.'),
+          sticky('[A-Za-z-]+(?=\\s*:)', 'fn', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+          sticky('[.#]?[A-Za-z_][\\w-]*(?=\\s*\\{)', 'kw', '.#abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'),
+        ]
+      }
+      if (family === 'json') {
+        return [
+          sticky('"[^"\\\\]*"', 'str', '"'),
+          sticky('\\b(?:true|false|null)\\b', 'kw', 'tfn'),
+          sticky('\\b-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b', 'num', '0123456789-.'),
+        ]
+      }
+      const hashComments = family === 'hash'
+      const comments = hashComments
+        ? [sticky('#[^\\n]*', 'cmt', '#')]
+        : [
+          sticky('\\/\\*[\\s\\S]*?\\*\\/', 'cmt', '/'),
+          sticky('\\/\\/[^\\n]*', 'cmt', '/'),
+        ]
+      return [
+        ...comments,
+        sticky('`(?:\\\\[\\s\\S]|[^`\\\\])*`', 'str', '`'),
+        sticky('"(?:\\\\[\\s\\S]|[^"\\\\\\n])*"', 'str', '"'),
+        sticky('\'(?:\\\\[\\s\\S]|[^\'\\\\\\n])*\'', 'str', '\''),
+        sticky('\\b(?:0[xX][0-9a-fA-F]+|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\b', 'num', '0123456789'),
+        ...(hashComments ? [] : [{ re: KEYWORD_RE, cls: 'kw', starts: null }]),
+        sticky('\\b(?:def|class|import|from|return|if|elif|else|for|while|try|except|finally|with|as|lambda|None|True|False|and|or|not|in|is|pass|raise|yield|async|await|global|nonlocal|assert|del)\\b', 'kw', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+        sticky('[{}()\\[\\];,.]', 'punct', '{}()[];,.' ),
+      ]
+    }
+
+    function highlight(code, family) {
+      if (family === 'text') return [{ text: code }]
+      const rules = rulesFor(family)
+      const out = []
+      let index = 0
+      let plainFrom = 0
+      const length = code.length
+      while (index < length) {
+        const char = code[index]
+        let matched = null
+        for (const rule of rules) {
+          if (rule.starts !== null && rule.starts !== undefined && rule.starts.indexOf(char) < 0) continue
+          rule.re.lastIndex = index
+          const result = rule.re.exec(code)
+          if (result !== null && result[0].length > 0) {
+            matched = { text: result[0], cls: rule.cls }
+            break
+          }
+        }
+        if (matched === null) {
+          index += 1
+          continue
+        }
+        if (index > plainFrom) out.push({ text: code.slice(plainFrom, index) })
+        out.push({ text: matched.text, cls: matched.cls })
+        index += matched.text.length
+        plainFrom = index
+      }
+      if (plainFrom < length) out.push({ text: code.slice(plainFrom) })
+      return out
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Small helpers                                                       */
+    /* ------------------------------------------------------------------ */
+
+    function fileName(path) {
+      const text = String(path ?? '')
+      return text.slice(text.lastIndexOf('/') + 1) || text
+    }
+
+    function dirName(path) {
+      const text = String(path ?? '')
+      const at = text.lastIndexOf('/')
+      return at < 0 ? '' : text.slice(0, at)
+    }
+
+    function joinPath(base, name) {
+      const left = String(base ?? '').replace(/\/+$/, '')
+      return left === '' ? name : `${left}/${name}`
+    }
+
+    function storageKey(sessionId) {
+      return `${STORAGE_PREFIX}${sessionId ?? 'session'}`
+    }
+
+    function readStored(sessionId) {
+      try {
+        const raw = window.localStorage.getItem(storageKey(sessionId))
+        if (raw === null) return null
+        const parsed = JSON.parse(raw)
+        if (parsed === null || typeof parsed !== 'object') return null
+        return {
+          root: typeof parsed.root === 'string' ? parsed.root : '',
+          tabs: Array.isArray(parsed.tabs) ? parsed.tabs.filter((item) => typeof item === 'string').slice(0, 30) : [],
+          active: Number.isInteger(parsed.active) ? parsed.active : 0,
+          modes: parsed.modes !== null && typeof parsed.modes === 'object' ? parsed.modes : {},
+        }
+      } catch (error) {
+        return null
+      }
+    }
+
+    function writeStored(sessionId, value) {
+      try {
+        window.localStorage.setItem(storageKey(sessionId), JSON.stringify(value))
+      } catch (error) {
+        /* storage is best effort */
+      }
+    }
+
+    function fileIconPath(path) {
+      const language = languageOf(path)
+      if (language === 'js' || language === 'ts') return 'js'
+      if (language === 'json') return 'json'
+      if (language === 'css') return 'css'
+      if (language === 'html') return 'html'
+      if (language === 'md') return 'md'
+      if (language === 'py') return 'py'
+      if (language === 'sh') return 'sh'
+      if (language === 'yaml') return 'yaml'
+      return 'file'
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* View modes and Markdown preview                                     */
+    /* ------------------------------------------------------------------ */
+
+    const MODE_CODE = 'code'
+    const MODE_TEXT = 'text'
+    const MODE_PREVIEW = 'preview'
+
+    /** The "open with" choices for one file, mirroring an editor's view-mode menu. */
+    function modesFor(path) {
+      const markdown = languageOf(path) === 'md'
+      const modes = [
+        { id: MODE_CODE, key: markdown ? 'mode.markdown' : 'mode.code' },
+        { id: MODE_TEXT, key: 'mode.text' },
+      ]
+      if (markdown) modes.push({ id: MODE_PREVIEW, key: 'mode.preview' })
+      return modes
+    }
+
+    function modeKey(mode, path) {
+      if (mode === MODE_PREVIEW) return 'mode.preview'
+      if (mode === MODE_TEXT) return 'mode.text'
+      return languageOf(path) === 'md' ? 'mode.markdown' : 'mode.code'
+    }
+
+    function inlineNodes(text, prefix) {
+      const pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]*\]\([^)\n]*\))/g
+      const nodes = []
+      let last = 0
+      let index = 0
+      let match = pattern.exec(text)
+      while (match !== null) {
+        if (match.index > last) nodes.push(text.slice(last, match.index))
+        const token = match[0]
+        const key = `${prefix}:${index++}`
+        if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
+        else if (token.startsWith('**')) nodes.push(h('strong', { key }, token.slice(2, -2)))
+        else if (token.startsWith('*')) nodes.push(h('em', { key }, token.slice(1, -1)))
+        else {
+          const link = /^\[([^\]]*)\]\(([^)]*)\)$/.exec(token)
+          const label = link !== null && link[1] !== '' ? link[1] : (link?.[2] ?? token)
+          const href = link?.[2] ?? ''
+          nodes.push(href.startsWith('http://') || href.startsWith('https://')
+            ? h('a', { key, href, target: '_blank', rel: 'noreferrer noopener' }, label)
+            : h('span', { key, title: href }, label))
+        }
+        last = match.index + token.length
+        match = pattern.exec(text)
+      }
+      if (last < text.length) nodes.push(text.slice(last))
+      return nodes
+    }
+
+    const BLOCK_START = /^(?:#{1,6}\s|```|~~~|\s*>|\s*[-*+]\s+|\s*\d+[.)]\s+|\s*\|)/
+
+    function parseMarkdown(source) {
+      const lines = source.split('\n')
+      const blocks = []
+      let index = 0
+      let key = 0
+      while (index < lines.length) {
+        const line = lines[index]
+        if (/^\s*$/.test(line)) {
+          index += 1
+          continue
+        }
+        const fence = /^\s*(```|~~~)\s*([\w+-]*)\s*$/.exec(line)
+        if (fence !== null) {
+          const code = []
+          index += 1
+          while (index < lines.length && !new RegExp(`^\\s*${fence[1]}\\s*$`).test(lines[index])) {
+            code.push(lines[index])
+            index += 1
+          }
+          index += 1
+          blocks.push(h('pre', { key: key++ }, h('code', { 'data-language': fence[2] || undefined }, code.join('\n'))))
+          continue
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading !== null) {
+          const level = heading[1].length
+          blocks.push(h(`h${level}`, { key: key++ }, ...inlineNodes(heading[2], `h${key}`)))
+          index += 1
+          continue
+        }
+        if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+          blocks.push(h('hr', { key: key++ }))
+          index += 1
+          continue
+        }
+        if (/^\s*>/.test(line)) {
+          const quote = []
+          while (index < lines.length && /^\s*>/.test(lines[index])) {
+            quote.push(lines[index].replace(/^\s*>\s?/, ''))
+            index += 1
+          }
+          blocks.push(h('blockquote', { key: key++ }, h('p', null, ...inlineNodes(quote.join('\n'), `q${key}`))))
+          continue
+        }
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+            items.push(lines[index].replace(/^\s*[-*+]\s+/, ''))
+            index += 1
+          }
+          blocks.push(h('ul', { key: key++ }, ...items.map((item, at) => h('li', { key: at }, ...inlineNodes(item, `u${key}:${at}`)))))
+          continue
+        }
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+            items.push(lines[index].replace(/^\s*\d+[.)]\s+/, ''))
+            index += 1
+          }
+          blocks.push(h('ol', { key: key++ }, ...items.map((item, at) => h('li', { key: at }, ...inlineNodes(item, `o${key}:${at}`)))))
+          continue
+        }
+        if (/^\s*\|/.test(line) && index + 1 < lines.length && /^\s*\|?[\s:|-]{3,}\|?\s*$/.test(lines[index + 1])) {
+          const cells = (row) => row.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((cell) => cell.trim())
+          const header = cells(line)
+          index += 2
+          const rows = []
+          while (index < lines.length && /^\s*\|/.test(lines[index])) {
+            rows.push(cells(lines[index]))
+            index += 1
+          }
+          blocks.push(h('table', { key: key++ },
+            h('thead', null, h('tr', null, ...header.map((cell, at) => h('th', { key: at }, ...inlineNodes(cell, `t${key}:${at}`))))),
+            h('tbody', null, ...rows.map((row, rowIndex) => h('tr', { key: rowIndex }, ...row.map((cell, at) => h('td', { key: at }, ...inlineNodes(cell, `td${key}:${rowIndex}:${at}`)))))),
+          ))
+          continue
+        }
+        const paragraph = [line]
+        index += 1
+        while (index < lines.length && !/^\s*$/.test(lines[index]) && !BLOCK_START.test(lines[index])) {
+          paragraph.push(lines[index])
+          index += 1
+        }
+        blocks.push(h('p', { key: key++ }, ...inlineNodes(paragraph.join('\n'), `p${key}`)))
+      }
+      return blocks
+    }
+
+    function MarkdownPreview({ text }) {
+      const blocks = useMemo(() => parseMarkdown(text), [text])
+      if (typeof text !== 'string' || text.trim() === '') {
+        return h('div', { className: 'dsh-ce-md' }, h('p', { className: 'dsh-ce-md-empty' }, t('panel.empty')))
+      }
+      return h('div', { className: 'dsh-ce-md' }, ...blocks)
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Styles                                                              */
+    /* ------------------------------------------------------------------ */
+
+    const CSS = `
+.dsh-ce-root{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:12.5px}
+.dsh-ce-head{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;flex-wrap:wrap}
+.dsh-ce-head-label{font-size:11px;color:var(--dsw-alias-label-secondary);flex:none}
+.dsh-ce-root-input{flex:1 1 140px;min-width:80px;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 7px}
+.dsh-ce-root-input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-ce-btn{font:inherit;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);padding:3px 9px;cursor:pointer;white-space:nowrap}
+.dsh-ce-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-btn:disabled{opacity:.5;cursor:default}
+.dsh-ce-btn-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dsh-ce-body{display:flex;flex:1;min-height:0}
+.dsh-ce-side{width:216px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--dsw-alias-border-l1);min-height:0}
+.dsh-ce-tree-scroll{flex:1;min-height:0;overflow:auto;padding:4px 0}
+.dsh-ce-node{display:flex;align-items:center;gap:4px;padding:2px 6px;cursor:pointer;border-radius:4px;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-node:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-node[data-active='true']{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}
+.dsh-ce-node[data-kind='dir']{color:var(--dsw-alias-label-primary)}
+.dsh-ce-twisty{width:12px;flex:none;display:inline-flex;justify-content:center;color:var(--dsw-alias-label-secondary);font-size:9px;line-height:1}
+.dsh-ce-node-name{overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-tree-msg{padding:4px 12px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.dsh-ce-tabs{display:flex;align-items:stretch;gap:1px;overflow-x:auto;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-tab{display:flex;align-items:center;gap:5px;padding:5px 6px 5px 9px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;border-right:1px solid var(--dsw-alias-border-l1);max-width:190px;flex:none;white-space:nowrap}
+.dsh-ce-tab[data-active='true']{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:inset 0 -1px 0 var(--dsw-alias-brand-primary)}
+.dsh-ce-tab-name{overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);flex:none}
+.dsh-ce-tab-close{border:none;background:transparent;color:inherit;cursor:pointer;font-size:12px;line-height:1;padding:0 2px;border-radius:3px;opacity:.6}
+.dsh-ce-tab-close:hover{opacity:1;background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-editor{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.dsh-ce-banner{display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:11.5px;color:var(--dsw-alias-state-error-primary);border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;flex-wrap:wrap}
+.dsh-ce-code{flex:1;min-height:0;display:flex;position:relative;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:20px;tab-size:2}
+.dsh-ce-gutter{flex:none;width:auto;min-width:38px;padding:10px 8px 10px 6px;text-align:right;color:var(--dsw-alias-label-secondary);opacity:.75;user-select:none;overflow:hidden;border-right:1px solid var(--dsw-alias-border-l1);white-space:pre}
+.dsh-ce-gutter-inner{will-change:transform}
+.dsh-ce-scroll{position:relative;flex:1;min-width:0;min-height:0}
+.dsh-ce-hl{position:absolute;inset:0;margin:0;padding:10px 14px;overflow:hidden;white-space:pre;pointer-events:none;color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit}
+.dsh-ce-input{position:absolute;inset:0;margin:0;padding:10px 14px;border:0;outline:none;resize:none;background:transparent;color:transparent;caret-color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit;white-space:pre;overflow:auto;box-sizing:border-box}
+.dsh-ce-input::selection{background:rgba(64,120,255,.28);color:transparent}
+.dsh-ce-full{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dsw-alias-label-secondary);font-size:12.5px;padding:24px;text-align:center}
+.dsh-ce-status{display:flex;align-items:center;gap:12px;padding:3px 10px;flex:none;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;white-space:nowrap}
+.dsh-ce-status-spacer{flex:1}
+.dsh-ce-toast{position:absolute;right:10px;bottom:26px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 10px;font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:260px}
+.dsh-ce-quick{position:absolute;left:12px;right:12px;top:8px;z-index:5;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.22);overflow:hidden}
+.dsh-ce-quick-input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 10px;outline:none}
+.dsh-ce-quick-list{max-height:230px;overflow:auto;margin:0;padding:2px 0;list-style:none}
+.dsh-ce-quick-row{display:flex;gap:6px;align-items:baseline;padding:3px 10px;cursor:pointer;font-size:11.5px}
+.dsh-ce-quick-row[data-active='true']{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-quick-dir{color:var(--dsw-alias-label-secondary);font-size:10.5px;overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-quick-hint{border-top:1px solid var(--dsw-alias-border-l1);padding:4px 10px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.dsh-ce-kw{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-str{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-num{color:var(--dsw-alias-state-warn-primary)}
+.dsh-ce-cmt{color:var(--dsw-alias-label-secondary);font-style:italic}
+.dsh-ce-fn{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsh-ce-punct{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-add{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-del{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-tab-mode{border:none;background:transparent;color:inherit;cursor:pointer;font-size:10px;line-height:1;padding:2px 4px;border-radius:3px;opacity:.7}
+.dsh-ce-tab-mode:hover{opacity:1;background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-tab-mode[aria-expanded='true']{opacity:1;background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-menu{position:fixed;z-index:40;min-width:168px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.22);padding:4px;margin:0;list-style:none}
+.dsh-ce-menu-row{display:flex;align-items:center;gap:6px;width:100%;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;padding:5px 8px;border-radius:5px;cursor:pointer}
+.dsh-ce-menu-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-menu-check{width:12px;flex:none;color:var(--dsw-alias-brand-primary);font-size:11px}
+.dsh-ce-md{flex:1;min-height:0;overflow:auto;padding:14px 18px;font-size:13px;line-height:1.65;color:var(--dsw-alias-label-primary)}
+.dsh-ce-md h1,.dsh-ce-md h2,.dsh-ce-md h3,.dsh-ce-md h4,.dsh-ce-md h5,.dsh-ce-md h6{margin:16px 0 8px;line-height:1.3;font-weight:600}
+.dsh-ce-md h1{font-size:20px}
+.dsh-ce-md h2{font-size:17px}
+.dsh-ce-md h3{font-size:15px}
+.dsh-ce-md h4,.dsh-ce-md h5,.dsh-ce-md h6{font-size:13.5px}
+.dsh-ce-md p{margin:8px 0}
+.dsh-ce-md ul,.dsh-ce-md ol{margin:8px 0;padding-left:22px}
+.dsh-ce-md li{margin:3px 0}
+.dsh-ce-md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
+.dsh-ce-md pre{margin:10px 0;padding:10px 12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.55}
+.dsh-ce-md code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:var(--dsw-alias-bg-layer-1);border-radius:4px;padding:1px 4px}
+.dsh-ce-md pre code{background:transparent;padding:0}
+.dsh-ce-md a{color:var(--dsw-alias-brand-primary);text-decoration:none}
+.dsh-ce-md a:hover{text-decoration:underline}
+.dsh-ce-md hr{border:none;border-top:1px solid var(--dsw-alias-border-l1);margin:14px 0}
+.dsh-ce-md table{border-collapse:collapse;margin:10px 0;font-size:12.5px}
+.dsh-ce-md th,.dsh-ce-md td{border:1px solid var(--dsw-alias-border-l2);padding:4px 9px;text-align:left}
+.dsh-ce-md th{background:var(--dsw-alias-bg-layer-1);font-weight:600}
+.dsh-ce-md-empty{color:var(--dsw-alias-label-secondary);font-size:12px}
+`
+
+    /* ------------------------------------------------------------------ */
+    /* Artwork                                                             */
+    /* ------------------------------------------------------------------ */
+
+    function EditorGlyph(props) {
+      const size = typeof props?.size === 'number' && props.size > 0 ? Math.round(props.size) : 16
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.9,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+        style: { display: 'block' },
+      },
+        h('path', { d: 'M9 7.5 4.5 12 9 16.5' }),
+        h('path', { d: 'm15 7.5 4.5 4.5L15 16.5' }),
+        h('path', { d: 'm13.2 5.5-2.4 13' }),
+      )
+    }
+
+    function FileGlyph(props) {
+      const kind = typeof props?.kind === 'string' ? props.kind : 'file'
+      const color = {
+        dir: 'var(--dsw-alias-state-warn-primary)',
+        js: 'var(--dsw-alias-state-warn-primary)',
+        json: 'var(--dsw-alias-state-warn-primary)',
+        css: 'var(--dsw-alias-brand-primary)',
+        html: 'var(--dsw-alias-state-error-primary)',
+        md: 'var(--dsw-alias-brand-primary)',
+        py: 'var(--dsw-alias-brand-primary)',
+        sh: 'var(--dsw-alias-state-success-primary)',
+        yaml: 'var(--dsw-alias-state-success-primary)',
+      }[kind] ?? 'var(--dsw-alias-label-secondary)'
+      const size = 13
+      if (kind === 'dir') {
+        return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, style: { flex: 'none' } },
+          h('path', { d: 'M1.5 3.5h4l1.2 1.6h7.8v7.4H1.5z', fill: 'none', stroke: color, strokeWidth: 1.2, strokeLinejoin: 'round' }),
+        )
+      }
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, style: { flex: 'none' } },
+        h('path', { d: 'M3 1.6h6.2L13 5.4v9H3z', fill: 'none', stroke: color, strokeWidth: 1.2, strokeLinejoin: 'round' }),
+        h('path', { d: 'M9 1.8v3.8h3.8', fill: 'none', stroke: color, strokeWidth: 1.2, strokeLinejoin: 'round' }),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Tree                                                                */
+    /* ------------------------------------------------------------------ */
+
+    function TreePane({ root, activePath, onOpen, reloadToken }) {
+      const [levels, setLevels] = useState({})
+      const [expanded, setExpanded] = useState(() => new Set(['']))
+      const [error, setError] = useState(null)
+      const rootRef = useRef('')
+
+      const loadLevel = useCallback(async (relative) => {
+        if (!root) return
+        setLevels((current) => ({ ...current, [relative]: { status: 'loading', entries: current[relative]?.entries ?? [] } }))
+        try {
+          const payload = await callApi('tree', { params: { root, path: relative } })
+          if (rootRef.current !== root) return
+          setLevels((current) => ({
+            ...current,
+            [relative]: { status: 'ready', entries: Array.isArray(payload.entries) ? payload.entries : [], truncated: payload.truncated === true },
+          }))
+          setError(null)
+        } catch (apiError) {
+          if (rootRef.current !== root) return
+          setLevels((current) => ({ ...current, [relative]: { status: 'error', entries: [], code: apiError.code } }))
+          setError(apiError)
+        }
+      }, [root])
+
+      useEffect(() => {
+        rootRef.current = root
+        setLevels({})
+        setExpanded(new Set(['']))
+        if (root) void loadLevel('')
+      }, [root, loadLevel, reloadToken])
+
+      const toggle = useCallback((relative) => {
+        const willExpand = !expanded.has(relative)
+        setExpanded((current) => {
+          const next = new Set(current)
+          if (next.has(relative)) next.delete(relative)
+          else next.add(relative)
+          return next
+        })
+        if (willExpand && (!levels[relative] || levels[relative].status === 'error')) void loadLevel(relative)
+      }, [expanded, levels, loadLevel])
+
+      const rows = []
+      const walk = (relative, depth) => {
+        const level = levels[relative]
+        if (!level) return
+        if (level.status === 'loading' && level.entries.length === 0) {
+          rows.push(h('div', { key: `${relative}:loading`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 12 + depth * 12 } }, t('panel.loading')))
+          return
+        }
+        if (level.status === 'error') {
+          rows.push(h('div', { key: `${relative}:err`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 12 + depth * 12 } }, errorText(level.code)))
+          return
+        }
+        if (level.entries.length === 0 && relative === '') {
+          rows.push(h('div', { key: 'empty', className: 'dsh-ce-tree-msg' }, t('tree.empty')))
+        }
+        for (const entry of level.entries) {
+          const isDir = entry.kind === 'dir'
+          const open = expanded.has(entry.path)
+          rows.push(h('div', {
+            key: `row:${entry.path}`,
+            className: 'dsh-ce-node',
+            role: 'treeitem',
+            'aria-expanded': isDir ? open : undefined,
+            'aria-selected': !isDir && activePath === entry.path ? true : undefined,
+            'data-kind': isDir ? 'dir' : 'file',
+            'data-active': !isDir && activePath === entry.path ? 'true' : undefined,
+            title: entry.path,
+            style: { paddingLeft: 6 + depth * 12 },
+            onClick: () => { if (isDir) toggle(entry.path); else onOpen(entry.path) },
+          },
+            h('span', { className: 'dsh-ce-twisty' }, isDir ? (open ? '▾' : '▸') : ''),
+            h(FileGlyph, { kind: isDir ? 'dir' : fileIconPath(entry.name) }),
+            h('span', { className: 'dsh-ce-node-name' }, entry.name),
+          ))
+          if (isDir && open) walk(entry.path, depth + 1)
+        }
+      }
+      walk('', 0)
+
+      return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.root') },
+        h('div', { className: 'dsh-ce-tree-scroll' }, rows),
+        error === null ? null : h('div', { className: 'dsh-ce-tree-msg', role: 'status' }, errorText(error.code)),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Editor                                                              */
+    /* ------------------------------------------------------------------ */
+
+    function highlightNodes(code, language) {
+      const family = familyOf(language)
+      if (code.length > HIGHLIGHT_LIMIT || family === 'text') return [h('span', { key: 'plain' }, code)]
+      const tokens = highlight(code, family)
+      return tokens.map((token, index) => token.cls
+        ? h('span', { key: index, className: `dsh-ce-${token.cls}` }, token.text)
+        : h('span', { key: index }, token.text))
+    }
+
+    function CodeEditor({ text, language, onChange, onScrollState, textareaRef }) {
+      const preRef = useRef(null)
+      const gutterRef = useRef(null)
+      const lineCount = useMemo(() => text.split('\n').length, [text])
+      const highlighted = useMemo(() => highlightNodes(text, language), [text, language])
+
+      const sync = useCallback(() => {
+        const area = textareaRef.current
+        const pre = preRef.current
+        const gutter = gutterRef.current
+        if (!area || !pre) return
+        pre.scrollTop = area.scrollTop
+        pre.scrollLeft = area.scrollLeft
+        if (gutter) gutter.style.transform = `translateY(${-area.scrollTop}px)`
+        if (typeof onScrollState === 'function') onScrollState({ scrollTop: area.scrollTop })
+      }, [onScrollState, textareaRef])
+
+      const numbers = useMemo(() => {
+        const rows = []
+        for (let line = 1; line <= lineCount; line += 1) rows.push(line)
+        return rows.join('\n')
+      }, [lineCount])
+
+      const handleKeyDown = useCallback((event) => {
+        const area = event.currentTarget
+        if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault()
+          const start = area.selectionStart
+          const end = area.selectionEnd
+          if (event.shiftKey) {
+            const lineStart = text.lastIndexOf('\n', start - 1) + 1
+            let remove = 0
+            while (remove < INDENT.length && text[lineStart + remove] === ' ') remove += 1
+            if (remove > 0) {
+              const next = text.slice(0, lineStart) + text.slice(lineStart + remove)
+              onChange(next)
+              requestAnimationFrame(() => {
+                area.selectionStart = area.selectionEnd = Math.max(lineStart, start - remove)
+              })
+            }
+            return
+          }
+          const next = `${text.slice(0, start)}${INDENT}${text.slice(end)}`
+          onChange(next)
+          requestAnimationFrame(() => {
+            area.selectionStart = area.selectionEnd = start + INDENT.length
+          })
+          return
+        }
+        if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          const start = area.selectionStart
+          const lineStart = text.lastIndexOf('\n', start - 1) + 1
+          const indent = /^\s*/.exec(text.slice(lineStart, start))?.[0] ?? ''
+          const before = text.slice(0, start)
+          const opensBlock = /[{([]\s*$/.test(before)
+          const extra = opensBlock ? INDENT : ''
+          event.preventDefault()
+          const insertion = `\n${indent}${extra}`
+          const next = text.slice(0, start) + insertion + text.slice(area.selectionEnd)
+          onChange(next)
+          requestAnimationFrame(() => {
+            area.selectionStart = area.selectionEnd = start + insertion.length
+          })
+        }
+      }, [onChange, text])
+
+      return h('div', { className: 'dsh-ce-code' },
+        h('div', { className: 'dsh-ce-gutter' },
+          h('div', { className: 'dsh-ce-gutter-inner', ref: gutterRef }, numbers),
+        ),
+        h('div', { className: 'dsh-ce-scroll' },
+          h('pre', { className: 'dsh-ce-hl', ref: preRef, 'aria-hidden': true },
+            h('code', null, ...highlighted)),
+          h('textarea', {
+            ref: textareaRef,
+            className: 'dsh-ce-input',
+            value: text,
+            spellCheck: false,
+            wrap: 'off',
+            autoCapitalize: 'off',
+            autoCorrect: 'off',
+            'aria-label': t('type.file'),
+            onChange: (event) => onChange(event.target.value),
+            onScroll: sync,
+            onKeyDown: handleKeyDown,
+          }),
+        ),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Panel                                                               */
+    /* ------------------------------------------------------------------ */
+
+    function Panel(props) {
+      return h(Guard, null, h(PanelInner, props && typeof props === 'object' ? props : {}))
+    }
+
+    function useTabInfoSafe(props) {
+      try {
+        if (typeof props.useTabInfo === 'function') {
+          const info = props.useTabInfo()
+          return info && typeof info === 'object' ? info : {}
+        }
+      } catch (error) {
+        /* fall through */
+      }
+      return {}
+    }
+
+    function PanelInner(props) {
+      const tabInfo = useTabInfoSafe(props)
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const useSessions = props.useSessions
+      const cwd = typeof useSessions === 'function'
+        ? useSessions((sessions) => sessions?.byId?.[sessionId]?.cwd ?? '')
+        : ''
+
+      const [root, setRoot] = useState('')
+      const [rootDraft, setRootDraft] = useState('')
+      const [tabs, setTabs] = useState([])
+      const [activeIndex, setActiveIndex] = useState(0)
+      const [status, setStatus] = useState({ kind: 'idle', message: null })
+      const [quickOpen, setQuickOpen] = useState(false)
+      const [reloadToken, setReloadToken] = useState(0)
+      const [cursor, setCursor] = useState({ line: 1, col: 1 })
+      const [modeMenu, setModeMenu] = useState(null)
+      const quickInputRef = useRef(null)
+      const textareaRef = useRef(null)
+      const rootRef = useRef(null)
+      const tabsRef = useRef([])
+      tabsRef.current = tabs
+      const storedRef = useRef(null)
+
+      const active = tabs[activeIndex] ?? null
+      const styleRef = useRef(false)
+      if (!styleRef.current) styleRef.current = true
+
+      // Restore per-session state once cwd is known.
+      useEffect(() => {
+        if (root !== '' || cwd === '') return
+        const stored = readStored(sessionId)
+        storedRef.current = stored
+        const nextRoot = stored?.root && stored.root !== '' ? stored.root : cwd
+        setRoot(nextRoot)
+        setRootDraft(nextRoot)
+      }, [cwd, root, sessionId])
+
+      useEffect(() => {
+        if (root === '') return
+        const stored = storedRef.current
+        if (!stored || stored.root !== root || stored.tabs.length === 0) return
+        storedRef.current = null
+        void (async () => {
+          const restored = []
+          for (const path of stored.tabs) {
+            try {
+              const payload = await callApi('file', { params: { root, path } })
+              restored.push(makeTab(payload, stored.modes?.[path]))
+            } catch (error) {
+              /* a stale tab is skipped */
+            }
+          }
+          if (restored.length === 0) return
+          setTabs((current) => (current.length > 0 ? current : restored))
+          setActiveIndex((index) => (index < restored.length ? index : 0))
+        })()
+      }, [root])
+
+      useEffect(() => {
+        if (root === '') return
+        const modes = {}
+        for (const tab of tabs) modes[tab.path] = tab.mode
+        writeStored(sessionId, { root, tabs: tabs.map((tab) => tab.path), active: activeIndex, modes })
+      }, [root, tabs, activeIndex, sessionId])
+
+      const closeTab = useCallback((index) => {
+        const target = tabsRef.current[index]
+        if (!target) return
+        if (target.dirty && !window.confirm(t('panel.closeDirty'))) return
+        setTabs((current) => current.filter((_, at) => at !== index))
+        setActiveIndex((current) => {
+          if (current > index) return current - 1
+          if (current === index) return Math.max(0, Math.min(current, tabsRef.current.length - 2))
+          return current
+        })
+      }, [])
+
+      const openPath = useCallback(async (path) => {
+        const existing = tabsRef.current.findIndex((tab) => tab.path === path)
+        if (existing >= 0) {
+          setActiveIndex(existing)
+          setStatus({ kind: 'idle', message: null })
+          return
+        }
+        setStatus({ kind: 'loading', message: t('panel.loading') })
+        try {
+          const payload = await callApi('file', { params: { root, path } })
+          const tab = makeTab(payload)
+          setTabs((current) => {
+            if (current.some((item) => item.path === tab.path)) return current
+            return [...current, tab]
+          })
+          setActiveIndex(tabsRef.current.length)
+          setStatus({ kind: 'idle', message: null })
+        } catch (error) {
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [root])
+
+      const updateActive = useCallback((patch) => {
+        setTabs((current) => current.map((tab, index) => (index === activeIndex ? { ...tab, ...patch } : tab)))
+      }, [activeIndex])
+
+      const applyMode = useCallback((mode) => {
+        setTabs((current) => current.map((tab, index) => (index === activeIndex ? { ...tab, mode } : tab)))
+        setModeMenu(null)
+      }, [activeIndex])
+
+      const openModeMenu = useCallback((element) => {
+        try {
+          const rect = element.getBoundingClientRect()
+          const width = 188
+          const left = Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - width - 8))
+          setModeMenu({ left, top: rect.bottom + 4 })
+        } catch (error) {
+          setModeMenu({ left: 12, top: 64 })
+        }
+      }, [])
+
+      useEffect(() => {
+        if (modeMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function'
+            && (target.closest('.dsh-ce-menu') !== null || target.closest('.dsh-ce-tab-mode') !== null)) return
+          setModeMenu(null)
+        }
+        const onEscape = (event) => {
+          if (event.key === 'Escape') setModeMenu(null)
+        }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onEscape)
+        }
+      }, [modeMenu])
+
+      const saveActive = useCallback(async (force = false) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || target.loading) return
+        setStatus({ kind: 'saving', message: t('panel.saving') })
+        try {
+          const payload = await callApi('file', {
+            method: 'POST',
+            body: {
+              root,
+              path: target.path,
+              text: target.text,
+              expectedMtimeMs: force ? 0 : target.mtimeMs,
+              create: target.created === true,
+            },
+          })
+          updateActive({
+            mtimeMs: payload.mtimeMs,
+            savedText: target.text,
+            dirty: false,
+            stale: false,
+            created: false,
+            eol: target.eol,
+          })
+          setStatus({ kind: 'saved', message: t('panel.saved') })
+          window.setTimeout(() => setStatus((current) => (current.kind === 'saved' ? { kind: 'idle', message: null } : current)), 1600)
+        } catch (error) {
+          if (error.code === 'stale') {
+            updateActive({ stale: true })
+            setStatus({ kind: 'stale', message: t('panel.stale') })
+            return
+          }
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [activeIndex, root, updateActive])
+
+      const reloadActive = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        try {
+          const payload = await callApi('file', { params: { root, path: target.path } })
+          const tab = makeTab(payload)
+          setTabs((current) => current.map((item, index) => (index === activeIndex ? tab : item)))
+          setStatus({ kind: 'idle', message: null })
+        } catch (error) {
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [activeIndex, root])
+
+      const updateCursor = useCallback((nextText) => {
+        const area = textareaRef.current
+        if (!area) return
+        const value = typeof nextText === 'string' ? nextText : (tabsRef.current[activeIndex]?.text ?? '')
+        const before = value.slice(0, area.selectionStart)
+        const line = before.split('\n').length
+        const col = area.selectionStart - before.lastIndexOf('\n')
+        setCursor({ line, col })
+      }, [activeIndex])
+
+      // Ctrl/Cmd+S saves and Ctrl/Cmd+P opens quick open, but only while focus is
+      // inside this panel so the shortcuts never hijack the rest of the app.
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          const container = rootRef.current
+          const target = event.target
+          if (!container || !target || typeof container.contains !== 'function' || !container.contains(target)) return
+          const modifier = event.ctrlKey || event.metaKey
+          if (!modifier) return
+          const key = event.key.toLowerCase()
+          if (key === 's') {
+            event.preventDefault()
+            void saveActive(false)
+            return
+          }
+          if (key === 'p') {
+            event.preventDefault()
+            setQuickOpen((current) => !current)
+            return
+          }
+          if (key === 'w' && event.altKey) {
+            event.preventDefault()
+            closeTab(activeIndex)
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [activeIndex, closeTab, saveActive])
+
+      useEffect(() => {
+        if (!quickOpen) return undefined
+        const timer = window.setTimeout(() => quickInputRef.current?.focus(), 0)
+        return () => window.clearTimeout(timer)
+      }, [quickOpen])
+
+      const openRoot = useCallback(() => {
+        const next = rootDraft.trim()
+        if (next === '') return
+        setRoot(next)
+        setTabs([])
+        setActiveIndex(0)
+        setReloadToken((token) => token + 1)
+        setStatus({ kind: 'idle', message: null })
+      }, [rootDraft])
+
+      const createFile = useCallback(async () => {
+        const name = window.prompt(t('panel.newFileName'))
+        if (name === null) return
+        const path = name.replace(/\\/g, '/').replace(/^\/+/, '').trim()
+        if (path === '') return
+        setStatus({ kind: 'saving', message: t('panel.saving') })
+        try {
+          const payload = await callApi('file', { method: 'POST', body: { root, path, text: '', create: true, expectedMtimeMs: 0 } })
+          const tab = makeTab({ ...payload, path, text: '', eol: '\n', mtimeMs: payload.mtimeMs })
+          setTabs((current) => [...current, tab])
+          setActiveIndex(tabsRef.current.length)
+          setReloadToken((token) => token + 1)
+          setStatus({ kind: 'saved', message: t('panel.saved') })
+        } catch (error) {
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [root])
+
+      const language = active ? languageOf(active.path) : 'text'
+      const dirtyCount = tabs.filter((tab) => tab.dirty).length
+
+      return h('div', { className: 'dsh-ce-root', ref: rootRef },
+        h('style', { 'data-dsh-ce-style': 'panel' }, CSS),
+        h('div', { className: 'dsh-ce-head' },
+          h('span', { className: 'dsh-ce-head-label' }, t('panel.root')),
+          h('input', {
+            className: 'dsh-ce-root-input',
+            value: rootDraft,
+            spellCheck: false,
+            placeholder: t('panel.rootPlaceholder'),
+            'aria-label': t('panel.root'),
+            onChange: (event) => setRootDraft(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') openRoot() },
+          }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: openRoot }, t('panel.open')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            disabled: cwd === '',
+            title: t('panel.reset'),
+            onClick: () => { if (cwd !== '') { setRootDraft(cwd); setRoot(cwd); setTabs([]); setActiveIndex(0) } },
+          }, t('panel.reset')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: root === '' || active === null, onClick: () => void saveActive(false) }, t('panel.save')),
+        ),
+        h('div', { className: 'dsh-ce-body' },
+          root === ''
+            ? h('div', { className: 'dsh-ce-full' }, t('panel.noRoot'))
+            : h(TreePane, { root, activePath: active?.path ?? '', onOpen: (path) => void openPath(path), reloadToken }),
+          h('div', { className: 'dsh-ce-main' },
+            tabs.length > 0
+              ? h('div', { className: 'dsh-ce-tabs', role: 'tablist' },
+                ...tabs.map((tab, index) => h('div', {
+                  key: tab.path,
+                  className: 'dsh-ce-tab',
+                  role: 'tab',
+                  'aria-selected': index === activeIndex,
+                  'data-active': index === activeIndex ? 'true' : undefined,
+                  title: tab.path,
+                  onClick: () => setActiveIndex(index),
+                  onAuxClick: (event) => { if (event.button === 1) closeTab(index) },
+                },
+                  tab.dirty ? h('span', { className: 'dsh-ce-dot', 'aria-hidden': true }) : null,
+                  h('span', { className: 'dsh-ce-tab-name' }, fileName(tab.path)),
+                  index === activeIndex
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dsh-ce-tab-mode',
+                      'aria-haspopup': 'menu',
+                      'aria-expanded': modeMenu !== null,
+                      'aria-label': t('mode.switch'),
+                      title: `${t('mode.label')}: ${t(modeKey(tab.mode, tab.path))}`,
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        openModeMenu(event.currentTarget)
+                      },
+                    }, '⌄')
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-ce-tab-close',
+                    'aria-label': t('panel.close'),
+                    onClick: (event) => { event.stopPropagation(); closeTab(index) },
+                  }, '×'),
+                )),
+              )
+              : null,
+            h('div', { className: 'dsh-ce-editor' },
+              active === null
+                ? h('div', { className: 'dsh-ce-full' }, t('panel.empty'))
+                : h(React.Fragment, null,
+                  active.stale
+                    ? h('div', { className: 'dsh-ce-banner', role: 'status' },
+                      h('span', null, t('panel.stale')),
+                      h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => void reloadActive() }, t('panel.staleReload')),
+                      h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-btn-primary', onClick: () => void saveActive(true) }, t('panel.staleOverwrite')),
+                    )
+                    : null,
+                  active.mode === MODE_PREVIEW
+                    ? h(MarkdownPreview, { text: active.text })
+                    : h(CodeEditor, {
+                      text: active.text,
+                      language: active.mode === MODE_TEXT ? 'text' : language,
+                      textareaRef,
+                      onChange: (next) => {
+                        updateActive({ text: next, dirty: next !== active.savedText })
+                        updateCursor(next)
+                      },
+                      onScrollState: () => updateCursor(),
+                    }),
+                ),
+              modeMenu === null || active === null
+                ? null
+                : h('ul', { className: 'dsh-ce-menu', role: 'menu', style: { left: modeMenu.left, top: modeMenu.top } },
+                  ...modesFor(active.path).map((mode) => h('li', { key: mode.id, role: 'none' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-ce-menu-row',
+                      role: 'menuitemradio',
+                      'aria-checked': active.mode === mode.id,
+                      onClick: () => applyMode(mode.id),
+                    },
+                      h('span', { className: 'dsh-ce-menu-check', 'aria-hidden': true }, active.mode === mode.id ? '✓' : ''),
+                      h('span', null, t(mode.key)),
+                    ),
+                  ))),
+              quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
+              status.kind === 'error' || status.kind === 'stale'
+                ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
+                : status.kind === 'saved'
+                  ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
+                  : null,
+            ),
+          ),
+        ),
+        h('div', { className: 'dsh-ce-status' },
+          active === null ? t('panel.empty') : `${active.path}`,
+          h('span', { className: 'dsh-ce-status-spacer' }),
+          active === null ? null : t('status.line', { line: cursor.line, col: cursor.col }),
+          active === null ? null : h('span', null, t(modeKey(active.mode, active.path))),
+          h('span', null, t('status.spaces')),
+          h('span', null, t('status.utf8')),
+          active === null ? null : h('span', null, active.eol === '\r\n' ? t('status.crlf') : t('status.lf')),
+          active === null || !active.dirty ? null : h('span', null, t('status.dirty')),
+          dirtyCount > 0 ? h('span', null, t('status.tabs', { count: tabs.length })) : null,
+        ),
+      )
+    }
+
+    function makeTab(payload, mode) {
+      const text = typeof payload.text === 'string' ? payload.text : ''
+      const path = String(payload.path ?? '')
+      const requested = typeof mode === 'string' ? mode : MODE_CODE
+      const resolved = requested === MODE_PREVIEW && languageOf(path) !== 'md' ? MODE_CODE : requested
+      return {
+        path,
+        text,
+        savedText: text,
+        eol: payload.eol === '\r\n' ? '\r\n' : '\n',
+        mtimeMs: Number(payload.mtimeMs) || 0,
+        dirty: false,
+        stale: false,
+        loading: false,
+        created: false,
+        mode: resolved === MODE_TEXT || resolved === MODE_PREVIEW ? resolved : MODE_CODE,
+      }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Quick open                                                          */
+    /* ------------------------------------------------------------------ */
+
+    function QuickOpen({ root, inputRef, onPick, onClose }) {
+      const [query, setQuery] = useState('')
+      const [files, setFiles] = useState([])
+      const [index, setIndex] = useState(0)
+      const [loading, setLoading] = useState(false)
+
+      useEffect(() => {
+        let active = true
+        setLoading(true)
+        const timer = window.setTimeout(async () => {
+          try {
+            const payload = await callApi('search', { params: { root, q: query.trim() } })
+            if (!active) return
+            setFiles(Array.isArray(payload.files) ? payload.files : [])
+            setIndex(0)
+          } catch (error) {
+            if (active) setFiles([])
+          } finally {
+            if (active) setLoading(false)
+          }
+        }, 120)
+        return () => { active = false; window.clearTimeout(timer) }
+      }, [root, query])
+
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
+        if (event.key === 'ArrowDown') { event.preventDefault(); setIndex((current) => Math.min(files.length - 1, current + 1)); return }
+        if (event.key === 'ArrowUp') { event.preventDefault(); setIndex((current) => Math.max(0, current - 1)); return }
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          if (files[index]) onPick(files[index])
+        }
+      }
+
+      return h('div', { className: 'dsh-ce-quick', role: 'dialog', 'aria-label': t('quick.title') },
+        h('input', {
+          ref: inputRef,
+          className: 'dsh-ce-quick-input',
+          value: query,
+          spellCheck: false,
+          placeholder: t('quick.placeholder'),
+          onChange: (event) => setQuery(event.target.value),
+          onKeyDown,
+        }),
+        files.length === 0
+          ? h('div', { className: 'dsh-ce-quick-hint' }, loading ? t('panel.loading') : t('quick.empty'))
+          : h('ul', { className: 'dsh-ce-quick-list' },
+            ...files.map((path, at) => h('li', {
+              key: path,
+              className: 'dsh-ce-quick-row',
+              'data-active': at === index ? 'true' : undefined,
+              onMouseEnter: () => setIndex(at),
+              onClick: () => onPick(path),
+            },
+              h('span', null, fileName(path)),
+              h('span', { className: 'dsh-ce-quick-dir' }, dirName(path)),
+            )),
+          ),
+        h('div', { className: 'dsh-ce-quick-hint' }, t('quick.hint')),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Guard                                                               */
+    /* ------------------------------------------------------------------ */
+
+    class Guard extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { failed: false }
+      }
+
+      static getDerivedStateFromError() {
+        return { failed: true }
+      }
+
+      componentDidCatch() {
+        /* the entry renders nothing instead of breaking the slot */
+      }
+
+      render() {
+        if (this.state.failed) return null
+        return this.props.children
+      }
+    }
+
+    function EditorTitle() {
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        h(EditorGlyph, { size: 14 }),
+        h('span', null, t('type.label')),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Registration                                                        */
+    /* ------------------------------------------------------------------ */
+
+    function apply(ctx) {
+      ctx.effect(() => ctx.locale.register(NS, 'zh', ZH), 'dsh-code-editor: zh dictionary')
+      ctx.effect(() => ctx.locale.register(NS, 'en', EN), 'dsh-code-editor: en dictionary')
+      ctx.effect(() => {
+        boundTranslate = ctx.locale.bind(NS)
+        return () => { boundTranslate = null }
+      }, 'dsh-code-editor: translator')
+
+      ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: TYPE_ID,
+        kind: KIND,
+        priority: 'extension',
+        keepMounted: true,
+        title: () => t('type.label'),
+        guide: [{
+          id: 'editor',
+          order: 30,
+          title: () => t('guide.title'),
+          description: () => t('guide.description'),
+          icon: EditorGlyph,
+        }],
+      }), 'dsh-code-editor: tab type')
+
+      ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: TYPE_ID,
+        locale: NS,
+      }, Panel)), 'dsh-code-editor: tab body')
+
+      ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab.title',
+        key: TYPE_ID,
+        locale: NS,
+      }, EditorTitle)), 'dsh-code-editor: tab title')
+    }
+
+    return { inject: ['slots', 'locale', 'sidebarRightTabs'], apply }
+  },
+})

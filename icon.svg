@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Code editor">
+  <defs>
+    <linearGradient id="cePlate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f7ae0"/>
+      <stop offset="1" stop-color="#0b3f8f"/>
+    </linearGradient>
+    <linearGradient id="ceInk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfe3ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#cePlate)"/>
+  <rect x="10" y="13" width="44" height="38" rx="6" fill="#062a5e" opacity="0.55"/>
+  <path d="M13.5 19h37" stroke="#8fb8ef" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <circle cx="16.5" cy="17" r="1.6" fill="#8fb8ef" opacity="0.9"/>
+  <g fill="none" stroke="url(#ceInk)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 27.5 18.5 33l6.5 5.5"/>
+    <path d="m39 27.5 6.5 5.5-6.5 5.5"/>
+    <path d="m35 25.5-6 15"/>
+  </g>
+</svg>

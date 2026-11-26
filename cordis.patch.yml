@@ -1,0 +1,6 @@
+# Code editor for the DSH Web right sidebar.
+# One row activates both halves: the Host file API (same-origin /plugins/dsh-code-editor/*)
+# and the package's dsh.client Web half, which registers a "code-editor" right-sidebar tab type.
+- insert:
+    - id: dsh-code-editor
+      name: 'dsh-code-editor'
