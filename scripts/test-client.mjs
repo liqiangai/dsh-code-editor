@@ -571,7 +571,7 @@ launchButton?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => (
 finalTree = await paint()
 const launchRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-menu-row')
 check('launch menu lists configurations', launchRows.some((row) => labelOf(row).includes('Demo')), launchRows.map((row) => labelOf(row)).join('|'))
-check('launch menu shows the run interpreter', launchRows.some((row) => labelOf(row).includes('运行解释器') && labelOf(row).includes('Python ')), launchRows.map((row) => labelOf(row)).join('|'))
+check('launch menu shows the run interpreter', launchRows.some((row) => labelOf(row).includes('运行解释器') && labelOf(row).includes('.venv') && labelOf(row).includes('3.11.9')), launchRows.map((row) => labelOf(row)).join('|'))
 const demoRow = launchRows.find((row) => labelOf(row).includes('Demo'))
 demoRow?.props?.onClick?.()
 finalTree = await paint()

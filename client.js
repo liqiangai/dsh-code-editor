@@ -1224,6 +1224,10 @@ window.__ModuleLoader__.load({
 .dsh-ce-env-badge{font-size:10px;color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-brand-primary);border-radius:2px;padding:0 4px}
 .dsh-ce-env-foot-hint{font-size:11px;color:var(--dsw-alias-label-secondary);align-self:center}
 .dsh-ce-menu-grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-interp-right{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary);max-width:56%;overflow:hidden;white-space:nowrap}
+.dsh-ce-interp-name{color:var(--dsw-alias-label-primary);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-interp-version{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-interp-caret{opacity:.7}
 .dsh-ce-menu-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-envpick-foot{display:flex;gap:6px;padding:6px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
 .dsh-ce-output-tabs{display:flex;gap:2px;align-items:center}
@@ -1973,6 +1977,22 @@ window.__ModuleLoader__.load({
         if (/\.py$/i.test(target.path)) void lintTab(target.path, target.text)
       }, [activeIndex, lintTab])
 
+      const loadEnvs = useCallback(async () => {
+        try {
+          const result = await callApi('envs', { params: { root } })
+          setEnvs({ interpreters: result.interpreters ?? [], active: result.active ?? null })
+          setEnvError(null)
+          return result
+        } catch (error) {
+          setEnvError(errorText(error.code, error.message))
+          return null
+        }
+      }, [root])
+
+      useEffect(() => {
+        if (root !== '') void loadEnvs()
+      }, [root, loadEnvs])
+
       const loadLaunch = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
         if (!target || !/\.py$/i.test(target.path)) return
@@ -1996,8 +2016,9 @@ window.__ModuleLoader__.load({
         } catch {
           setLaunchMenu({ left: 12, top: 64 })
         }
+        void loadEnvs()
         void loadLaunch()
-      }, [loadLaunch])
+      }, [loadEnvs, loadLaunch])
 
       const runWithConfig = useCallback((config) => {
         const target = tabsRef.current[activeIndex]
@@ -2093,22 +2114,6 @@ window.__ModuleLoader__.load({
           area.scrollTop = Math.max(0, row * 20 - 60)
         }, 0)
       }, [activeIndex, updateActive])
-
-      const loadEnvs = useCallback(async () => {
-        try {
-          const result = await callApi('envs', { params: { root } })
-          setEnvs({ interpreters: result.interpreters ?? [], active: result.active ?? null })
-          setEnvError(null)
-          return result
-        } catch (error) {
-          setEnvError(errorText(error.code, error.message))
-          return null
-        }
-      }, [root])
-
-      useEffect(() => {
-        if (root !== '') void loadEnvs()
-      }, [root, loadEnvs])
 
       const pickEnv = useCallback(async (path) => {
         try {
@@ -2553,12 +2558,21 @@ window.__ModuleLoader__.load({
                       },
                     },
                       h('span', { className: 'dsh-ce-menu-check' }, '🐍'),
+                      h('span', { className: 'dsh-ce-menu-grow' }, t('launch.interpreter')),
                       (() => {
                         const env = envInfoFor(envs, envs.active)
-                        return h('span', { className: 'dsh-ce-menu-grow', title: env?.path ?? '' },
-                          `${t('launch.interpreter')}: ${envChip(env)}`)
+                        return h('span', {
+                          className: 'dsh-ce-interp-right',
+                          title: env === null ? t('env.none') : `${env.path}\n${t('launch.pickInterpreter')}`,
+                        },
+                          env === null
+                            ? t('env.none')
+                            : [
+                              h('span', { className: 'dsh-ce-interp-name' }, env.label),
+                              env.version === '' ? null : h('span', { className: 'dsh-ce-interp-version' }, env.version),
+                              h('span', { className: 'dsh-ce-interp-caret' }, '⌄'),
+                            ])
                       })(),
-                      h('span', { className: 'dsh-ce-menu-hint' }, t('launch.pickInterpreter')),
                     ),
                   ),
                   h('li', { role: 'none' }, h('button', { type: 'button', className: 'dsh-ce-menu-row', onClick: () => { setLaunchMenu(null); void runCurrent('file') } },
