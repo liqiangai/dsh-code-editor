@@ -148,6 +148,21 @@ const configuredRun = await api('/run', {
 })
 check('live: configured run passes args and env', configuredRun.status === 200 && String(configuredRun.body?.stdout).includes('--x') && String(configuredRun.body?.stdout).includes('V=9'), JSON.stringify(String(configuredRun.body?.stdout ?? '').trim()))
 
+/* symbols and go-to-definition through the running plugin */
+writeFileSync(join(DIR, 'shapes.py'), 'class Shape:\n    def area(self):\n        return 0\n\n\ndef helper():\n    return 1\n', 'utf8')
+const shapes = await api('/symbols', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/shapes.py' }) })
+const shapeNames = (shapes.body?.symbols ?? []).map((item) => `${item.name}:${item.kind}`)
+check('live: symbols lists class, method and helper', shapes.status === 200
+  && shapeNames.includes('Shape:class') && shapeNames.includes('area:method') && shapeNames.includes('helper:function'), shapeNames.join(','))
+
+const methodDefinition = await api('/definition', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/shapes.py', name: 'area' }) })
+check('live: definition resolves inside the open file', methodDefinition.status === 200
+  && methodDefinition.body?.found === true && methodDefinition.body?.scope === 'file' && methodDefinition.body?.line === 2, JSON.stringify(methodDefinition.body))
+
+const crossDefinition = await api('/definition', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/live.py', name: 'Shape' }) })
+check('live: definition falls back to a workspace scan', crossDefinition.status === 200
+  && crossDefinition.body?.found === true && crossDefinition.body?.path === '_ce_live/shapes.py', JSON.stringify(crossDefinition.body))
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

@@ -46,6 +46,25 @@ writeFileSync(join(root, '.vscode', 'launch.json'), `{
 }
 `)
 writeFileSync(join(root, 'args.py'), 'import os, sys\nprint(" ".join(sys.argv[1:]))\nprint("DEMO_ENV=" + os.environ.get("DEMO_ENV", ""))\n')
+writeFileSync(join(root, 'symbols_demo.py'), 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n\n    class Inner:\n        def deep(self):\n            pass\n')
+writeFileSync(join(root, 'src', 'defs.py'), 'def greet(name):\n    return name\n\n\ndef _private():\n    return 2\n')
+
+/* adversarial fixtures for the symbol/definition routes */
+writeFileSync(join(root, 'empty.py'), '')
+writeFileSync(join(root, 'comment_only.py'), '# only a comment\n\n')
+writeFileSync(join(root, 'docstring_ghost.py'), 'def outer():\n    """\n    def ghost():\n        pass\n    """\n    return 1\n')
+writeFileSync(join(root, 'bom_only.py'), '\uFEFFdef bom_only():\n    return 1\n')
+writeFileSync(join(root, 'upper.PY'), 'def upper_only():\n    pass\n')
+writeFileSync(join(root, 'case.py'), 'def Widget():\n    pass\n')
+writeFileSync(join(root, 'same.py'), 'def helper():\n    return "local"\n')
+writeFileSync(join(root, 'dup_a.py'), 'def duplicate():\n    pass\n')
+writeFileSync(join(root, 'dup_b.py'), 'def duplicate():\n    pass\n')
+mkdirSync(join(root, 'proj', '.venv', 'lib'), { recursive: true })
+mkdirSync(join(root, 'proj', 'node_modules', 'pkg'), { recursive: true })
+mkdirSync(join(root, 'proj', 'src'), { recursive: true })
+writeFileSync(join(root, 'proj', '.venv', 'lib', 'hidden.py'), 'def venv_only():\n    pass\n')
+writeFileSync(join(root, 'proj', 'node_modules', 'pkg', 'mod.py'), 'def node_only():\n    pass\n')
+writeFileSync(join(root, 'proj', 'src', 'real.py'), 'def visible_only():\n    pass\n')
 
 /* keep plugin settings out of the real profile */
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-ce-home-'))
@@ -153,6 +172,14 @@ check('config: unusable interpreter falls back to a detected one', badConfig.sta
 const restored = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: '' } })
 check('config: interpreter reset', restored.status === 200)
 
+const configDefault = await call('/plugins/dsh-code-editor/config')
+check('config: formatOnSave defaults to off', configDefault.json?.formatOnSave === false, String(configDefault.json?.formatOnSave))
+const formatOnSaveOn = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { formatOnSave: true } })
+check('config: formatOnSave can be turned on', formatOnSaveOn.status === 200 && formatOnSaveOn.json?.formatOnSave === true, String(formatOnSaveOn.json?.formatOnSave))
+const configReloaded = await call('/plugins/dsh-code-editor/config')
+check('config: formatOnSave round-trips through the store', configReloaded.json?.formatOnSave === true && configReloaded.json?.followChanges === true, JSON.stringify({ formatOnSave: configReloaded.json?.formatOnSave, followChanges: configReloaded.json?.followChanges }))
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { formatOnSave: false } })
+
 const runFile = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'demo.py', mode: 'file' } })
 check('run: executes a script', runFile.status === 200 && runFile.json?.code === 3, `code ${runFile.json?.code}`)
 check('run: captures stdout', String(runFile.json?.stdout ?? '').includes('hello from python'), JSON.stringify(runFile.json?.stdout))
@@ -226,6 +253,105 @@ const syntaxBad = await call('/plugins/dsh-code-editor/check', { method: 'POST',
 check('check: reports a syntax error with a line', syntaxBad.status === 200 && syntaxBad.json?.ok === false && syntaxBad.json.line >= 1, JSON.stringify({ line: syntaxBad.json?.line, message: syntaxBad.json?.message }))
 const syntaxGood = await call('/plugins/dsh-code-editor/check', { method: 'POST', body: { root, path: 'demo.py' } })
 check('check: accepts valid syntax', syntaxGood.status === 200 && syntaxGood.json?.ok === true)
+
+/* ---- symbol outline and go-to-definition --------------------------------------- */
+const symbols = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'symbols_demo.py' } })
+const symbolRows = symbols.json?.symbols ?? []
+const symbolAt = (name) => symbolRows.find((item) => item.name === name) ?? {}
+check('symbols: outlines classes, functions and methods', symbols.status === 200
+  && symbolRows.length === 5
+  && ['helper', 'Widget', 'render', 'Inner', 'deep'].every((name) => symbolAt(name).name === name), symbolRows.map((item) => `${item.name}:${item.kind}:${item.depth}`).join(','))
+check('symbols: methods and nested symbols carry depth', symbolAt('helper').kind === 'function'
+  && symbolAt('render').kind === 'method' && symbolAt('render').depth === 1
+  && symbolAt('Inner').kind === 'class' && symbolAt('Inner').depth === 1
+  && symbolAt('deep').depth === 2, JSON.stringify({ render: symbolAt('render'), inner: symbolAt('Inner'), deep: symbolAt('deep') }))
+check('symbols: sorted by line with a 1-based column and end line', symbolRows.map((item) => item.line).join(',') === '4,8,9,12,13'
+  && symbolAt('helper').column === 1 && symbolAt('helper').endLine === 5
+  && symbolAt('render').column === 5, JSON.stringify(symbolRows.map((item) => `${item.line}:${item.column}-${item.endLine}`)))
+const symbolsOverride = await call('/plugins/dsh-code-editor/symbols', {
+  method: 'POST',
+  body: { root, path: 'symbols_demo.py', text: 'class OnlyInText:\n    pass\n' },
+})
+check('symbols: an explicit buffer text wins over the disk file', (symbolsOverride.json?.symbols ?? []).length === 1 && symbolsOverride.json.symbols[0].name === 'OnlyInText', JSON.stringify(symbolsOverride.json?.symbols ?? []))
+const symbolsJs = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'src/app.js' } })
+check('symbols: refuses non-Python files', symbolsJs.status === 400 && symbolsJs.json?.error === 'not-python', String(symbolsJs.status))
+const symbolsEscape = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: '../outside.py' } })
+check('symbols: traversal refused', symbolsEscape.status === 403 && symbolsEscape.json?.error === 'outside-root', `${symbolsEscape.status} ${symbolsEscape.json?.error}`)
+const symbolsBroken = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'broken.py' } })
+check('symbols: a syntax error is reported instead of failing the route', symbolsBroken.status === 200
+  && (symbolsBroken.json?.symbols ?? []).length === 0
+  && typeof symbolsBroken.json?.error === 'string' && symbolsBroken.json.error !== '', JSON.stringify(symbolsBroken.json?.error))
+
+const sameDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'render' } })
+check('definition: finds a symbol in the open file', sameDefinition.status === 200 && sameDefinition.json?.found === true
+  && sameDefinition.json?.scope === 'file' && sameDefinition.json?.path === 'symbols_demo.py'
+  && sameDefinition.json?.line === 9 && sameDefinition.json?.column === 5, JSON.stringify(sameDefinition.json))
+const crossDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'greet' } })
+check('definition: falls back to a bounded workspace scan', crossDefinition.status === 200 && crossDefinition.json?.found === true
+  && crossDefinition.json?.scope === 'workspace' && crossDefinition.json?.path === 'src/defs.py'
+  && crossDefinition.json?.line === 1 && crossDefinition.json?.column === 1, JSON.stringify(crossDefinition.json))
+const missingDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'nowhere' } })
+check('definition: an unknown name reports not-found', missingDefinition.status === 200 && missingDefinition.json?.found === false && missingDefinition.json?.line === null, JSON.stringify(missingDefinition.json))
+const badDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: '1bad' } })
+check('definition: rejects a non-identifier name', badDefinition.status === 400 && badDefinition.json?.error === 'invalid-request', String(badDefinition.status))
+const escapeDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: '../outside.py', name: 'greet' } })
+check('definition: traversal refused', escapeDefinition.status === 403 && escapeDefinition.json?.error === 'outside-root', `${escapeDefinition.status} ${escapeDefinition.json?.error}`)
+
+/* regressions reported by the independent QA pass (docs/qa/report-0.7.0.md, D-1/D-2) */
+const docstringDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'docstring_ghost.py', name: 'ghost' } })
+check('definition: ignores a def inside a docstring', docstringDefinition.status === 200 && docstringDefinition.json?.found === false, JSON.stringify(docstringDefinition.json))
+const bomSymbols = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'bom_only.py' } })
+check('symbols: a UTF-8 BOM file still parses', bomSymbols.status === 200
+  && (bomSymbols.json?.symbols ?? []).some((item) => item.name === 'bom_only')
+  && bomSymbols.json?.error === null, JSON.stringify(bomSymbols.json?.symbols ?? []))
+
+/* adversarial symbol/definition edges: empty files, missing files, name shapes,
+   deterministic scan order and the directory skip list */
+const symbolsEmpty = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'empty.py' } })
+check('symbols: an empty file is an empty list, not an error', symbolsEmpty.status === 200
+  && Array.isArray(symbolsEmpty.json?.symbols) && symbolsEmpty.json.symbols.length === 0
+  && symbolsEmpty.json?.error === null, JSON.stringify(symbolsEmpty.json?.error))
+const symbolsCommentOnly = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'comment_only.py' } })
+check('symbols: a comment-only file is an empty list', symbolsCommentOnly.status === 200
+  && (symbolsCommentOnly.json?.symbols ?? []).length === 0 && symbolsCommentOnly.json?.error === null)
+const symbolsMissing = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'ghost.py' } })
+check('symbols: a missing file without a buffer is 404', symbolsMissing.status === 404 && symbolsMissing.json?.error === 'not-found', String(symbolsMissing.status))
+const symbolsUnsaved = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'ghost.py', text: 'class Unsaved:\n    pass\n' } })
+check('symbols: an explicit buffer parses even without a disk file', symbolsUnsaved.status === 200
+  && symbolsUnsaved.json?.symbols?.[0]?.name === 'Unsaved', JSON.stringify(symbolsUnsaved.json?.symbols ?? []))
+const symbolsMethod = await call(`/plugins/dsh-code-editor/symbols?root=${encodeURIComponent(root)}`)
+check('symbols: GET is a method-not-allowed 405', symbolsMethod.status === 405, String(symbolsMethod.status))
+const symbolsUpperCase = await call('/plugins/dsh-code-editor/symbols', { method: 'POST', body: { root, path: 'upper.PY' } })
+check('symbols: .PY is treated as Python like the rest of the API', symbolsUpperCase.status === 200
+  && symbolsUpperCase.json?.symbols?.[0]?.name === 'upper_only', `${symbolsUpperCase.status} ${JSON.stringify(symbolsUpperCase.json?.symbols ?? [])}`)
+
+const underscoreDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: '_private' } })
+check('definition: a leading-underscore identifier resolves', underscoreDefinition.status === 200
+  && underscoreDefinition.json?.found === true && underscoreDefinition.json?.path === 'src/defs.py'
+  && underscoreDefinition.json?.line === 5, JSON.stringify(underscoreDefinition.json))
+const caseDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'widget' } })
+check('definition: lookup is case-sensitive (widget is not Widget)', caseDefinition.status === 200
+  && caseDefinition.json?.found === false, JSON.stringify(caseDefinition.json))
+const prefixDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'gree' } })
+check('definition: a prefix of a symbol is not a definition', prefixDefinition.json?.found === false, JSON.stringify(prefixDefinition.json))
+const localPreference = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'dup_b.py', name: 'duplicate' } })
+check('definition: the open file wins over a same-named definition elsewhere', localPreference.json?.found === true
+  && localPreference.json?.scope === 'file' && localPreference.json?.path === 'dup_b.py', JSON.stringify(localPreference.json))
+const venvDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'venv_only' } })
+check('definition: the workspace scan skips .venv', venvDefinition.json?.found === false, JSON.stringify(venvDefinition.json))
+const nodeModulesDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'node_only' } })
+check('definition: the workspace scan skips node_modules', nodeModulesDefinition.json?.found === false, JSON.stringify(nodeModulesDefinition.json))
+const nestedDefinition = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'visible_only' } })
+check('definition: the scan reaches a real nested file', nestedDefinition.json?.found === true
+  && nestedDefinition.json?.path === 'proj/src/real.py', JSON.stringify(nestedDefinition.json))
+const badNames = await Promise.all(['1bad', 'a.b', '', '名字', 'a-b'].map((name) => call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name } })))
+check('definition: every illegal name shape is 400 invalid-request', badNames.every((item) => item.status === 400 && item.json?.error === 'invalid-request'), badNames.map((item) => `${item.status}:${item.json?.error}`).join(','))
+const deterministicA = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'duplicate' } })
+const deterministicB = await call('/plugins/dsh-code-editor/definition', { method: 'POST', body: { root, path: 'symbols_demo.py', name: 'duplicate' } })
+check('definition: the bounded workspace scan is deterministic', deterministicA.json?.path === 'dup_a.py'
+  && deterministicB.json?.path === deterministicA.json?.path, `${deterministicA.json?.path} / ${deterministicB.json?.path}`)
+const definitionMethod = await call(`/plugins/dsh-code-editor/definition?root=${encodeURIComponent(root)}`)
+check('definition: GET is a method-not-allowed 405', definitionMethod.status === 405, String(definitionMethod.status))
 
 const created2 = await call('/plugins/dsh-code-editor/envs', { method: 'POST', body: { root, name: '.venv' } })
 const workspaceEnvs = created2.json?.workspaceEnvs ?? []

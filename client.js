@@ -58,6 +58,42 @@ window.__ModuleLoader__.load({
       'quick.placeholder': '按文件名搜索…',
       'quick.empty': '没有匹配的文件',
       'quick.hint': '↑↓ 选择 · Enter 打开 · Esc 关闭',
+      'cmd.title': '命令面板',
+      'cmd.placeholder': '输入命令名…',
+      'cmd.empty': '没有匹配的命令',
+      'cmd.hint': '↑↓ 选择 · Enter 执行 · Esc 关闭',
+      'cmd.save': '保存',
+      'cmd.run': '运行',
+      'cmd.runTests': '运行测试',
+      'cmd.format': '格式化',
+      'cmd.quickFix': '快速修复',
+      'cmd.problems': '问题',
+      'cmd.outline': '大纲',
+      'cmd.definition': '转到定义',
+      'cmd.interpreter': '选择解释器',
+      'cmd.runConfig': '运行配置',
+      'cmd.follow': '跟随开关',
+      'cmd.newFile': '新建文件',
+      'cmd.refreshTree': '刷新文件树',
+      'cmd.closeTab': '关闭标签',
+      'cmd.switchMode': '切换查看方式',
+      'cmd.toggleFormatOnSave': '切换保存时格式化',
+      'outline.label': '大纲',
+      'outline.loading': '正在解析符号…',
+      'outline.notPython': '只有 Python 文件有符号大纲',
+      'outline.empty': '当前文件没有符号',
+      'outline.error': '无法解析符号：{message}',
+      'outline.kind.class': '类',
+      'outline.kind.function': '函数',
+      'outline.kind.method': '方法',
+      'format.onSaveOn': '保存时格式化：开',
+      'format.onSaveOff': '保存时格式化：关',
+      'format.onSaveFailed': '格式化失败，已按原样保存',
+      'define.notActive': '先打开一个文件再转到定义',
+      'define.notPython': '转到定义只支持 Python 文件',
+      'define.noIdentifier': '光标处没有可跳转的标识符',
+      'define.notFound': '找不到「{name}」的定义',
+      'define.jumped': '已跳转到 {path} 的 {name}',
       'status.line': '第 {line} 行，第 {col} 列',
       'status.spaces': '空格: 2',
       'status.utf8': 'UTF-8',
@@ -203,6 +239,42 @@ window.__ModuleLoader__.load({
       'quick.placeholder': 'Search by file name…',
       'quick.empty': 'No matching files',
       'quick.hint': '↑↓ choose · Enter open · Esc close',
+      'cmd.title': 'Command palette',
+      'cmd.placeholder': 'Type a command name…',
+      'cmd.empty': 'No matching commands',
+      'cmd.hint': '↑↓ choose · Enter run · Esc close',
+      'cmd.save': 'Save',
+      'cmd.run': 'Run',
+      'cmd.runTests': 'Run tests',
+      'cmd.format': 'Format',
+      'cmd.quickFix': 'Quick fix',
+      'cmd.problems': 'Problems',
+      'cmd.outline': 'Outline',
+      'cmd.definition': 'Go to definition',
+      'cmd.interpreter': 'Select interpreter',
+      'cmd.runConfig': 'Run configuration',
+      'cmd.follow': 'Follow changes',
+      'cmd.newFile': 'New file',
+      'cmd.refreshTree': 'Refresh file tree',
+      'cmd.closeTab': 'Close tab',
+      'cmd.switchMode': 'Switch view mode',
+      'cmd.toggleFormatOnSave': 'Toggle format on save',
+      'outline.label': 'Outline',
+      'outline.loading': 'Reading symbols…',
+      'outline.notPython': 'Only Python files have an outline',
+      'outline.empty': 'No symbols in this file',
+      'outline.error': 'Cannot read symbols: {message}',
+      'outline.kind.class': 'class',
+      'outline.kind.function': 'function',
+      'outline.kind.method': 'method',
+      'format.onSaveOn': 'Format on save: on',
+      'format.onSaveOff': 'Format on save: off',
+      'format.onSaveFailed': 'Formatting failed; saved as-is',
+      'define.notActive': 'Open a file before jumping to a definition',
+      'define.notPython': 'Go to definition only supports Python files',
+      'define.noIdentifier': 'No identifier at the cursor',
+      'define.notFound': 'No definition found for {name}',
+      'define.jumped': 'Jumped to {name} in {path}',
       'status.line': 'Ln {line}, Col {col}',
       'status.spaces': 'Spaces: 2',
       'status.utf8': 'UTF-8',
@@ -569,6 +641,25 @@ window.__ModuleLoader__.load({
     function joinPath(base, name) {
       const left = String(base ?? '').replace(/\/+$/, '')
       return left === '' ? name : `${left}/${name}`
+    }
+
+    /** The whole identifier under (or right before) one textarea cursor offset. */
+    function identifierAtPosition(text, position) {
+      if (typeof text !== 'string' || typeof position !== 'number' || !Number.isFinite(position)) return null
+      const clamped = Math.max(0, Math.min(Math.trunc(position), text.length))
+      let start = clamped
+      while (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1])) start -= 1
+      let end = clamped
+      while (end < text.length && /[A-Za-z0-9_]/.test(text[end])) end += 1
+      const word = text.slice(start, end)
+      return /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) ? word : null
+    }
+
+    /** One-letter outline marker so a kind stays readable without relying on color. */
+    function kindMarker(kind) {
+      if (kind === 'class') return 'C'
+      if (kind === 'method') return 'm'
+      return 'f'
     }
 
     function storageKey(sessionId) {
@@ -1314,6 +1405,27 @@ window.__ModuleLoader__.load({
 .dsh-ce-root ::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border:2px solid transparent;background-clip:content-box;border-radius:6px}
 .dsh-ce-root ::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-label-secondary);border:2px solid transparent;background-clip:content-box}
 .dsh-ce-root ::-webkit-scrollbar-track{background:transparent}
+
+/* --- command palette and symbol outline --------------------------------- */
+.dsh-ce-command-row{height:24px}
+.dsh-ce-command-row[aria-disabled='true']{opacity:.45;cursor:default}
+.dsh-ce-command-row[aria-disabled='true']:hover{background:transparent}
+.dsh-ce-command-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-command-shortcut{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:10.5px;font-family:var(--ce-mono)}
+.dsh-ce-outline{flex:none;display:flex;flex-direction:column;max-height:200px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.dsh-ce-outline-head{display:flex;align-items:center;gap:8px;padding:0 8px;height:24px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-outline-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-ce-outline-count{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-outline-list{display:flex;flex-direction:column;overflow:auto;min-height:0;padding:2px 0}
+.dsh-ce-outline-row{display:flex;align-items:center;gap:6px;width:100%;height:22px;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-family:var(--ce-ui);text-align:left;padding:0 8px;cursor:pointer;white-space:nowrap}
+.dsh-ce-outline-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-outline-kind{width:12px;flex:none;text-align:center;font-family:var(--ce-mono);font-size:10px}
+.dsh-ce-outline-kind[data-kind='class']{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-outline-kind[data-kind='function']{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-outline-kind[data-kind='method']{color:var(--dsw-alias-state-warn-primary)}
+.dsh-ce-outline-name{overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-outline-line{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:10.5px;font-family:var(--ce-mono)}
+.dsh-ce-outline-empty{padding:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1609,11 +1721,17 @@ window.__ModuleLoader__.load({
       const [outputTab, setOutputTab] = useState('output')
       const [launchMenu, setLaunchMenu] = useState(null)
       const [launchData, setLaunchData] = useState({ configs: [], found: false, error: null, file: '' })
+      const [commandOpen, setCommandOpen] = useState(false)
+      const [outlineOpen, setOutlineOpen] = useState(false)
+      const [outline, setOutline] = useState({ path: '', loading: false, symbols: [], error: null })
+      const [formatOnSave, setFormatOnSave] = useState(false)
+      const [pendingJump, setPendingJump] = useState(null)
       const runAbortRef = useRef(null)
       const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
       const changeRef = useRef(null)
       const quickInputRef = useRef(null)
+      const commandInputRef = useRef(null)
       const textareaRef = useRef(null)
       const rootRef = useRef(null)
       const tabsRef = useRef([])
@@ -1735,9 +1853,33 @@ window.__ModuleLoader__.load({
         }
       }, [modeMenu])
 
+      const flashTimer = useRef(0)
+      const flash = useCallback((message) => {
+        setToast(message)
+        window.clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
+      }, [])
+
       const saveActive = useCallback(async (force = false) => {
         const target = tabsRef.current[activeIndex]
         if (!target || target.loading) return
+        let nextText = target.text
+        // Format-on-save never blocks the write: a missing/broken ruff just warns.
+        if (formatOnSave && /\.py$/i.test(target.path)) {
+          try {
+            const formatted = await callApi('format', { method: 'POST', body: { root, path: target.path, text: target.text } })
+            if (formatted?.available === false || formatted?.ok === false) {
+              flash(t('format.onSaveFailed'))
+            } else if (formatted?.changed === true && typeof formatted.text === 'string') {
+              nextText = formatted.text
+              setTabs((current) => current.map((tab, index) => (index === activeIndex
+                ? { ...tab, text: nextText, dirty: nextText !== tab.savedText }
+                : tab)))
+            }
+          } catch (error) {
+            flash(t('format.onSaveFailed'))
+          }
+        }
         savingRef.current.add(target.path)
         setStatus({ kind: 'saving', message: t('panel.saving') })
         try {
@@ -1746,14 +1888,15 @@ window.__ModuleLoader__.load({
             body: {
               root,
               path: target.path,
-              text: target.text,
+              text: nextText,
               expectedMtimeMs: force ? 0 : target.mtimeMs,
               create: target.created === true,
             },
           })
           updateActive({
             mtimeMs: payload.mtimeMs,
-            savedText: target.text,
+            text: nextText,
+            savedText: nextText,
             dirty: false,
             stale: false,
             created: false,
@@ -1773,7 +1916,7 @@ window.__ModuleLoader__.load({
         } finally {
           window.setTimeout(() => savingRef.current.delete(target.path), 800)
         }
-      }, [activeIndex, root, updateActive])
+      }, [activeIndex, flash, formatOnSave, root, updateActive])
 
       const reloadActive = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
@@ -1787,13 +1930,6 @@ window.__ModuleLoader__.load({
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
         }
       }, [activeIndex, root])
-
-      const flashTimer = useRef(0)
-      const flash = useCallback((message) => {
-        setToast(message)
-        window.clearTimeout(flashTimer.current)
-        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
-      }, [])
 
       const openDiff = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
@@ -2101,10 +2237,12 @@ window.__ModuleLoader__.load({
         const target = tabsRef.current[activeIndex]
         if (!target || typeof line !== 'number') return
         const lines = target.text.split('\n')
-        const row = Math.max(0, Math.min(line - 1, lines.length - 1))
+        const row = Math.max(0, Math.min(Math.trunc(line) - 1, lines.length - 1))
+        const col = Math.max(1, Number(column) || 1)
         let offset = 0
         for (let index = 0; index < row; index += 1) offset += lines[index].length + 1
-        offset += Math.max(0, (column ?? 1) - 1)
+        offset += col - 1
+        setCursor({ line: row + 1, col })
         if (target.mode !== MODE_CODE) updateActive({ mode: MODE_CODE })
         window.setTimeout(() => {
           const area = textareaRef.current
@@ -2114,6 +2252,56 @@ window.__ModuleLoader__.load({
           area.scrollTop = Math.max(0, row * 20 - 60)
         }, 0)
       }, [activeIndex, updateActive])
+
+      // Go to definition (F12 or the command palette): same file jumps, other files
+      // open first and the pending jump lands once the tab is active.
+      const goToDefinition = useCallback(async (event) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) {
+          flash(t('define.notActive'))
+          return
+        }
+        if (!/\.py$/i.test(target.path)) {
+          flash(t('define.notPython'))
+          return
+        }
+        const area = textareaRef.current
+        const fromArea = area !== null && area !== undefined && typeof area.selectionStart === 'number' ? area.selectionStart : null
+        const fromEvent = typeof event?.target?.selectionStart === 'number' ? event.target.selectionStart : null
+        const position = fromArea ?? fromEvent
+        const name = identifierAtPosition(target.text, position)
+        if (name === null) {
+          flash(t('define.noIdentifier'))
+          return
+        }
+        try {
+          const result = await callApi('definition', { method: 'POST', body: { root, path: target.path, name } })
+          if (result?.found !== true || typeof result.path !== 'string' || result.path === '') {
+            flash(t('define.notFound', { name }))
+            return
+          }
+          const line = Number(result.line) || 1
+          const column = Number(result.column) || 1
+          if (result.path === target.path || result.scope === 'file') {
+            jumpTo(line, column)
+            flash(t('define.jumped', { path: fileName(result.path), name }))
+            return
+          }
+          setPendingJump({ path: result.path, line, column, name })
+          await openPath(result.path)
+        } catch (error) {
+          flash(errorText(error.code, error.message))
+        }
+      }, [activeIndex, flash, jumpTo, openPath, root])
+
+      useEffect(() => {
+        if (pendingJump === null || pendingJump === undefined) return
+        const tab = tabs[activeIndex]
+        if (!tab || tab.path !== pendingJump.path) return
+        jumpTo(pendingJump.line, pendingJump.column)
+        flash(t('define.jumped', { path: fileName(pendingJump.path), name: pendingJump.name }))
+        setPendingJump(null)
+      }, [activeIndex, flash, jumpTo, pendingJump, tabs])
 
       const pickEnv = useCallback(async (path) => {
         try {
@@ -2201,6 +2389,59 @@ window.__ModuleLoader__.load({
         }
       }, [activeIndex, root])
 
+      // Symbol outline: /symbols parses the live buffer, so unsaved edits show too.
+      const loadOutline = useCallback(async (path, text) => {
+        if (!/\.py$/i.test(path)) {
+          setOutline({ path, loading: false, symbols: [], error: null })
+          return
+        }
+        try {
+          const result = await callApi('symbols', { method: 'POST', body: { root, path, text } })
+          setOutline({
+            path,
+            loading: false,
+            symbols: Array.isArray(result?.symbols) ? result.symbols : [],
+            error: typeof result?.error === 'string' && result.error !== '' ? result.error : null,
+          })
+        } catch (error) {
+          setOutline({ path, loading: false, symbols: [], error: errorText(error.code, error.message) })
+        }
+      }, [root])
+
+      const handlePanelKeyDown = useCallback((event) => {
+        if (!event || typeof event.key !== 'string') return
+        const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
+        if (event.key === 'F12') {
+          prevent()
+          void goToDefinition(event)
+          return
+        }
+        if (event.key === 'F5') {
+          prevent()
+          if (event.shiftKey) openTests()
+          else void runCurrent('file')
+          return
+        }
+        const modifier = event.ctrlKey === true || event.metaKey === true
+        if (!modifier) return
+        const key = event.key.toLowerCase()
+        if (key === 's') {
+          prevent()
+          void saveActive(false)
+          return
+        }
+        if (key === 'p') {
+          prevent()
+          if (event.shiftKey) setCommandOpen((current) => !current)
+          else setQuickOpen((current) => !current)
+          return
+        }
+        if (key === 'w' && event.altKey) {
+          prevent()
+          closeTab(activeIndex)
+        }
+      }, [activeIndex, closeTab, goToDefinition, openTests, runCurrent, saveActive])
+
       // Follow-along: a change stream from the Host opens or refreshes the file,
       // the same way an agent's edit lands in an editor tab.
       changeRef.current = async (event) => {
@@ -2259,20 +2500,28 @@ window.__ModuleLoader__.load({
       }, [root])
 
       useEffect(() => {
-        let active = true
+        let alive = true
         void callApi('config').then((config) => {
-          if (active && typeof config?.followChanges === 'boolean') setFollow(config.followChanges)
+          if (!alive) return
+          if (typeof config?.followChanges === 'boolean') setFollow(config.followChanges)
+          if (typeof config?.formatOnSave === 'boolean') setFormatOnSave(config.formatOnSave)
         }).catch(() => {})
-        return () => { active = false }
+        return () => { alive = false }
       }, [])
 
       const toggleFollow = useCallback(() => {
-        setFollow((current) => {
-          const next = !current
-          void callApi('config', { method: 'POST', body: { followChanges: next } }).catch(() => {})
-          return next
-        })
-      }, [])
+        const next = !follow
+        setFollow(next)
+        void callApi('config', { method: 'POST', body: { followChanges: next } }).catch(() => {})
+        flash(next ? t('follow.on') : t('follow.off'))
+      }, [flash, follow])
+
+      const toggleFormatOnSave = useCallback(() => {
+        const next = !formatOnSave
+        setFormatOnSave(next)
+        void callApi('config', { method: 'POST', body: { formatOnSave: next } }).catch(() => {})
+        flash(next ? t('format.onSaveOn') : t('format.onSaveOff'))
+      }, [flash, formatOnSave])
 
       const updateCursor = useCallback((nextText) => {
         const area = textareaRef.current
@@ -2284,40 +2533,8 @@ window.__ModuleLoader__.load({
         setCursor({ line, col })
       }, [activeIndex])
 
-      // Ctrl/Cmd+S saves and Ctrl/Cmd+P opens quick open, but only while focus is
-      // inside this panel so the shortcuts never hijack the rest of the app.
-      useEffect(() => {
-        const onKeyDown = (event) => {
-          const container = rootRef.current
-          const target = event.target
-          if (!container || !target || typeof container.contains !== 'function' || !container.contains(target)) return
-          if (event.key === 'F5') {
-            event.preventDefault()
-            if (event.shiftKey) openTests()
-            else void runCurrent('file')
-            return
-          }
-          const modifier = event.ctrlKey || event.metaKey
-          if (!modifier) return
-          const key = event.key.toLowerCase()
-          if (key === 's') {
-            event.preventDefault()
-            void saveActive(false)
-            return
-          }
-          if (key === 'p') {
-            event.preventDefault()
-            setQuickOpen((current) => !current)
-            return
-          }
-          if (key === 'w' && event.altKey) {
-            event.preventDefault()
-            closeTab(activeIndex)
-          }
-        }
-        window.addEventListener('keydown', onKeyDown)
-        return () => window.removeEventListener('keydown', onKeyDown)
-      }, [activeIndex, closeTab, openTests, runCurrent, saveActive])
+      // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
+      // root through handlePanelKeyDown, so they only fire while the editor has focus.
 
       // Python files get their test list and a syntax check whenever they open,
       // reload or save.
@@ -2340,6 +2557,23 @@ window.__ModuleLoader__.load({
         lintTimer.current = timer
         return () => window.clearTimeout(timer)
       }, [activeIndex, tabs[activeIndex]?.text, lintTab])
+
+      // The outline refreshes 500 ms after the active tab or its buffer changes.
+      useEffect(() => {
+        if (!outlineOpen) return undefined
+        const tab = tabs[activeIndex]
+        if (!tab) {
+          setOutline({ path: '', loading: false, symbols: [], error: null })
+          return undefined
+        }
+        if (!/\.py$/i.test(tab.path)) {
+          setOutline({ path: tab.path, loading: false, symbols: [], error: null })
+          return undefined
+        }
+        setOutline((current) => ({ ...current, path: tab.path, loading: true }))
+        const timer = window.setTimeout(() => { void loadOutline(tab.path, tab.text) }, 500)
+        return () => window.clearTimeout(timer)
+      }, [outlineOpen, activeIndex, tabs[activeIndex]?.path, tabs[activeIndex]?.text, loadOutline])
 
       useEffect(() => {
         if (!quickOpen) return undefined
@@ -2375,10 +2609,35 @@ window.__ModuleLoader__.load({
         }
       }, [root])
 
+      // Every command reuses an existing handler; tab-only commands are disabled
+      // (not hidden) while no file is open.
+      const commands = useMemo(() => {
+        const hasTab = active !== null
+        const isPython = hasTab && /\.py$/i.test(active.path)
+        return [
+          { id: 'save', label: t('cmd.save'), hint: 'Ctrl+S', disabled: !hasTab, run: () => { void saveActive(false) } },
+          { id: 'run', label: t('cmd.run'), hint: 'F5', disabled: !isPython, run: () => { void runCurrent('file') } },
+          { id: 'runTests', label: t('cmd.runTests'), hint: 'Shift+F5', disabled: !isPython, run: openTests },
+          { id: 'format', label: t('cmd.format'), disabled: !isPython, run: () => { void formatCurrent() } },
+          { id: 'quickFix', label: t('cmd.quickFix'), disabled: !isPython, run: () => { void fixProblems() } },
+          { id: 'problems', label: t('cmd.problems'), disabled: !hasTab, run: openProblems },
+          { id: 'outline', label: t('cmd.outline'), disabled: false, run: () => setOutlineOpen((current) => !current) },
+          { id: 'definition', label: t('cmd.definition'), hint: 'F12', disabled: !isPython, run: () => { void goToDefinition() } },
+          { id: 'interpreter', label: t('cmd.interpreter'), disabled: root === '', run: () => { setEnvPicker(true); void loadEnvs() } },
+          { id: 'runConfig', label: t('cmd.runConfig'), disabled: !isPython, run: () => { setLaunchMenu({ left: 12, top: 64 }); void loadEnvs(); void loadLaunch() } },
+          { id: 'follow', label: t('cmd.follow'), disabled: false, run: toggleFollow },
+          { id: 'newFile', label: t('cmd.newFile'), disabled: root === '', run: () => { void createFile() } },
+          { id: 'refreshTree', label: t('cmd.refreshTree'), disabled: root === '', run: () => setReloadToken((token) => token + 1) },
+          { id: 'closeTab', label: t('cmd.closeTab'), disabled: !hasTab, run: () => closeTab(activeIndex) },
+          { id: 'switchMode', label: t('cmd.switchMode'), disabled: !hasTab, run: () => setModeMenu({ left: 12, top: 64 }) },
+          { id: 'toggleFormatOnSave', label: t('cmd.toggleFormatOnSave'), disabled: false, run: toggleFormatOnSave },
+        ]
+      }, [active, activeIndex, closeTab, createFile, fixProblems, formatCurrent, goToDefinition, loadEnvs, loadLaunch, openProblems, openTests, root, runCurrent, saveActive, toggleFollow, toggleFormatOnSave])
+
       const language = active ? languageOf(active.path) : 'text'
       const dirtyCount = tabs.filter((tab) => tab.dirty).length
 
-      return h('div', { className: 'dsh-ce-root', ref: rootRef },
+      return h('div', { className: 'dsh-ce-root', ref: rootRef, onKeyDown: handlePanelKeyDown },
         h('style', { 'data-dsh-ce-style': 'panel' }, CSS),
         h('div', { className: 'dsh-ce-head' },
           h('span', { className: 'dsh-ce-head-label' }, t('panel.root')),
@@ -2408,6 +2667,13 @@ window.__ModuleLoader__.load({
             title: 'ruff format',
             onClick: () => void formatCurrent(),
           }, t('format.label')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            'aria-pressed': outlineOpen,
+            title: t('outline.label'),
+            onClick: () => setOutlineOpen((current) => !current),
+          }, t('outline.label')),
           h('button', {
             type: 'button',
             className: 'dsh-ce-btn',
@@ -2486,6 +2752,14 @@ window.__ModuleLoader__.load({
                   }, '×'),
                 )),
               )
+              : null,
+            outlineOpen
+              ? h(OutlinePanel, {
+                activePath: active === null ? '' : active.path,
+                outline,
+                onJump: jumpTo,
+                onClose: () => setOutlineOpen(false),
+              })
               : null,
             h('div', { className: 'dsh-ce-editor' },
               active === null
@@ -2630,6 +2904,12 @@ window.__ModuleLoader__.load({
                 })
                 : null,
               quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
+              commandOpen ? h(CommandPalette, {
+                commands,
+                inputRef: commandInputRef,
+                onPick: (command) => { setCommandOpen(false); command.run() },
+                onClose: () => setCommandOpen(false),
+              }) : null,
               toast !== ''
                 ? h('div', { className: 'dsh-ce-toast', role: 'status' }, toast)
                 : status.kind === 'error' || status.kind === 'stale'
@@ -2692,6 +2972,109 @@ window.__ModuleLoader__.load({
         created: false,
         mode: resolved === MODE_TEXT || resolved === MODE_PREVIEW ? resolved : MODE_CODE,
       }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Symbol outline                                                      */
+    /* ------------------------------------------------------------------ */
+
+    function OutlinePanel({ activePath, outline, onJump, onClose }) {
+      const symbols = Array.isArray(outline?.symbols) ? outline.symbols : []
+      let body
+      if (activePath === '') {
+        body = h('div', { className: 'dsh-ce-outline-empty' }, t('panel.empty'))
+      } else if (!/\.py$/i.test(activePath)) {
+        body = h('div', { className: 'dsh-ce-outline-empty' }, t('outline.notPython'))
+      } else if (typeof outline?.error === 'string' && outline.error !== '') {
+        body = h('div', { className: 'dsh-ce-outline-empty' }, t('outline.error', { message: outline.error }))
+      } else if (symbols.length === 0) {
+        body = h('div', { className: 'dsh-ce-outline-empty' }, outline?.loading === true ? t('outline.loading') : t('outline.empty'))
+      } else {
+        body = h('div', { className: 'dsh-ce-outline-list', role: 'list' },
+          ...symbols.map((symbol, index) => {
+            const kind = typeof symbol.kind === 'string' ? symbol.kind : 'function'
+            const qualified = typeof symbol.qualified === 'string' ? symbol.qualified : String(symbol.name ?? '')
+            return h('button', {
+              key: `${qualified}:${index}`,
+              type: 'button',
+              className: 'dsh-ce-outline-row',
+              role: 'listitem',
+              'data-kind': kind,
+              title: `${qualified} · ${t('check.line', { line: symbol.line })}`,
+              style: { paddingLeft: 8 + Math.max(0, Number(symbol.depth) || 0) * 12 },
+              onClick: () => onJump(symbol.line, symbol.column),
+            },
+              h('span', { className: 'dsh-ce-outline-kind', 'data-kind': kind, title: t(`outline.kind.${kind}`) }, kindMarker(kind)),
+              h('span', { className: 'dsh-ce-outline-name' }, symbol.name),
+              h('span', { className: 'dsh-ce-outline-line' }, `:${symbol.line}`),
+            )
+          }),
+        )
+      }
+      return h('div', { className: 'dsh-ce-outline', role: 'region', 'aria-label': t('outline.label') },
+        h('div', { className: 'dsh-ce-outline-head' },
+          h('span', { className: 'dsh-ce-outline-title' }, t('outline.label')),
+          symbols.length > 0 ? h('span', { className: 'dsh-ce-outline-count' }, String(symbols.length)) : null,
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('panel.close')),
+        ),
+        body,
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Command palette                                                     */
+    /* ------------------------------------------------------------------ */
+
+    function CommandPalette({ commands, inputRef, onPick, onClose }) {
+      const [query, setQuery] = useState('')
+      const [index, setIndex] = useState(0)
+      const list = Array.isArray(commands) ? commands : []
+      const needle = query.trim().toLowerCase()
+      const visible = needle === '' ? list : list.filter((command) => String(command.label).toLowerCase().includes(needle))
+      const selected = Math.max(0, Math.min(index, visible.length - 1))
+      const choose = (command) => { if (command.disabled !== true) onPick(command) }
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
+        if (event.key === 'ArrowDown') { event.preventDefault(); setIndex(Math.min(visible.length - 1, selected + 1)); return }
+        if (event.key === 'ArrowUp') { event.preventDefault(); setIndex(Math.max(0, selected - 1)); return }
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          const picked = visible[selected]
+          if (picked !== undefined) choose(picked)
+        }
+      }
+      return h('div', { className: 'dsh-ce-quick dsh-ce-command', role: 'dialog', 'aria-label': t('cmd.title') },
+        h('input', {
+          ref: inputRef,
+          className: 'dsh-ce-quick-input dsh-ce-command-input',
+          value: query,
+          spellCheck: false,
+          placeholder: t('cmd.placeholder'),
+          'aria-label': t('cmd.title'),
+          onChange: (event) => { setQuery(event.target.value); setIndex(0) },
+          onKeyDown,
+        }),
+        visible.length === 0
+          ? h('div', { className: 'dsh-ce-quick-hint' }, t('cmd.empty'))
+          : h('ul', { className: 'dsh-ce-quick-list dsh-ce-command-list', role: 'menu' },
+            ...visible.map((command, at) => h('li', {
+              key: command.id,
+              className: 'dsh-ce-quick-row dsh-ce-command-row',
+              role: 'menuitem',
+              'data-active': at === selected ? 'true' : undefined,
+              'data-disabled': command.disabled === true ? 'true' : undefined,
+              'aria-disabled': command.disabled === true ? 'true' : undefined,
+              title: command.hint ? `${command.label} (${command.hint})` : command.label,
+              onMouseEnter: () => setIndex(at),
+              onClick: () => choose(command),
+            },
+              h('span', { className: 'dsh-ce-command-label' }, command.label),
+              command.hint ? h('span', { className: 'dsh-ce-command-shortcut' }, command.hint) : null,
+            )),
+          ),
+        h('div', { className: 'dsh-ce-quick-hint' }, t('cmd.hint')),
+      )
     }
 
     /* ------------------------------------------------------------------ */

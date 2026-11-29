@@ -17,16 +17,20 @@
 - **跟随打开（类似 VS Code Agent）**：Host 监听工作区变化并通过 SSE 推送；外部/会话改动文件时，编辑器自动打开新文件、刷新未修改的标签，正在编辑的标签则标记冲突并可一键看差异。
 - **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
 - **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`，输出**流式**进入面板，运行中可点「停止」；`🧪 运行测试`（`Shift+F5`）打开测试列表，可单个运行或运行全部。
-- **Python 环境选择**：状态栏 `🐍 3.12.10` 打开「选择 Python 环境」，按来源分组：工作区环境（推荐）/ Conda 环境 / uv 管理的 Python / 全局安装 / Microsoft Store，每项显示名称、版本、路径与来源标记；可切换、手输路径或一键创建 `.venv`。Conda 环境从 `~/.conda/environments.txt`、`CONDA_PREFIX` 与各磁盘的 anaconda/miniconda 安装目录发现，uv 从 `%APPDATA%\uv\python` 发现。**运行/测试始终使用这里选中的解释器**；在「运行配置」菜单顶部也能直接切换。
+- **Python 环境选择**：状态栏 `🐍 3.12.10` 打开「选择 Python 环境」，按来源分组：工作区环境（推荐）/ Conda 环境 / uv 管理的 Python / 全局安装 / Microsoft Store，每项显示名称、版本、路径与来源标记；可切换、手输路径或一键创建 `.venv`。Conda 环境从 `~/.conda/environments.txt`、`CONDA_PREFIX` 与各磁盘的 anaconda/miniconda 安装目录发现，uv 从 `%APPDATA%\uv\python` 发现。**运行/测试默认使用这里选中的解释器**；`launch.json` 配置里的 `python` 字段可以为单个配置固定另一个解释器，「运行配置」菜单右侧也能直接切换。
 - **选中环境一眼可见**：状态栏常驻 `🐍 环境名 版本`（虚拟环境/conda/uv 用不同颜色的图标，悬停显示完整路径），「运行配置」菜单右侧实时显示当前环境（名称 + 版本），输出面板标题栏显示**本次实际使用的解释器**（含 `launch.json` 里 `python` 固定的情况）；切换后弹出「已选用：xxx（Python x.y.z）」提示。
 - **测试发现**：用 Python `ast` 解析当前文件的 `test*` 函数/方法，列出名称与行号；pytest 可用时用 pytest，否则回退 `unittest`。
 - **ruff 诊断**：停止输入 700ms 后自动检查当前缓冲区，工具栏「问题」按钮显示数量，面板列出 `code · 行号 · 消息`，点击跳到对应行；ruff 由插件自带的工具环境提供。
-- **快速修复**：有可修复项时「问题」面板出现「修复全部」与每行「修复」，应用 ruff 的安全修复并重新检查（结果进入缓冲区，未保存）。
+- **快速修复**：有可修复项时「问题」面板出现「修复全部」，每行也有「修复」；两者都会应用 ruff 的**整文件安全修复**（不是只改那一行），随后重新检查（结果进入缓冲区，未保存）。
 - **运行配置**：工具栏「运行配置 ⌄」读取 `.vscode/launch.json` 里的 `python` / `debugpy` 配置（`program`、`args`、`env`、`cwd`、`python` 解释器，支持 `${workspaceFolder}`/`${file}`/`${env:NAME}`），可一键按配置运行；配置里的 `python` 会覆盖当前选中的解释器。没有配置时可「编辑运行参数…」保存参数与环境变量（按文件记忆）。
 - **格式化**：工具栏「格式化」用 `ruff format` 重排当前缓冲区（不直接落盘，保存后生效）。
 - **语法检查**：打开/保存 `.py` 后编译校验，出错时在编辑器顶部显示「第 N 行：消息」。
 - **输出面板**：三个标签「输出 / 测试 / 问题」，显示命令行、退出码、耗时与 stderr，失败行标红。
 - **界面风格**：按 VS Code 的排版与尺寸定制——UI 用 Segoe UI 13px、代码用 Consolas 14px/21px 行高、35px 高的标签栏（带文件图标与顶部强调线）、22px 状态栏、22px 文件树行高与 8px 缩进、细滚动条；颜色仍用 DSH 主题变量，深浅色随宿主。
+- **命令面板**：`Ctrl/Cmd+Shift+P` 打开，输入过滤、`↑`/`↓` 选择、`Enter` 执行、`Esc` 关闭；命令覆盖保存、运行、运行测试、格式化、快速修复、问题、大纲、转到定义、选择解释器、运行配置、跟随开关、新建文件、刷新文件树、关闭标签、切换查看方式、切换保存时格式化。没有活动标签时相关命令自动禁用。
+- **符号大纲**：工具栏「大纲」显示当前 Python 文件的类/函数/方法（AST 解析，缩进反映嵌套层级，带行号），点击跳到对应行；打开面板并停止输入 500ms 后自动刷新，未保存的缓冲区也参与解析。
+- **转到定义**：`F12` 或命令面板「转到定义」，取光标处标识符；先查当前文件，再在根目录做有界扫描（≤2000 个 `.py`、跳过 `.venv`/`node_modules` 等），命中后同文件跳转或跨文件打开并定位。
+- **保存时格式化**：设置项 `formatOnSave`（命令面板「切换保存时格式化」），开启后保存 `.py` 先 `ruff format` 再落盘；ruff 不可用或格式化失败时**不阻断保存**，只提示警告。
 
 ## 安装
 
@@ -54,6 +58,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 6. 「运行配置 ⌄」顶部显示当前运行解释器（点它直接换环境），下面可选 `.vscode/launch.json` 里的 Python 配置，或「编辑运行参数…」填命令行参数（空格分隔）与环境变量（每行 `KEY=VALUE`），之后 `▶` 会沿用这些参数。
 7. 点状态栏的 `🐍 版本号` 切换解释器：列表按工作区 / Conda / uv / 全局 / Store 分组；底部可「输入解释器路径…」「创建 .venv 虚拟环境」。
 8. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
+9. `Ctrl/Cmd+Shift+P` 打开命令面板；`F12` 转到定义；工具栏「大纲」查看当前 Python 文件符号。
 
 ### 运行/测试行为
 
@@ -95,6 +100,8 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | POST | `/lint` | `{ root, path, text }` 用 ruff 检查缓冲区，返回 `{ available, diagnostics, version }` |
 | POST | `/quickfix` | `{ root, path, text }` 应用 ruff 安全修复，返回 `{ ok, text, changed, fixedCount, diagnostics }` |
 | POST | `/format` | `{ root, path, text }` 用 `ruff format` 返回格式化后的文本（不写盘） |
+| POST | `/symbols` | `{ root, path, text? }` 用 Python AST 返回 `[{name, qualified, kind, line, column, endLine, depth}]` |
+| POST | `/definition` | `{ root, path, name }` 查找定义：先当前文件，再有界扫描工作区，返回 `{ found, path, line, column, scope }` |
 | GET | `/launch?root=&path=` | 解析 `.vscode/launch.json`（JSONC），返回 `python`/`debugpy` 配置的 `program`/`args`/`env`/`cwd`/`python` |
 | GET | `/watch?root=` | SSE：`data: {"path","kind","at"}`，跳过 `node_modules`/`.git`/`.venv` 等，120ms 去抖 + 20s 心跳 |
 
@@ -114,7 +121,10 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | Debug（debugpy + DAP） | ❌ | 需要 DAP 会话与调试 UI，未移植 |
 | Jupyter / 交互窗口 | ❌ | 未移植 |
 | Formatting / Linting（ruff） | ✅ | 插件自带 ruff 工具环境；检查缓冲区、格式化不落盘 |
-| Quick Fix（ruff --fix） | ✅ | 问题面板「修复全部」/ 每行「修复」，只应用 ruff 的安全修复 |
+| Quick Fix（ruff --fix） | ✅ | 问题面板「修复全部」/ 每行「修复」，都应用整文件的 ruff 安全修复 |
+| Command Palette | ✅ | `Ctrl/Cmd+Shift+P`，16 条命令，支持过滤与键盘操作 |
+| Outline / Go to Definition | ⚠️ 近似 | AST + 文本扫描（同文件优先，再扫工作区）；没有类型解析，跨包/别名跳转可能不到 |
+| Format on save | ✅ | `formatOnSave` 设置 + 命令面板切换；失败不阻断保存 |
 | Run Configuration（launch.json） | ⚠️ 部分 | 读取 `program`/`args`/`env`/`cwd` 并运行，不附加调试器 |
 | Install packages / requirements | ❌ | 未移植（避免擅自改环境） |
 
@@ -123,7 +133,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 用 REA 对**本机安装的 VS Code** 取了证，而不是凭印象设计：
 
 - `Code.exe`（Electron 43 系，`sha256:163a7899…`）的 fuse 状态：`RunAsNode`、`EnableNodeOptionsEnvironmentVariable`、`EnableNodeCliInspectArguments` 开启，`EnableEmbeddedAsarIntegrityValidation` 与 `OnlyLoadAppFromAsar` 关闭——说明它允许 `ELECTRON_RUN_AS_NODE` 方式加载内部脚本，可用同一套 Electron 运行时读它的 `resources/app` 代码。
-- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → 等待 500ms 轮询」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`；解释器选择走 `python.setInterpreter` 与 `python-envs` 的环境列表。
+- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → `sleep(500)` 后再检查命令是否返回」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`；解释器选择走 `python.setInterpreter` 与 `python-envs` 的环境列表。
 - 打开文件的语义来自安装包内的 `vscode.d.ts`：`window.showTextDocument(document, { viewColumn, preserveFocus, preview, selection })`——`preserveFocus` 决定「后台打开」，`viewColumn` 决定落点。本插件照此实现：跟随打开不抢焦点，冲突时保留原标签内容并可对比。
 
 没有直接照搬的部分：VS Code 把运行结果放进集成终端；本插件把输出放进编辑器内输出面板（不占用 DSH 的 Session 终端，也不干扰 Agent 的终端状态）。整份 VS Code workbench（25 MB）没有做全量逆向，只对扩展与 API 语义取证。
@@ -152,10 +162,11 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 57 项：文件接口 + 配置 + 执行/流 + 环境发现/测试/语法/ruff/quickfix/launch + SSE
-node scripts/test-client.mjs                # 63 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境分组/测试/语法/诊断/格式化/运行配置/修复）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 15 条路由注册与释放
-node scripts/verify-live.mjs                # 22 项：对运行中的网关做真实读写、执行、环境/测试/语法与变化流
+node scripts/verify.mjs                     # 90 项：文件接口 + 配置 + 执行/流 + 环境发现/测试/语法/ruff/quickfix/launch/symbols/definition + SSE
+node scripts/test-client.mjs                # 123 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境分组/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 17 条路由注册与释放
+node scripts/verify-live.mjs                # 25 项：对运行中的网关做真实读写、执行、环境/测试/语法/symbols/definition 与变化流
+node docs/qa/probe-adversarial.mjs          # 39 项独立对抗探针（真实 HTTP + 临时工作区，含 BOM/docstring/越界/大小写等边界）
 node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 ```
 
@@ -178,6 +189,7 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 - IntelliSense、类型检查、调试器、Jupyter 均未移植（见上表），不要期望达到 Pylance 的体验。
 - ruff 只应用安全修复（`--fix`），不做 `--unsafe-fixes`；修复结果进入缓冲区，仍需保存。
 - 运行配置是 `.vscode/launch.json` 的简化版：只取运行所需字段，不执行 `preLaunchTask`，也不启动调试会话。
+- 转到定义与大纲基于 Python AST + 文本扫描，不做类型推断/别名解析/跨包索引；工作区扫描上限 2000 个 `.py`、深度 6。定义扫描会先去掉注释与三引号字符串，docstring 里的 `def` 不会被误认；但大纲不遍历模块级 `if`/`for` 里定义的符号。命令面板里「运行配置」「切换查看方式」复用现有菜单，弹出位置是固定锚点而非按钮对齐。
 
 ## 目录
 
@@ -199,7 +211,9 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
-- **0.6.1**：选中的解释器在状态栏（`🐍 环境名 版本`，按来源着色）、运行配置菜单顶部与输出面板标题栏（显示本次实际使用的解释器）三处可见，切换时给出提示。
+- **0.7.0**：命令面板（`Ctrl/Cmd+Shift+P`，16 条命令）、Python 符号大纲（AST，点击跳转）、转到定义（`F12`，同文件优先 + 有界工作区扫描）、保存时格式化（`formatOnSave`，失败不阻断保存）；新增 `/symbols`、`/definition` 两条路由，并修复设置写入不返回保存值的问题。
+- **0.6.2**：「运行配置」菜单右侧实时显示当前环境（名称 + 版本 + 展开箭头），每次打开菜单刷新列表；修复菜单依赖声明顺序导致的 TDZ 报错。
+- **0.6.1**：选中的解释器在状态栏（`🐍 环境名 版本`，按来源着色）、运行配置菜单与输出面板标题栏（显示本次实际使用的解释器）三处可见，切换时给出提示。
 - **0.6.0**：解释器发现覆盖 Conda（`environments.txt`/`CONDA_PREFIX`/各磁盘 anaconda·miniconda）与 uv 管理的 Python；环境选择面板按来源分组并显示路径/版本/推荐标记；「运行配置」菜单顶部可直接切换运行解释器；launch.json 的 python 字段可给单个配置固定解释器。
 - **0.5.1**：VS Code 风格排版与几何（字体、标签栏、状态栏、文件树、输入框、菜单、滚动条），并加 CSS 回归检查。
 - **0.5.0**：修复 `package.json` 的 UTF-8 BOM 导致插件加载失败（`Unexpected token '﻿'`）；新增 ruff 快速修复、`.vscode/launch.json` 运行配置（参数/环境变量/程序/工作目录）、`scripts/check-files.mjs` 仓库卫生检查。

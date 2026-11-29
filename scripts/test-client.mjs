@@ -38,6 +38,8 @@ const TREE = {
       { name: 'script.py', path: 'script.py', kind: 'file' },
       { name: 'extra.py', path: 'extra.py', kind: 'file' },
       { name: 'broken.py', path: 'broken.py', kind: 'file' },
+      { name: 'module.py', path: 'module.py', kind: 'file' },
+      { name: 'caller.py', path: 'caller.py', kind: 'file' },
     ],
   },
   src: { entries: [{ name: 'app.js', path: 'src/app.js', kind: 'file' }] },
@@ -48,9 +50,13 @@ const FILES = {
   'script.py': 'print("first")\n',
   'extra.py': 'print("extra")\n',
   'broken.py': 'def f(:\n    pass\n',
+  'module.py': 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n',
+  'caller.py': 'helper()\n',
 }
 const MTIMES = {}
 let selectedInterpreter = 'C:/py1/python.exe'
+let formatBehaviour = 'change'
+const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
   { path: 'C:/py2/python.exe', version: '3.11.9', kind: 'venv', scope: 'workspace', label: '.venv', detail: 'C:/work/.venv', recommended: true },
@@ -68,6 +74,12 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => listing, text: async () => JSON.stringify(listing) }
   }
   if (path.endsWith('/file')) {
+    if (options.method === 'POST' && body !== null && typeof body.path === 'string') {
+      FILES[body.path] = body.text
+      MTIMES[body.path] = (MTIMES[body.path] ?? 1000) + 1
+      const saved = { path: body.path, mtimeMs: MTIMES[body.path], size: String(body.text).length }
+      return { ok: true, status: 200, json: async () => saved, text: async () => JSON.stringify(saved) }
+    }
     const key = params.get('path') ?? ''
     const payload = FILES[key] !== undefined
       ? { path: key, text: FILES[key], eol: '\n', mtimeMs: MTIMES[key] ?? 1000, size: FILES[key].length }
@@ -129,7 +141,13 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/format')) {
-    const payload = { available: true, ok: true, text: 'print("first")\n', changed: true }
+    if (formatBehaviour === 'error') {
+      const failure = { error: 'internal', message: 'ruff crashed' }
+      return { ok: false, status: 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    let payload = { available: true, ok: true, text: 'print("first")\n', changed: true }
+    if (formatBehaviour === 'unavailable') payload = { available: false, ok: false, error: 'ruff is not installed' }
+    if (formatBehaviour === 'nochange') payload = { available: true, ok: true, text: body?.text ?? '', changed: false }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/quickfix')) {
@@ -146,8 +164,48 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/config')) {
-    if (options.method === 'POST' && body?.interpreter) selectedInterpreter = body.interpreter
-    const payload = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, interpreterDetected: { command: selectedInterpreter, version: '3.12.0' } }
+    if (options.method === 'POST' && body !== null) {
+      if (typeof body.interpreter === 'string' && body.interpreter !== '') {
+        selectedInterpreter = body.interpreter
+        serverConfig.interpreter = body.interpreter
+      }
+      if (typeof body.followChanges === 'boolean') serverConfig.followChanges = body.followChanges
+      if (typeof body.formatOnSave === 'boolean') serverConfig.formatOnSave = body.formatOnSave
+    }
+    const payload = { ...serverConfig, interpreter: selectedInterpreter, interpreterDetected: { command: selectedInterpreter, version: '3.12.0' } }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/symbols')) {
+    const key = body?.path ?? ''
+    let symbols = []
+    let error = null
+    if (key === 'module.py') {
+      symbols = [
+        { name: 'helper', qualified: 'helper', kind: 'function', line: 4, column: 1, endLine: 5, depth: 0 },
+        { name: 'Widget', qualified: 'Widget', kind: 'class', line: 8, column: 1, endLine: 10, depth: 0 },
+        { name: 'render', qualified: 'Widget.render', kind: 'method', line: 9, column: 5, endLine: 10, depth: 1 },
+      ]
+    } else if (key === 'broken.py') {
+      error = 'line 1: invalid syntax'
+    }
+    const payload = { root: params.get('root') ?? '', path: key, symbols, error }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/definition')) {
+    const name = body?.name ?? ''
+    const from = body?.path ?? ''
+    // The Host spreads findDefinition() over the request fields, so `path` is the
+    // file that holds the definition (or null when nothing matched).
+    let payload = { root: params.get('root') ?? '', path: null, found: false, line: null, column: null, scope: null, name }
+    if (name === 'helper' && from === 'caller.py') {
+      payload = { root: params.get('root') ?? '', path: 'module.py', found: true, line: 4, column: 1, scope: 'workspace', name }
+    } else if (name === 'render' && from === 'module.py') {
+      payload = { root: params.get('root') ?? '', path: 'module.py', found: true, line: 9, column: 5, scope: 'file', name }
+    } else if (name === 'changed' && from === 'module.py') {
+      payload = { root: params.get('root') ?? '', path: 'module.py', found: true, line: 1, column: 5, scope: 'file', name }
+    } else if (name === '_private' && from === 'caller.py') {
+      payload = { root: params.get('root') ?? '', path: 'module.py', found: true, line: 9, column: 5, scope: 'workspace', name }
+    }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
@@ -279,6 +337,12 @@ function find(node, predicate) {
   return found
 }
 
+/** True when an element carries one of the given class names. */
+function classIncludes(element, name) {
+  const className = element?.props?.className
+  return typeof className === 'string' && className.split(' ').includes(name)
+}
+
 async function settle() {
   for (let round = 0; round < 6; round += 1) {
     for (const { key, fn } of pendingEffects.splice(0)) {
@@ -357,6 +421,36 @@ for (let round = 0; round < 3; round += 1) {
   panel = render(React.createElement(Panel, props))
   await settle()
 }
+
+/* ---- command palette and F12 before any file is open ------------------------- */
+const paintOnce = async () => {
+  const next = render(React.createElement(Panel, props))
+  await settle()
+  return next
+}
+const dispatchKey = (tree, event) => { tree?.props?.onKeyDown?.(event) }
+dispatchKey(panel, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+let paletteTree = await paintOnce()
+let paletteRows = find(paletteTree, (element) => classIncludes(element, 'dsh-ce-command-row'))
+check('command palette opens with Ctrl/Cmd+Shift+P', find(paletteTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 1, String(paletteRows.length))
+check('command palette lists every command', paletteRows.length === 16, paletteRows.map((row) => labelOf(row)).join('|'))
+const paletteSaveRow = paletteRows.find((row) => labelOf(row).startsWith('保存'))
+check('tab commands are disabled with no active tab', paletteSaveRow?.props?.['aria-disabled'] === 'true', JSON.stringify(paletteSaveRow?.props?.['aria-disabled'] ?? null))
+const paletteRowByLabel = (label) => paletteRows.find((row) => labelOf(row).startsWith(label))
+const forbiddenWithoutTab = ['保存', '运行', '运行测试', '运行配置', '格式化', '快速修复', '问题', '转到定义', '关闭标签', '切换查看方式']
+check('adversarial: every tab-dependent palette command is disabled with no active tab',
+  forbiddenWithoutTab.every((label) => paletteRowByLabel(label)?.props?.['aria-disabled'] === 'true'),
+  forbiddenWithoutTab.map((label) => `${label}:${paletteRowByLabel(label)?.props?.['aria-disabled'] ?? 'missing'}`).join(','))
+const safeWithoutTab = ['大纲', '跟随开关', '切换保存时格式化']
+check('adversarial: palette commands that need no tab stay enabled',
+  safeWithoutTab.every((label) => paletteRowByLabel(label) !== undefined && paletteRowByLabel(label)?.props?.['aria-disabled'] !== 'true'),
+  safeWithoutTab.map((label) => `${label}:${paletteRowByLabel(label) === undefined ? 'missing-row' : (paletteRowByLabel(label)?.props?.['aria-disabled'] ?? 'enabled')}`).join(','))
+find(paletteTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+paletteTree = await paintOnce()
+check('Escape closes the command palette', find(paletteTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 0)
+dispatchKey(panel, { key: 'F12', target: { selectionStart: 0 }, preventDefault() {} })
+const f12EmptyTree = await paintOnce()
+check('F12 without an active tab explains itself', labelOf(f12EmptyTree).includes('先打开一个文件再转到定义'), labelOf(f12EmptyTree))
 
 check('panel renders a root element', panel !== null && panel.props.className === 'dsh-ce-root', panel?.props?.className)
 
@@ -590,6 +684,298 @@ check('fixable diagnostics offer a fix action', fixButton !== undefined && label
 fixButton?.props?.onClick?.()
 finalTree = await paint()
 check('quick fix rewrites the buffer', find(finalTree, (element) => element.type === 'textarea' && element.props.value === 'print("fixed")\n').length === 1, labelOf(finalTree).slice(0, 80))
+
+/* ---- command palette: filter and run Save --------------------------------------- */
+let latestTree = await paint()
+dispatchKey(latestTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+let commandTree = await paint()
+const commandInput = find(commandTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]
+check('command palette opens from a focused panel', commandInput !== undefined)
+commandInput?.props?.onChange?.({ target: { value: '保存' } })
+commandTree = await paint()
+const filteredCommandRows = find(commandTree, (element) => classIncludes(element, 'dsh-ce-command-row'))
+check('command palette filters by the typed text', filteredCommandRows.length >= 1 && labelOf(filteredCommandRows[0]).startsWith('保存'), filteredCommandRows.map((row) => labelOf(row)).join('|'))
+const filteredInput = find(commandTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]
+filteredInput?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+commandTree = await paint()
+const arrowRow = find(commandTree, (element) => classIncludes(element, 'dsh-ce-command-row') && element.props?.['data-active'] === 'true')[0]
+check('command palette selects rows with the arrow keys', labelOf(arrowRow).includes('切换保存时格式化'), labelOf(arrowRow))
+filteredInput?.props?.onKeyDown?.({ key: 'ArrowUp', preventDefault() {} })
+commandTree = await paint()
+find(commandTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+commandTree = await paint()
+check('command palette runs the picked command (save)', calls.some((call) => call.path.endsWith('/file') && call.body?.path === 'script.py' && call.body?.text === 'print("fixed")\n'), String(calls.filter((call) => call.path.endsWith('/file')).length))
+check('command palette closes after running a command', find(commandTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 0)
+
+/* ---- symbol outline ------------------------------------------------------------- */
+let outlineTree = await paint()
+const moduleRow = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === 'module.py')[0]
+moduleRow?.props?.onClick?.()
+outlineTree = await paint()
+const outlineButton = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '大纲')[0]
+check('toolbar offers an outline toggle', outlineButton !== undefined)
+outlineButton?.props?.onClick?.()
+outlineTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 650))
+outlineTree = await paint()
+const outlineRows = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-outline-row'))
+check('outline lists the symbols of the active Python file', outlineRows.length === 3, outlineRows.map((row) => labelOf(row)).join('|'))
+check('outline keeps class, function and method kinds apart', outlineRows.map((row) => row.props['data-kind']).join(',') === 'function,class,method', outlineRows.map((row) => row.props['data-kind']).join(','))
+const outlineWidgetRow = outlineRows.find((row) => labelOf(row).includes('Widget'))
+const outlineRenderRow = outlineRows.find((row) => labelOf(row).includes('render'))
+check('outline indents nested symbols by depth', Number(outlineRenderRow?.props?.style?.paddingLeft) > Number(outlineWidgetRow?.props?.style?.paddingLeft), `${outlineRenderRow?.props?.style?.paddingLeft}/${outlineWidgetRow?.props?.style?.paddingLeft}`)
+check('outline asks the host for the live buffer', calls.some((call) => call.path.endsWith('/symbols') && call.body?.path === 'module.py' && typeof call.body?.text === 'string' && call.body.text.includes('class Widget')))
+const outlineCss = String(find(outlineTree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+check('outline is capped at 200 px and scrolls', outlineCss.includes('.dsh-ce-outline{') && outlineCss.includes('max-height:200px') && outlineCss.includes('.dsh-ce-outline-list{') && outlineCss.includes('overflow:auto'))
+outlineWidgetRow?.props?.onClick?.()
+outlineTree = await paint()
+check('outline jumps to the symbol line', labelOf(outlineTree).includes('第 8 行'), labelOf(outlineTree).slice(0, 160))
+// Editing the buffer schedules a refresh; it must wait for the 500 ms debounce.
+const moduleOutlineCalls = calls.filter((call) => call.path.endsWith('/symbols') && call.body?.path === 'module.py').length
+find(outlineTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'def changed():\n    pass\n' } })
+outlineTree = await paint()
+check('outline waits for the debounce instead of parsing on every keystroke', calls.filter((call) => call.path.endsWith('/symbols') && call.body?.path === 'module.py').length === moduleOutlineCalls, String(moduleOutlineCalls))
+await new Promise((resolve) => nativeSetTimeout(resolve, 600))
+outlineTree = await paint()
+check('outline refreshes from the live buffer after the debounce', calls.some((call) => call.path.endsWith('/symbols') && call.body?.path === 'module.py' && typeof call.body?.text === 'string' && call.body.text.includes('def changed')))
+const readmeRowAgain = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === 'README.md')[0]
+readmeRowAgain?.props?.onClick?.()
+outlineTree = await paint()
+check('outline shows an empty state for non-Python files', labelOf(outlineTree).includes('只有 Python 文件有符号大纲'), labelOf(outlineTree).slice(0, 160))
+check('outline never asks the host about non-Python files', !calls.some((call) => call.path.endsWith('/symbols') && call.body?.path === 'README.md'))
+
+/* ---- F12: go to definition across files ----------------------------------------- */
+let definitionTree = await paint()
+const callerRow = find(definitionTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === 'caller.py')[0]
+callerRow?.props?.onClick?.()
+definitionTree = await paint()
+dispatchKey(definitionTree, { key: 'F12', target: { selectionStart: 3 }, preventDefault() {} })
+definitionTree = await paint()
+definitionTree = await paint()
+const definitionCall = calls.filter((call) => call.path.endsWith('/definition')).pop()
+check('F12 sends the identifier under the cursor', definitionCall?.body?.name === 'helper' && definitionCall?.body?.path === 'caller.py', JSON.stringify(definitionCall?.body ?? null))
+check('F12 opens the file that holds the definition', find(definitionTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py').length === 1, find(definitionTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+check('F12 reports the jump', labelOf(definitionTree).includes('helper') && labelOf(definitionTree).includes('module.py'), labelOf(definitionTree).slice(0, 200))
+dispatchKey(definitionTree, { key: 'F12', target: { selectionStart: 6 }, preventDefault() {} })
+definitionTree = await paint()
+definitionTree = await paint()
+check('F12 jumps inside the same file', labelOf(definitionTree).includes('已跳转到') && labelOf(definitionTree).includes('changed') && labelOf(definitionTree).includes('第 1 行'), labelOf(definitionTree).slice(0, 200))
+dispatchKey(definitionTree, { key: 'F12', target: { selectionStart: 20 }, preventDefault() {} })
+definitionTree = await paint()
+definitionTree = await paint()
+check('F12 reports an unknown symbol instead of failing', labelOf(definitionTree).includes('找不到「pass」的定义'), labelOf(definitionTree).slice(0, 200))
+const definitionReadme = find(definitionTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === 'README.md')[0]
+definitionReadme?.props?.onClick?.()
+definitionTree = await paint()
+dispatchKey(definitionTree, { key: 'F12', target: { selectionStart: 0 }, preventDefault() {} })
+definitionTree = await paint()
+check('F12 explains that only Python files can jump', labelOf(definitionTree).includes('转到定义只支持 Python 文件'), labelOf(definitionTree).slice(0, 200))
+find(definitionTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]?.props?.onClick?.()
+definitionTree = await paint()
+
+/* ---- save-time formatting ------------------------------------------------------- */
+let formatTree = await paint()
+dispatchKey(formatTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+formatTree = await paint()
+find(formatTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '保存时格式化' } })
+formatTree = await paint()
+const toggleRow = find(formatTree, (element) => classIncludes(element, 'dsh-ce-command-row'))[0]
+check('format-on-save is available as a command', labelOf(toggleRow).includes('切换保存时格式化'), labelOf(toggleRow))
+find(formatTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+formatTree = await paint()
+check('toggling format-on-save persists the setting', calls.some((call) => call.path.endsWith('/config') && call.body?.formatOnSave === true), JSON.stringify(calls.filter((call) => call.path.endsWith('/config')).pop()?.body ?? null))
+check('toggling format-on-save reports the state', labelOf(formatTree).includes('保存时格式化：开'), labelOf(formatTree).slice(0, 200))
+formatTree = await paint()
+dispatchKey(formatTree, { key: 's', ctrlKey: true, preventDefault() {} })
+formatTree = await paint()
+const formatCall = calls.filter((call) => call.path.endsWith('/format') && call.body?.path === 'module.py').pop()
+const formattedSave = calls.filter((call) => call.path.endsWith('/file') && call.body?.path === 'module.py').pop()
+check('save formats the buffer before writing when the setting is on', formatCall !== undefined && formatCall.body?.text === 'def changed():\n    pass\n', JSON.stringify(formatCall?.body ?? null).slice(0, 120))
+check('save writes the formatted text', formattedSave?.body?.text === 'print("first")\n', JSON.stringify(formattedSave?.body ?? null).slice(0, 120))
+formatBehaviour = 'unavailable'
+const savesBefore = calls.filter((call) => call.path.endsWith('/file') && call.body?.path === 'module.py').length
+formatTree = await paint()
+dispatchKey(formatTree, { key: 's', ctrlKey: true, preventDefault() {} })
+formatTree = await paint()
+const failedFormatSave = calls.filter((call) => call.path.endsWith('/file') && call.body?.path === 'module.py').pop()
+check('a failing format never blocks the save', calls.filter((call) => call.path.endsWith('/file') && call.body?.path === 'module.py').length > savesBefore && failedFormatSave?.body?.text === 'print("first")\n')
+check('a failing format warns about the save', labelOf(formatTree).includes('格式化失败，已按原样保存'), labelOf(formatTree).slice(0, 200))
+formatBehaviour = 'change'
+
+/* ---- adversarial client edges (independent QA pass) ---------------------------- */
+// The toast auto-clears after 2.4 s; wait it out first so the checks below never
+// read a stale message from the previous format-on-save case.
+await new Promise((resolve) => nativeSetTimeout(resolve, 2600))
+let advTree = await paint()
+
+// 1. A query that matches nothing must show the empty state and swallow Enter.
+const runsBeforeNoMatch = calls.filter((call) => call.path.endsWith('/run') || call.path.endsWith('/run/stream')).length
+dispatchKey(advTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+advTree = await paint()
+check('adversarial: the command palette reopens after earlier use', find(advTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 1)
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'zzz-nothing-matches' } })
+advTree = await paint()
+check('adversarial: an unmatched command query shows the empty state', labelOf(advTree).includes('没有匹配的命令'), labelOf(advTree).slice(0, 120))
+check('adversarial: an unmatched command query renders no rows', find(advTree, (element) => classIncludes(element, 'dsh-ce-command-row')).length === 0)
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+check('adversarial: Enter with no matches is a no-op and keeps the palette open',
+  find(advTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 1
+  && calls.filter((call) => call.path.endsWith('/run') || call.path.endsWith('/run/stream')).length === runsBeforeNoMatch)
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+advTree = await paint()
+check('adversarial: Escape closes the palette after an empty filter', find(advTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 0)
+
+// 2. A command disabled for the active file must refuse Enter instead of running.
+const readmeTab = find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'README.md')[0]
+readmeTab?.props?.onClick?.()
+advTree = await paint()
+const runsBeforeDisabled = calls.filter((call) => call.path.endsWith('/run') || call.path.endsWith('/run/stream')).length
+dispatchKey(advTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+advTree = await paint()
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '运行' } })
+advTree = await paint()
+const runCommandRow = find(advTree, (element) => classIncludes(element, 'dsh-ce-command-row'))
+  .find((element) => labelOf(element).includes('运行') && !labelOf(element).includes('测试') && !labelOf(element).includes('配置'))
+check('adversarial: Run is disabled while a non-Python file is active', runCommandRow?.props?.['aria-disabled'] === 'true', JSON.stringify(runCommandRow?.props?.['aria-disabled'] ?? null))
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+check('adversarial: Enter on a disabled command neither runs it nor closes the palette',
+  calls.filter((call) => call.path.endsWith('/run') || call.path.endsWith('/run/stream')).length === runsBeforeDisabled
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 1)
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+advTree = await paint()
+
+// 3. The outline of a file with a syntax error explains the failure and survives.
+const openOutline = async (tree) => {
+  if (find(tree, (element) => classIncludes(element, 'dsh-ce-outline')).length > 0) return tree
+  find(tree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '大纲')[0]?.props?.onClick?.()
+  return paint()
+}
+advTree = await openOutline(advTree)
+const brokenNode = find(advTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props.title === 'broken.py')[0]
+brokenNode?.props?.onClick?.()
+advTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 700))
+advTree = await paint()
+check('adversarial: the outline reports a syntax error instead of crashing',
+  labelOf(advTree).includes('无法解析符号：line 1: invalid syntax'), labelOf(advTree).slice(0, 200))
+check('adversarial: a failed parse leaves no outline rows', find(advTree, (element) => classIncludes(element, 'dsh-ce-outline-row')).length === 0)
+
+// 4. A Python file without symbols shows the empty state (not the loading state).
+find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'script.py')[0]?.props?.onClick?.()
+advTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 700))
+advTree = await paint()
+check('adversarial: a Python file without symbols shows the empty outline state', labelOf(advTree).includes('当前文件没有符号'), labelOf(advTree).slice(0, 160))
+
+// 5. F12 extracts a leading-underscore identifier from the live buffer.
+find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'caller.py')[0]?.props?.onClick?.()
+advTree = await paint()
+find(advTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'helper()\n_private()\n' } })
+advTree = await paint()
+dispatchKey(advTree, { key: 'F12', target: { selectionStart: 11 }, preventDefault() {} })
+advTree = await paint()
+advTree = await paint()
+const underscoreCall = calls.filter((call) => call.path.endsWith('/definition')).pop()
+check('adversarial: F12 sends an underscore identifier from the live buffer',
+  underscoreCall?.body?.name === '_private' && underscoreCall?.body?.path === 'caller.py', JSON.stringify(underscoreCall?.body ?? null))
+check('adversarial: F12 jumps across files for an underscore name',
+  find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'module.py').length === 1
+  && labelOf(advTree).includes('_private'), labelOf(advTree).slice(0, 200))
+
+// 6. F12 on punctuation reports "no identifier" instead of probing the host.
+find(advTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'x = 1\n' } })
+advTree = await paint()
+const definitionsBeforeNoId = calls.filter((call) => call.path.endsWith('/definition')).length
+dispatchKey(advTree, { key: 'F12', target: { selectionStart: 2 }, preventDefault() {} })
+advTree = await paint()
+check('adversarial: F12 at a punctuation offset reports no identifier and skips the host',
+  labelOf(advTree).includes('光标处没有可跳转的标识符')
+  && calls.filter((call) => call.path.endsWith('/definition')).length === definitionsBeforeNoId, labelOf(advTree).slice(0, 200))
+
+// 7. format-on-save: changed=false must save the untouched buffer without a warning.
+formatBehaviour = 'nochange'
+advTree = await paint()
+const formatCallsBefore = calls.filter((call) => call.path.endsWith('/format')).length
+const fileCallsBefore = calls.filter((call) => call.path.endsWith('/file')).length
+dispatchKey(advTree, { key: 's', ctrlKey: true, preventDefault() {} })
+advTree = await paint()
+advTree = await paint()
+const noChangeFormat = calls.filter((call) => call.path.endsWith('/format')).pop()
+const noChangeSave = calls.filter((call) => call.path.endsWith('/file')).pop()
+check('adversarial: format-on-save still calls /format with the live buffer',
+  calls.filter((call) => call.path.endsWith('/format')).length === formatCallsBefore + 1 && noChangeFormat?.body?.text === 'x = 1\n',
+  JSON.stringify(noChangeFormat?.body ?? null).slice(0, 120))
+check('adversarial: a changed=false format still saves the buffer unchanged',
+  calls.filter((call) => call.path.endsWith('/file')).length === fileCallsBefore + 1
+  && noChangeSave?.body?.path === 'module.py' && noChangeSave?.body?.text === 'x = 1\n',
+  JSON.stringify(noChangeSave?.body ?? null).slice(0, 120))
+check('adversarial: a changed=false format shows no failure warning', !labelOf(advTree).includes('格式化失败'), labelOf(advTree).slice(0, 160))
+check('adversarial: /format is called before the save write',
+  calls.lastIndexOf(noChangeFormat) >= 0 && calls.lastIndexOf(noChangeSave) > calls.lastIndexOf(noChangeFormat),
+  `${calls.lastIndexOf(noChangeFormat)} < ${calls.lastIndexOf(noChangeSave)}`)
+
+// 8. format-on-save: an HTTP 500 from /format must not block the write.
+formatBehaviour = 'error'
+find(advTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'print("y")\n' } })
+advTree = await paint()
+const savesBeforeError = calls.filter((call) => call.path.endsWith('/file')).length
+dispatchKey(advTree, { key: 's', ctrlKey: true, preventDefault() {} })
+advTree = await paint()
+advTree = await paint()
+const errorSave = calls.filter((call) => call.path.endsWith('/file')).pop()
+check('adversarial: an HTTP 500 from /format still saves the buffer',
+  calls.filter((call) => call.path.endsWith('/file')).length === savesBeforeError + 1
+  && errorSave?.body?.path === 'module.py' && errorSave?.body?.text === 'print("y")\n',
+  JSON.stringify(errorSave?.body ?? null).slice(0, 120))
+check('adversarial: a rejected /format warns that the file was saved as-is',
+  labelOf(advTree).includes('格式化失败，已按原样保存'), labelOf(advTree).slice(0, 160))
+
+// 9. format-on-save never formats a non-Python buffer, but must still save it.
+formatBehaviour = 'change'
+find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'README.md')[0]?.props?.onClick?.()
+advTree = await paint()
+find(advTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: '# changed readme\n' } })
+advTree = await paint()
+const formatCallsBeforeMarkdown = calls.filter((call) => call.path.endsWith('/format')).length
+const savesBeforeMarkdown = calls.filter((call) => call.path.endsWith('/file')).length
+dispatchKey(advTree, { key: 's', ctrlKey: true, preventDefault() {} })
+advTree = await paint()
+advTree = await paint()
+const markdownSave = calls.filter((call) => call.path.endsWith('/file')).pop()
+check('adversarial: format-on-save never formats a non-Python file',
+  calls.filter((call) => call.path.endsWith('/format')).length === formatCallsBeforeMarkdown
+  && !calls.some((call) => call.path.endsWith('/format') && call.body?.path === 'README.md'), String(formatCallsBeforeMarkdown))
+check('adversarial: a non-Python file still saves normally with format-on-save on',
+  calls.filter((call) => call.path.endsWith('/file')).length === savesBeforeMarkdown + 1
+  && markdownSave?.body?.path === 'README.md' && markdownSave?.body?.text === '# changed readme\n',
+  JSON.stringify(markdownSave?.body ?? null).slice(0, 120))
+
+// 10. Turning format-on-save off restores the original save path (no /format call).
+find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'module.py')[0]?.props?.onClick?.()
+advTree = await paint()
+dispatchKey(advTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+advTree = await paint()
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '保存时格式化' } })
+advTree = await paint()
+find(advTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+const lastConfig = calls.filter((call) => call.path.endsWith('/config')).pop()
+check('adversarial: format-on-save can be turned off from the palette', lastConfig?.body?.formatOnSave === false, JSON.stringify(lastConfig?.body ?? null))
+check('adversarial: turning format-on-save off reports the new state', labelOf(advTree).includes('保存时格式化：关'), labelOf(advTree).slice(0, 160))
+find(advTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'print("z")\n' } })
+advTree = await paint()
+const formatsBeforeOff = calls.filter((call) => call.path.endsWith('/format')).length
+const savesBeforeOff = calls.filter((call) => call.path.endsWith('/file')).length
+dispatchKey(advTree, { key: 's', ctrlKey: true, preventDefault() {} })
+advTree = await paint()
+const offSave = calls.filter((call) => call.path.endsWith('/file')).pop()
+check('adversarial: with format-on-save off the save never calls /format',
+  calls.filter((call) => call.path.endsWith('/format')).length === formatsBeforeOff
+  && calls.filter((call) => call.path.endsWith('/file')).length === savesBeforeOff + 1
+  && offSave?.body?.path === 'module.py' && offSave?.body?.text === 'print("z")\n',
+  JSON.stringify(offSave?.body ?? null).slice(0, 120))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1
