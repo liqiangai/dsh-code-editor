@@ -22,43 +22,78 @@ globalThis.window.localStorage = {
 }
 globalThis.window.confirm = () => true
 globalThis.window.prompt = () => null
-globalThis.window.setTimeout = (fn, ms) => setTimeout(fn, ms)
-globalThis.window.clearTimeout = (id) => clearTimeout(id)
+const nativeSetTimeout = globalThis.setTimeout
+const nativeClearTimeout = globalThis.clearTimeout
+globalThis.window.setTimeout = (fn, ms) => nativeSetTimeout(fn, ms)
+globalThis.window.clearTimeout = (id) => nativeClearTimeout(id)
 globalThis.window.addEventListener = () => {}
 globalThis.window.removeEventListener = () => {}
 
 const calls = []
 const TREE = {
-  '': { entries: [{ name: 'src', path: 'src', kind: 'dir' }, { name: 'README.md', path: 'README.md', kind: 'file' }] },
+  '': {
+    entries: [
+      { name: 'src', path: 'src', kind: 'dir' },
+      { name: 'README.md', path: 'README.md', kind: 'file' },
+      { name: 'script.py', path: 'script.py', kind: 'file' },
+      { name: 'extra.py', path: 'extra.py', kind: 'file' },
+    ],
+  },
   src: { entries: [{ name: 'app.js', path: 'src/app.js', kind: 'file' }] },
 }
 const FILES = {
   'src/app.js': 'const answer = 42\nconsole.log(answer)\n',
   'README.md': '# demo\n',
+  'script.py': 'print("first")\n',
+  'extra.py': 'print("extra")\n',
 }
-globalThis.fetch = async (url) => {
+const MTIMES = {}
+globalThis.fetch = async (url, options = {}) => {
   const parsed = new URL(url, 'http://127.0.0.1:57573/')
   const path = parsed.pathname
   const params = parsed.searchParams
-  calls.push({ path, root: params.get('root'), file: params.get('path') })
+  const body = options.body ? JSON.parse(options.body) : null
+  calls.push({ path, root: params.get('root'), file: params.get('path'), body })
   if (path.endsWith('/tree')) {
-    const body = TREE[params.get('path') ?? ''] ?? { entries: [] }
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) }
+    const listing = TREE[params.get('path') ?? ''] ?? { entries: [] }
+    return { ok: true, status: 200, json: async () => listing, text: async () => JSON.stringify(listing) }
   }
   if (path.endsWith('/file')) {
     const key = params.get('path') ?? ''
-    const body = FILES[key] !== undefined
-      ? { path: key, text: FILES[key], eol: '\n', mtimeMs: 1000, size: FILES[key].length }
+    const payload = FILES[key] !== undefined
+      ? { path: key, text: FILES[key], eol: '\n', mtimeMs: MTIMES[key] ?? 1000, size: FILES[key].length }
       : { error: 'not-found', message: 'missing' }
     const ok = FILES[key] !== undefined
-    return { ok, status: ok ? 200 : 404, json: async () => body, text: async () => JSON.stringify(body) }
+    return { ok, status: ok ? 200 : 404, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/run')) {
+    const payload = {
+      code: 0,
+      passed: true,
+      stdout: `hello run from ${body?.path}\n`,
+      stderr: '',
+      durationMs: 12,
+      commandLine: `python ${body?.path}`,
+      interpreter: 'python',
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/config')) {
+    const payload = { interpreter: '', followChanges: true, timeoutMs: 120000, interpreterDetected: { command: 'python', version: '3.12.0' } }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
-    const body = { files: Object.keys(FILES) }
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) }
+    const payload = { files: Object.keys(FILES) }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
-  const body = { error: 'not-found' }
-  return { ok: false, status: 404, json: async () => body, text: async () => JSON.stringify(body) }
+  const payload = { error: 'not-found' }
+  return { ok: false, status: 404, json: async () => payload, text: async () => JSON.stringify(payload) }
+}
+
+const eventSources = []
+globalThis.EventSource = class {
+  constructor(url) { this.url = url; this.closed = false; eventSources.push(this) }
+  close() { this.closed = true }
 }
 
 /* ---- stub react -------------------------------------------------------------- */
@@ -154,6 +189,19 @@ function textOf(node) {
     if (element.type === 'span' && typeof element.props.children === 'string') out += element.props.children
   })
   if (typeof node === 'string') out += node
+  return out
+}
+
+/** Every string anywhere under a node, including direct text children of buttons and <pre>. */
+function labelOf(node) {
+  let out = ''
+  const visit = (value) => {
+    if (value === null || value === undefined || value === false) return
+    if (Array.isArray(value)) { for (const item of value) visit(item); return }
+    if (typeof value === 'string' || typeof value === 'number') { out += String(value); return }
+    visit(value.children ?? [])
+  }
+  visit(node)
   return out
 }
 
@@ -334,6 +382,47 @@ tree = await paint()
 rows = menuRows(tree)
 check('non-markdown tabs offer two modes', rows.length === 2, rows.map((row) => textOf(row)).join('|'))
 check('non-markdown tabs never offer preview', !rows.some((row) => textOf(row).includes('Markdown 预览')))
+
+/* ---- run a Python file ------------------------------------------------------- */
+const scriptRow = nodes3.find((element) => element.props.title === 'script.py')
+scriptRow?.props?.onClick?.()
+let runTree = await paint()
+const runButton = find(runTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行') && !labelOf(element).includes('测试'))[0]
+check('python tab offers a run button', runButton !== undefined && runButton.props.disabled !== true, labelOf(runButton ?? {}))
+runButton?.props?.onClick?.()
+runTree = await paint()
+const outputPanel = find(runTree, (element) => element.props?.className === 'dsh-ce-output')
+check('run opens the output panel', outputPanel.length === 1)
+check('output shows stdout and exit code', labelOf(runTree).includes('hello run from script.py') && labelOf(runTree).includes('退出码 0'), labelOf(runTree).slice(0, 200))
+
+/* ---- follow-along: an external change opens a file ---------------------------- */
+const watcher = eventSources[eventSources.length - 1]
+check('change stream connected', watcher !== undefined && watcher.closed === false, watcher?.url ?? 'none')
+watcher?.onmessage?.({ data: JSON.stringify({ path: 'extra.py', kind: 'change' }) })
+let followTree = await paint()
+followTree = await paint()
+check('follow-along opens a changed file', find(followTree, (element) => element.props?.className === 'dsh-ce-tab' && element.props.title === 'extra.py').length === 1)
+
+/* ---- a disk change while dirty shows a diff ---------------------------------- */
+const scriptTab = find(followTree, (element) => element.props?.className === 'dsh-ce-tab' && element.props.title === 'script.py')[0]
+scriptTab?.props?.onClick?.()
+let dirtyTree = await paint()
+const textarea = find(dirtyTree, (element) => element.type === 'textarea')[0]
+textarea?.props?.onChange?.({ target: { value: 'print("mine")\n' } })
+dirtyTree = await paint()
+MTIMES['script.py'] = 2000
+FILES['script.py'] = 'print("disk")\n'
+watcher?.onmessage?.({ data: JSON.stringify({ path: 'script.py', kind: 'change' }) })
+dirtyTree = await paint()
+dirtyTree = await paint()
+const diffButton = find(dirtyTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('查看差异'))[0]
+check('dirty tab flags a disk change with a diff action', diffButton !== undefined)
+diffButton?.props?.onClick?.()
+dirtyTree = await paint()
+const diffView = find(dirtyTree, (element) => element.props?.className === 'dsh-ce-diff')
+check('diff view renders the new disk version', diffView.length === 1 && textOf(dirtyTree).includes('print(&quot;disk&quot;)') === false && textOf(dirtyTree).includes('disk'))
+const diffRows = find(dirtyTree, (element) => element.props?.className === 'dsh-ce-diff-row')
+check('diff marks added and removed lines', diffRows.some((row) => row.props['data-kind'] === 'add') && diffRows.some((row) => row.props['data-kind'] === 'del'), diffRows.map((row) => row.props['data-kind']).join(','))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

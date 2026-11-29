@@ -1,9 +1,9 @@
 {
   "name": "dsh-code-editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "A VS Code-style code editor in the DSH Web right sidebar: file tree, tabs, syntax highlighting, view modes, Markdown preview, quick open and save back to disk.",
+  "description": "A VS Code-style code editor in the DSH Web right sidebar: file tree, tabs, view modes, follow-along changes with diffs, and Python run/test with captured output.",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",

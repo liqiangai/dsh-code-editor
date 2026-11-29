@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const GATEWAY = process.argv[2] ?? 'http://127.0.0.1:53019'
+const GATEWAY = process.argv[2] ?? 'http://127.0.0.1:63060'
 const ROOT = 'D:/workspace_ai/dsh-test'
 const DIR = join(ROOT, '_ce_live')
 
@@ -24,6 +24,8 @@ async function api(path, options = {}) {
 rmSync(DIR, { recursive: true, force: true })
 mkdirSync(DIR, { recursive: true })
 writeFileSync(join(DIR, 'live.txt'), 'first line', 'utf8')
+writeFileSync(join(DIR, 'live.py'), 'import sys\nprint("live python")\nsys.exit(2)\n', 'utf8')
+writeFileSync(join(DIR, 'watch.txt'), 'one', 'utf8')
 
 const read = await api(`/file?root=${encodeURIComponent(ROOT)}&path=_ce_live/live.txt`)
 check('live: read file', read.status === 200 && read.body?.text === 'first line', `mtime ${read.body?.mtimeMs}`)
@@ -48,10 +50,43 @@ const create = await api('/file', {
 check('live: create file', create.status === 200 && readFileSync(join(DIR, 'new.md'), 'utf8') === '# hello\n')
 
 const tree = await api(`/tree?root=${encodeURIComponent(ROOT)}&path=_ce_live`)
-check('live: list the folder', tree.status === 200 && tree.body?.entries?.length === 2, JSON.stringify((tree.body?.entries ?? []).map((entry) => entry.name)))
+check('live: list the folder', tree.status === 200 && tree.body?.entries?.length === 4, JSON.stringify((tree.body?.entries ?? []).map((entry) => entry.name)))
 
 const outside = await api(`/file?root=${encodeURIComponent(ROOT)}&path=../outside.txt`)
 check('live: traversal refused', outside.status === 400 || outside.status === 403, `${outside.status} ${outside.body?.error}`)
+
+const config = await api('/config')
+check('live: config reports a python interpreter', config.status === 200 && typeof config.body?.interpreterDetected?.command === 'string', config.body?.interpreterDetected?.version)
+
+const run = await api('/run', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/live.py', mode: 'file' }) })
+check('live: python run captured', run.status === 200 && run.body?.code === 2 && String(run.body?.stdout).includes('live python'), `code ${run.body?.code}`)
+
+const watchController = new AbortController()
+const events = []
+const watching = (async () => {
+  const response = await fetch(`${GATEWAY}/plugins/dsh-code-editor/watch?root=${encodeURIComponent(ROOT)}`, { signal: watchController.signal })
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (events.length < 2) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const index = buffer.indexOf('\n\n')
+    if (index < 0) continue
+    const frame = buffer.slice(0, index)
+    buffer = buffer.slice(index + 2)
+    const line = frame.split('\n').find((item) => item.startsWith('data: '))
+    if (line !== undefined) {
+      try { events.push(JSON.parse(line.slice(6))) } catch { /* comment */ }
+    }
+  }
+})().catch(() => {})
+await new Promise((resolve) => setTimeout(resolve, 300))
+writeFileSync(join(DIR, 'watch.txt'), 'two', 'utf8')
+await Promise.race([watching, new Promise((resolve) => setTimeout(resolve, 5000))])
+watchController.abort()
+check('live: watch stream reports the change', events.some((event) => event.path === '_ce_live/watch.txt'), JSON.stringify(events.slice(0, 2)))
 
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))

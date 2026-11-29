@@ -14,6 +14,10 @@
 - **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
 - **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
 - **新建文件**：工具栏「新建文件」，输入相对路径即可创建并打开。
+- **跟随打开（类似 VS Code Agent）**：Host 监听工作区变化并通过 SSE 推送；外部/会话改动文件时，编辑器自动打开新文件、刷新未修改的标签，正在编辑的标签则标记冲突并可一键看差异。
+- **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
+- **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`；`🧪 运行测试`（`Shift+F5`）用 pytest，未安装 pytest 时对 unittest 文件回退为直接运行。
+- **输出面板**：显示命令行、退出码、耗时与 stdout/stderr，失败行标红。
 
 ## 安装
 
@@ -37,13 +41,23 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 2. 文件树默认是当前会话的工作目录；顶部可切换成其他绝对路径。
 3. 点文件打开标签；`Ctrl/Cmd+S` 保存，`Ctrl/Cmd+P` 快速打开。
 4. 活动标签上的 `⌄` 切换查看方式：Markdown 编辑器 / 文本编辑器 / Markdown 预览（预览仅 Markdown 文件提供）。
+5. 打开 `.py` 后点 `▶ 运行` 或按 `F5`；测试文件点 `🧪 运行测试` 或按 `Shift+F5`。
+6. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
+
+### 运行/测试行为
+
+- 解释器：优先用插件设置里的路径；否则依次探测 `python3`、`python`、`%LOCALAPPDATA%\Programs\Python\Python3*\python.exe`、`C:\Python3*\python.exe`，并跳过 Microsoft Store 的 `WindowsApps` 别名。可用 `POST /config {"interpreter": "..."}` 固定。
+- 运行前若标签有未保存修改会先保存，保证跑的是磁盘上的内容。
+- 测试：优先 `python -m pytest -q <file>`；pytest 未安装时，若文件含 `unittest` 则直接运行该文件，否则返回 `pytest-missing` 并给出安装命令。
+- 单次运行有 120 秒上限（可在 `/config` 调 `timeoutMs`），超时会结束子进程；输出上限 512 KB。
+- 输出不进入 DSH 终端面板，而是在编辑器内输出面板显示；这是有意的取舍（不需要占用 Session 终端，也不影响 Agent 的终端状态）。
 
 ## 使用的 DSH 扩展点
 
 | 半边 | 内容 |
 | --- | --- |
-| Host | `index.js` + `lib/*`：`webServer` 上的同源文件接口（`/plugins/dsh-code-editor/*`） |
-| Client | `client.js`：`ctx.sidebarRightTabs.register({ id, kind, title, guide, keepMounted })` 注册标签类型，`sidebar.right.pane.tab` / `sidebar.right.pane.tab.title` 键控槽位挂载面板与标签标题 |
+| Host | `index.js` + `lib/*`：`webServer` 上的同源文件接口（`/plugins/dsh-code-editor/*`）、Python 子进程执行、SSE 文件变化流 |
+| Client | `client.js`：`ctx.sidebarRightTabs.register({ id, kind, title, guide, keepMounted })` 注册标签类型，`sidebar.right.pane.tab` / `sidebar.right.pane.tab.title` 键控槽位挂载面板与标签标题，`EventSource` 订阅变化流 |
 
 浏览器半不依赖任何 `@deepseek-ai/*` 包，只用 `react` 与浏览器 API，无构建步骤；样式只使用 `--dsw-alias-*` 主题变量，深浅色随宿主。
 
@@ -58,41 +72,59 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET | `/file?root=&path=` | 读取文本文件（≤2 MB；二进制/超大返回明确错误码） |
 | POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 原子保存，mtime 不匹配返回 409 `stale` |
 | GET | `/search?root=&q=` | 有界遍历的快速打开（最多 8000 个文件） |
+| GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
+| POST | `/run` | `{ root, path, mode: "file"\|"test" }` 执行 Python，返回 `code/stdout/stderr/durationMs/timedOut/commandLine` |
+| GET | `/watch?root=` | SSE：`data: {"path","kind","at"}`，跳过 `node_modules`/`.git`/`.venv` 等，120ms 去抖 + 20s 心跳 |
 
-错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`。
-带 `Origin` 头的跨站 POST 会被拒绝，第三方网页无法借这个接口改写你的文件。
+错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`。
+带 `Origin` 头的跨站 POST 会被拒绝，第三方网页无法借这个接口改写你的文件或执行代码。
+
+## 设计来源：VS Code 的对应实现
+
+用 REA 对**本机安装的 VS Code** 取了证，而不是凭印象设计：
+
+- `Code.exe`（Electron 43 系，`sha256:163a7899…`）的 fuse 状态：`RunAsNode`、`EnableNodeOptionsEnvironmentVariable`、`EnableNodeCliInspectArguments` 开启，`EnableEmbeddedAsarIntegrityValidation` 与 `OnlyLoadAppFromAsar` 关闭——说明它允许 `ELECTRON_RUN_AS_NODE` 方式加载内部脚本，可用同一套 Electron 运行时读它的 `resources/app` 代码。
+- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → 等待 500ms 轮询」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`。
+- 打开文件的语义来自安装包内的 `vscode.d.ts`：`window.showTextDocument(document, { viewColumn, preserveFocus, preview, selection })`——`preserveFocus` 决定「后台打开」，`viewColumn` 决定落点。本插件照此实现：跟随打开不抢焦点，冲突时保留原标签内容并可对比。
+
+没有直接照搬的部分：VS Code 把运行结果放进集成终端；本插件把输出放进编辑器内输出面板（不占用 DSH 的 Session 终端，也不干扰 Agent 的终端状态）。整份 VS Code workbench（25 MB）没有做全量逆向，只对扩展与 API 语义取证。
 
 ## 验证
 
 ```bash
-node scripts/verify.mjs                     # 20 项：Host 文件接口（含保存/冲突/穿越/二进制/搜索）
-node scripts/test-client.mjs                # 29 项：无头渲染（注册 + 文件树 + 打开文件 + 高亮 + 行号 + 查看方式菜单 + Markdown 预览）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认路由注册与释放
+node scripts/verify.mjs                     # 33 项：文件接口 + 配置 + 真实 Python 执行 + SSE 变化流
+node scripts/test-client.mjs                # 37 项：无头渲染（注册/树/编辑/高亮/查看方式/运行面板/跟随打开/差异）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 7 条路由注册与释放
 node scripts/verify-live.mjs                # 8 项：对运行中的网关做真实读写（可用第二个参数指定端口）
-node scripts/verify.mjs http://127.0.0.1:57573   # 附带真实网关探测
+node scripts/verify.mjs http://127.0.0.1:63060   # 附带真实网关探测
 ```
 
 已在运行中的 DSH 上确认（不是只看安装结果）：
 
 - 右侧栏 body 与 title 两个键控槽位都出现 `dsh-code-editor` 且 active（标签类型与面板已挂载）；
 - 真实网关 `/file` 读写、原子保存、`409 stale` 冲突、新建文件、列目录、`403 outside-root` 穿越拒绝全部通过（`scripts/verify-live.mjs`）。
+- 真实 Python 3.12.10 上：脚本退出码 3 与 stderr 捕获、unittest 文件回退执行、`pytest-missing` 提示、非 `.py` 拒绝、SSE 收到 `watch_me.txt` 变更。
 
 **已知限制**：
 
 - 编辑面是「高亮层 + 透明 textarea」实现，超长文件（>160 KB）自动降级为纯文本高亮；不提供多光标、折叠、查找替换面板。
 - 保存冲突只比较 mtime；同一时间戳内的外部修改无法检测。
 - 视觉呈现（配色、行高对齐、深浅色）未经真实浏览器截图确认——本会话没有浏览器控制能力。
-- 不监听文件系统变化，tree/文件内容需手动刷新。
+- 文件树本身不自动刷新（变化会反映到已打开标签，需要时可点刷新）。
 - 二进制文件（含图片）不提供「预览」查看方式；查看方式菜单目前仅覆盖 Markdown。
+- Python 执行使用 Host 的 `child_process`（不是 `ctx.subprocess`），因此不受 DSH 沙箱策略约束；只运行用户明确点击的文件。
+- 运行输出面板不流式输出，完成后一次性显示。
 
 ## 目录
 
 ```
 index.js            Host 入口（注册路由）
-lib/routes.js       同源 HTTP 接口
+lib/routes.js       同源 HTTP 接口 + SSE 变化流
 lib/files.js        列目录 / 读文件 / 原子保存 / 快速打开
 lib/paths.js        root 校验与路径包含
-client.js           浏览器半：标签类型、面板、文件树、编辑器、高亮、查看方式、Markdown 预览、快速打开
+lib/exec.js         解释器探测 / 命令组装 / Python 子进程执行
+lib/settings.js     插件设置（解释器、跟随开关、超时）
+client.js           浏览器半：标签类型、面板、文件树、编辑器、高亮、查看方式、Markdown 预览、跟随打开、差异、运行输出、快速打开
 cordis.patch.yml    bundle 补丁
 scripts/            开发期验证脚本（不随包安装）
 ```

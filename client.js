@@ -71,6 +71,31 @@ window.__ModuleLoader__.load({
       'mode.text': '文本编辑器',
       'mode.preview': 'Markdown 预览',
       'mode.switch': '切换查看方式',
+      'run.label': '运行',
+      'run.test': '运行测试',
+      'run.hint': '运行当前 Python 文件（会先保存）',
+      'run.testHint': '用 pytest 运行测试，未安装时回退 unittest',
+      'run.running': '运行中…',
+      'run.exit': '退出码 {code}',
+      'run.timeout': '超时',
+      'run.duration': '{ms} ms',
+      'run.close': '关闭输出',
+      'run.output': '输出',
+      'run.empty': '点「运行」执行当前 Python 文件',
+      'run.interpreter': '解释器：{command}',
+      'follow.on': '跟随打开：开',
+      'follow.off': '跟随打开：关',
+      'follow.hint': '文件被会话或外部改动时自动打开或刷新（类似 VS Code Agent）',
+      'watch.live': '监听中',
+      'watch.error': '监听中断',
+      'toast.updated': '已自动刷新：{path}',
+      'toast.opened': '已打开：{path}',
+      'diff.label': '查看差异',
+      'diff.title': '磁盘上的新版本',
+      'diff.useDisk': '使用磁盘版本',
+      'diff.keepMine': '保留我的修改',
+      'diff.close': '关闭差异',
+      'diff.empty': '没有可显示的差异',
       'type.file': '文件',
       'error.outside-root': '路径超出了工作区范围',
       'error.not-found': '文件或目录不存在',
@@ -135,6 +160,31 @@ window.__ModuleLoader__.load({
       'mode.text': 'Text editor',
       'mode.preview': 'Markdown preview',
       'mode.switch': 'Switch view mode',
+      'run.label': 'Run',
+      'run.test': 'Run tests',
+      'run.hint': 'Run the current Python file (saves first)',
+      'run.testHint': 'Run tests with pytest, falling back to unittest',
+      'run.running': 'Running…',
+      'run.exit': 'Exit code {code}',
+      'run.timeout': 'Timed out',
+      'run.duration': '{ms} ms',
+      'run.close': 'Close output',
+      'run.output': 'Output',
+      'run.empty': 'Press Run to execute the current Python file',
+      'run.interpreter': 'Interpreter: {command}',
+      'follow.on': 'Follow changes: on',
+      'follow.off': 'Follow changes: off',
+      'follow.hint': 'Open or refresh files changed by the session or outside editors (like the VS Code agent)',
+      'watch.live': 'Watching',
+      'watch.error': 'Watch interrupted',
+      'toast.updated': 'Refreshed: {path}',
+      'toast.opened': 'Opened: {path}',
+      'diff.label': 'View diff',
+      'diff.title': 'New on disk',
+      'diff.useDisk': 'Use disk version',
+      'diff.keepMine': 'Keep mine',
+      'diff.close': 'Close diff',
+      'diff.empty': 'No differences to show',
       'type.file': 'File',
       'error.outside-root': 'That path is outside the workspace',
       'error.not-found': 'That file or folder no longer exists',
@@ -451,6 +501,15 @@ window.__ModuleLoader__.load({
       return 'file'
     }
 
+    const OPENABLE_EXT = /\.(?:js|mjs|cjs|jsx|ts|tsx|json|jsonc|css|scss|less|html|htm|xml|svg|md|markdown|mdx|py|pyw|sh|bash|zsh|ps1|patch|diff|txt|log|yml|yaml|toml|ini|env|properties|sql|go|rs|java|kt|kts|c|h|cc|cpp|hpp|cs|php|rb|swift|vue|svelte|conf|cfg|lock)$/i
+
+    /** Files worth auto-opening when the workspace changes (never binaries). */
+    function isOpenablePath(path) {
+      const name = String(path).split('/').pop() ?? ''
+      if (/^(?:Dockerfile|Makefile|LICENSE|README|CHANGELOG|\.env.*|\.gitignore|\.editorconfig|\.npmrc)$/i.test(name)) return true
+      return OPENABLE_EXT.test(name)
+    }
+
     /* ------------------------------------------------------------------ */
     /* View modes and Markdown preview                                     */
     /* ------------------------------------------------------------------ */
@@ -603,6 +662,124 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ */
+    /* Line diff (for changes that landed on disk while editing)           */
+    /* ------------------------------------------------------------------ */
+
+    function diffLines(before, after, limit = 1200) {
+      const left = String(before).split('\n')
+      const right = String(after).split('\n')
+      if (left.length > limit || right.length > limit) {
+        return [
+          ...left.map((text, index) => ({ kind: 'del', no: index + 1, text })),
+          ...right.map((text, index) => ({ kind: 'add', no: index + 1, text })),
+        ]
+      }
+      const rows = []
+      const width = right.length + 1
+      const table = new Int32Array((left.length + 1) * width)
+      for (let i = left.length - 1; i >= 0; i -= 1) {
+        for (let j = right.length - 1; j >= 0; j -= 1) {
+          table[i * width + j] = left[i] === right[j]
+            ? table[(i + 1) * width + j + 1] + 1
+            : Math.max(table[(i + 1) * width + j], table[i * width + j + 1])
+        }
+      }
+      let i = 0
+      let j = 0
+      while (i < left.length && j < right.length) {
+        if (left[i] === right[j]) {
+          rows.push({ kind: 'same', no: j + 1, text: left[i] })
+          i += 1
+          j += 1
+        } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+          rows.push({ kind: 'del', no: i + 1, text: left[i] })
+          i += 1
+        } else {
+          rows.push({ kind: 'add', no: j + 1, text: right[j] })
+          j += 1
+        }
+      }
+      while (i < left.length) {
+        rows.push({ kind: 'del', no: i + 1, text: left[i] })
+        i += 1
+      }
+      while (j < right.length) {
+        rows.push({ kind: 'add', no: j + 1, text: right[j] })
+        j += 1
+      }
+      return rows
+    }
+
+    function DiffView({ diff, onUseDisk, onKeepMine, onClose }) {
+      const rows = useMemo(() => diffLines(diff.before, diff.after), [diff.before, diff.after])
+      const changes = rows.filter((row) => row.kind !== 'same').length
+      return h('div', { className: 'dsh-ce-diff' },
+        h('div', { className: 'dsh-ce-diff-head' },
+          h('span', { className: 'dsh-ce-output-title' }, t('diff.title')),
+          h('span', null, `${fileName(diff.path)} · +${rows.filter((row) => row.kind === 'add').length} −${rows.filter((row) => row.kind === 'del').length}`),
+          changes === 0 ? h('span', null, t('diff.empty')) : null,
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onUseDisk }, t('diff.useDisk')),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-btn-primary', onClick: onKeepMine }, t('diff.keepMine')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('diff.close')),
+        ),
+        h('div', { className: 'dsh-ce-diff-body' },
+          ...rows.map((row, index) => h('div', {
+            key: index,
+            className: 'dsh-ce-diff-row',
+            'data-kind': row.kind,
+          },
+            h('span', { className: 'dsh-ce-diff-no' }, row.no),
+            h('span', { className: 'dsh-ce-diff-sign' }, row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '),
+            h('span', { className: 'dsh-ce-diff-text' }, row.text === '' ? ' ' : row.text),
+          )),
+        ),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Run output                                                          */
+    /* ------------------------------------------------------------------ */
+
+    function OutputPanel({ output, onClose, onRunAgain }) {
+      const { result, error, running, mode, path } = output
+      const body = running
+        ? t('run.running')
+        : error !== null && error !== undefined
+          ? error
+          : result === null
+            ? t('run.empty')
+            : [
+              result?.commandLine ? `$ ${result.commandLine}` : '',
+              result?.note ? `# ${result.note}` : '',
+              result?.error === 'pytest-missing' ? (result.message ?? '') : '',
+              result?.stdout ?? '',
+              result?.stderr ?? '',
+            ].filter((part) => typeof part === 'string' && part !== '').join('\n') || t('run.empty')
+      const failed = result !== null && result !== undefined && result.error !== 'pytest-missing' && (result.passed === false || (result.code !== 0 && result.code !== null))
+      return h('div', { className: 'dsh-ce-output' },
+        h('div', { className: 'dsh-ce-output-head' },
+          h('span', { className: 'dsh-ce-output-title' }, mode === 'test' ? t('run.test') : t('run.label')),
+          h('span', null, fileName(path)),
+          running ? h('span', null, t('run.running')) : null,
+          result === null || result === undefined || running
+            ? null
+            : h('span', { className: failed ? 'dsh-ce-output-bad' : 'dsh-ce-output-ok' },
+              result.error === 'pytest-missing'
+                ? 'pytest'
+                : result.code === null || result.timedOut === true
+                  ? t('run.timeout')
+                  : t('run.exit', { code: result.code })),
+          result === null || result === undefined || running ? null : h('span', null, t('run.duration', { ms: result.durationMs })),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('run.close')),
+        ),
+        h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Styles                                                              */
     /* ------------------------------------------------------------------ */
 
@@ -690,6 +867,27 @@ window.__ModuleLoader__.load({
 .dsh-ce-md th,.dsh-ce-md td{border:1px solid var(--dsw-alias-border-l2);padding:4px 9px;text-align:left}
 .dsh-ce-md th{background:var(--dsw-alias-bg-layer-1);font-weight:600}
 .dsh-ce-md-empty{color:var(--dsw-alias-label-secondary);font-size:12px}
+.dsh-ce-runbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsh-ce-run-on{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-output{flex:none;max-height:42%;display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-height:90px}
+.dsh-ce-output-head{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);white-space:nowrap;overflow:hidden}
+.dsh-ce-output-title{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsh-ce-output-ok{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-output-bad{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-output-spacer{flex:1}
+.dsh-ce-output-pre{flex:1;min-height:0;overflow:auto;margin:0;padding:8px 10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-primary)}
+.dsh-ce-output-pre[data-kind='stderr']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-diff{flex:1;min-height:0;display:flex;flex-direction:column}
+.dsh-ce-diff-head{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:11.5px;color:var(--dsw-alias-label-secondary);flex-wrap:wrap}
+.dsh-ce-diff-body{flex:1;min-height:0;overflow:auto;padding:6px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:20px}
+.dsh-ce-diff-row{display:flex;gap:8px;padding:0 10px;white-space:pre}
+.dsh-ce-diff-row[data-kind='add']{background:rgba(46,160,67,.16)}
+.dsh-ce-diff-row[data-kind='del']{background:rgba(248,81,73,.16)}
+.dsh-ce-diff-no{width:34px;flex:none;text-align:right;color:var(--dsw-alias-label-secondary);opacity:.7;user-select:none}
+.dsh-ce-diff-sign{width:10px;flex:none;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-diff-text{white-space:pre-wrap;word-break:break-word}
+.dsh-ce-diff-row[data-kind='add'] .dsh-ce-diff-sign{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-diff-row[data-kind='del'] .dsh-ce-diff-sign{color:var(--dsw-alias-state-error-primary)}
 `
 
     /* ------------------------------------------------------------------ */
@@ -973,6 +1171,12 @@ window.__ModuleLoader__.load({
       const [reloadToken, setReloadToken] = useState(0)
       const [cursor, setCursor] = useState({ line: 1, col: 1 })
       const [modeMenu, setModeMenu] = useState(null)
+      const [output, setOutput] = useState({ open: false, running: false, mode: 'file', path: '', result: null, error: null })
+      const [follow, setFollow] = useState(true)
+      const [watchState, setWatchState] = useState('idle')
+      const [toast, setToast] = useState('')
+      const savingRef = useRef(new Set())
+      const changeRef = useRef(null)
       const quickInputRef = useRef(null)
       const textareaRef = useRef(null)
       const rootRef = useRef(null)
@@ -1098,6 +1302,7 @@ window.__ModuleLoader__.load({
       const saveActive = useCallback(async (force = false) => {
         const target = tabsRef.current[activeIndex]
         if (!target || target.loading) return
+        savingRef.current.add(target.path)
         setStatus({ kind: 'saving', message: t('panel.saving') })
         try {
           const payload = await callApi('file', {
@@ -1117,6 +1322,7 @@ window.__ModuleLoader__.load({
             stale: false,
             created: false,
             eol: target.eol,
+            diff: null,
           })
           setStatus({ kind: 'saved', message: t('panel.saved') })
           window.setTimeout(() => setStatus((current) => (current.kind === 'saved' ? { kind: 'idle', message: null } : current)), 1600)
@@ -1127,6 +1333,8 @@ window.__ModuleLoader__.load({
             return
           }
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        } finally {
+          window.setTimeout(() => savingRef.current.delete(target.path), 800)
         }
       }, [activeIndex, root, updateActive])
 
@@ -1142,6 +1350,140 @@ window.__ModuleLoader__.load({
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
         }
       }, [activeIndex, root])
+
+      const flashTimer = useRef(0)
+      const flash = useCallback((message) => {
+        setToast(message)
+        window.clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
+      }, [])
+
+      const openDiff = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        try {
+          const payload = await callApi('file', { params: { root, path: target.path } })
+          updateActive({
+            stale: true,
+            diff: {
+              path: target.path,
+              before: target.savedText,
+              after: payload.text,
+              mtimeMs: payload.mtimeMs,
+              eol: payload.eol,
+            },
+          })
+        } catch (error) {
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [activeIndex, root, updateActive])
+
+      const useDiskVersion = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        const diff = target?.diff
+        if (!target || !diff) return
+        updateActive({
+          text: diff.after,
+          savedText: diff.after,
+          mtimeMs: diff.mtimeMs,
+          eol: diff.eol,
+          dirty: false,
+          stale: false,
+          diff: null,
+        })
+        setStatus({ kind: 'idle', message: null })
+      }, [activeIndex, updateActive])
+
+      const keepMyVersion = useCallback(async () => {
+        updateActive({ diff: null, stale: true })
+        await saveActive(true)
+      }, [saveActive, updateActive])
+
+      const runCurrent = useCallback(async (mode) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || !/\.py$/i.test(target.path)) return
+        if (target.dirty) await saveActive(false)
+        setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null })
+        try {
+          const result = await callApi('run', { method: 'POST', body: { root, path: target.path, mode } })
+          setOutput({ open: true, running: false, mode, path: target.path, result, error: null })
+        } catch (error) {
+          setOutput({ open: true, running: false, mode, path: target.path, result: null, error: errorText(error.code, error.message) })
+        }
+      }, [activeIndex, root, saveActive])
+
+      // Follow-along: a change stream from the Host opens or refreshes the file,
+      // the same way an agent's edit lands in an editor tab.
+      changeRef.current = async (event) => {
+        if (!follow || !event || typeof event.path !== 'string' || event.path === '') return
+        const path = event.path
+        if (savingRef.current.has(path) || !isOpenablePath(path)) return
+        const index = tabsRef.current.findIndex((tab) => tab.path === path)
+        if (index >= 0) {
+          const tab = tabsRef.current[index]
+          try {
+            const payload = await callApi('file', { params: { root, path } })
+            if (Math.abs(Number(payload.mtimeMs) - Number(tab.mtimeMs)) < 1) return
+            if (tab.dirty) {
+              setTabs((current) => current.map((item, at) => (at === index ? { ...item, stale: true } : item)))
+              return
+            }
+            setTabs((current) => current.map((item, at) => (at === index
+              ? { ...item, text: payload.text, savedText: payload.text, eol: payload.eol, mtimeMs: payload.mtimeMs, dirty: false, stale: false, diff: null }
+              : item)))
+            flash(t('toast.updated', { path: fileName(path) }))
+          } catch {
+            /* a deleted file keeps its tab */
+          }
+          return
+        }
+        await openPath(path)
+        flash(t('toast.opened', { path: fileName(path) }))
+      }
+
+      useEffect(() => {
+        if (root === '') return undefined
+        if (typeof EventSource !== 'function') {
+          setWatchState('error')
+          return undefined
+        }
+        let source
+        try {
+          source = new EventSource(`/${ROUTE_PREFIX}watch?root=${encodeURIComponent(root)}`)
+        } catch (error) {
+          setWatchState('error')
+          return undefined
+        }
+        setWatchState('live')
+        source.onmessage = (message) => {
+          try {
+            void changeRef.current?.(JSON.parse(message.data))
+          } catch {
+            /* ignore malformed frames */
+          }
+        }
+        source.onerror = () => setWatchState('error')
+        return () => {
+          source.close()
+          setWatchState('idle')
+        }
+      }, [root])
+
+      useEffect(() => {
+        let active = true
+        void callApi('config').then((config) => {
+          if (active && typeof config?.followChanges === 'boolean') setFollow(config.followChanges)
+        }).catch(() => {})
+        return () => { active = false }
+      }, [])
+
+      const toggleFollow = useCallback(() => {
+        setFollow((current) => {
+          const next = !current
+          void callApi('config', { method: 'POST', body: { followChanges: next } }).catch(() => {})
+          return next
+        })
+      }, [])
 
       const updateCursor = useCallback((nextText) => {
         const area = textareaRef.current
@@ -1160,6 +1502,11 @@ window.__ModuleLoader__.load({
           const container = rootRef.current
           const target = event.target
           if (!container || !target || typeof container.contains !== 'function' || !container.contains(target)) return
+          if (event.key === 'F5') {
+            event.preventDefault()
+            void runCurrent(event.shiftKey ? 'test' : 'file')
+            return
+          }
           const modifier = event.ctrlKey || event.metaKey
           if (!modifier) return
           const key = event.key.toLowerCase()
@@ -1180,7 +1527,7 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-      }, [activeIndex, closeTab, saveActive])
+      }, [activeIndex, closeTab, runCurrent, saveActive])
 
       useEffect(() => {
         if (!quickOpen) return undefined
@@ -1242,6 +1589,27 @@ window.__ModuleLoader__.load({
           }, t('panel.reset')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: root === '' || active === null, onClick: () => void saveActive(false) }, t('panel.save')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            disabled: active === null || !/\.py$/i.test(active.path),
+            title: t('run.hint'),
+            onClick: () => void runCurrent('file'),
+          }, `▶ ${t('run.label')}`),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            disabled: active === null || !/\.py$/i.test(active.path),
+            title: t('run.testHint'),
+            onClick: () => void runCurrent('test'),
+          }, `🧪 ${t('run.test')}`),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            title: t('follow.hint'),
+            'aria-pressed': follow,
+            onClick: toggleFollow,
+          }, follow ? t('follow.on') : t('follow.off')),
         ),
         h('div', { className: 'dsh-ce-body' },
           root === ''
@@ -1292,22 +1660,32 @@ window.__ModuleLoader__.load({
                   active.stale
                     ? h('div', { className: 'dsh-ce-banner', role: 'status' },
                       h('span', null, t('panel.stale')),
+                      active.diff === null || active.diff === undefined
+                        ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => void openDiff() }, t('diff.label'))
+                        : null,
                       h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => void reloadActive() }, t('panel.staleReload')),
                       h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-btn-primary', onClick: () => void saveActive(true) }, t('panel.staleOverwrite')),
                     )
                     : null,
-                  active.mode === MODE_PREVIEW
-                    ? h(MarkdownPreview, { text: active.text })
-                    : h(CodeEditor, {
-                      text: active.text,
-                      language: active.mode === MODE_TEXT ? 'text' : language,
-                      textareaRef,
-                      onChange: (next) => {
-                        updateActive({ text: next, dirty: next !== active.savedText })
-                        updateCursor(next)
-                      },
-                      onScrollState: () => updateCursor(),
-                    }),
+                  active.diff !== null && active.diff !== undefined
+                    ? h(DiffView, {
+                      diff: active.diff,
+                      onUseDisk: useDiskVersion,
+                      onKeepMine: () => void keepMyVersion(),
+                      onClose: () => updateActive({ diff: null }),
+                    })
+                    : active.mode === MODE_PREVIEW
+                      ? h(MarkdownPreview, { text: active.text })
+                      : h(CodeEditor, {
+                        text: active.text,
+                        language: active.mode === MODE_TEXT ? 'text' : language,
+                        textareaRef,
+                        onChange: (next) => {
+                          updateActive({ text: next, dirty: next !== active.savedText })
+                          updateCursor(next)
+                        },
+                        onScrollState: () => updateCursor(),
+                      }),
                 ),
               modeMenu === null || active === null
                 ? null
@@ -1324,18 +1702,29 @@ window.__ModuleLoader__.load({
                       h('span', null, t(mode.key)),
                     ),
                   ))),
+              output.open
+                ? h(OutputPanel, {
+                  output,
+                  onClose: () => setOutput((current) => ({ ...current, open: false })),
+                  onRunAgain: () => void runCurrent(output.mode),
+                })
+                : null,
               quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
-              status.kind === 'error' || status.kind === 'stale'
-                ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
-                : status.kind === 'saved'
+              toast !== ''
+                ? h('div', { className: 'dsh-ce-toast', role: 'status' }, toast)
+                : status.kind === 'error' || status.kind === 'stale'
                   ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
-                  : null,
+                  : status.kind === 'saved'
+                    ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
+                    : null,
             ),
           ),
         ),
         h('div', { className: 'dsh-ce-status' },
           active === null ? t('panel.empty') : `${active.path}`,
           h('span', { className: 'dsh-ce-status-spacer' }),
+          watchState === 'error' ? h('span', { className: 'dsh-ce-output-bad' }, t('watch.error')) : null,
+          follow ? h('span', { className: 'dsh-ce-run-on' }, t('watch.live')) : null,
           active === null ? null : t('status.line', { line: cursor.line, col: cursor.col }),
           active === null ? null : h('span', null, t(modeKey(active.mode, active.path))),
           h('span', null, t('status.spaces')),

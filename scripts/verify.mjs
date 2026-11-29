@@ -20,6 +20,13 @@ writeFileSync(join(root, 'src', 'app.js'), 'const a = 1\nconsole.log(a)\n')
 writeFileSync(join(root, 'README.md'), '# demo\n\nhello\n')
 writeFileSync(join(root, 'crlf.txt'), 'one\r\ntwo\r\n')
 writeFileSync(join(root, 'binary.dat'), Buffer.from([0, 1, 2, 3, 0, 255]))
+writeFileSync(join(root, 'demo.py'), 'import sys\nprint("hello from python")\nprint("to stderr", file=sys.stderr)\nsys.exit(3)\n')
+writeFileSync(join(root, 'test_sample.py'), 'def test_ok():\n    assert 1 + 1 == 2\n')
+writeFileSync(join(root, 'test_unittest.py'), 'import unittest\n\nclass Sample(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n\nif __name__ == "__main__":\n    unittest.main()\n')
+writeFileSync(join(root, 'watch_me.txt'), 'one\n')
+
+/* keep plugin settings out of the real profile */
+process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-ce-home-'))
 
 /* mount */
 const routes = new Map()
@@ -113,6 +120,72 @@ check('search: empty query lists files', (searchAll.json?.files ?? []).length >=
 
 const method = await call('/plugins/dsh-code-editor/tree', { method: 'POST', body: {} })
 check('tree: method guard', method.status === 405, String(method.status))
+
+/* ---- settings and Python execution ------------------------------------------- */
+const config = await call('/plugins/dsh-code-editor/config')
+check('config: defaults readable', config.status === 200 && config.json?.timeoutMs >= 1000 && typeof config.json.followChanges === 'boolean', JSON.stringify(config.json?.interpreterDetected))
+check('config: an interpreter is detected', config.json?.interpreterDetected?.command !== undefined, config.json?.interpreterDetected?.version)
+
+const badConfig = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: 'definitely-not-python-xyz' } })
+check('config: unusable interpreter falls back to a detected one', badConfig.status === 200 && badConfig.json?.interpreterDetected !== null && badConfig.json?.interpreterDetected?.command !== 'definitely-not-python-xyz', JSON.stringify(badConfig.json?.interpreterDetected))
+const restored = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: '' } })
+check('config: interpreter reset', restored.status === 200)
+
+const runFile = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'demo.py', mode: 'file' } })
+check('run: executes a script', runFile.status === 200 && runFile.json?.code === 3, `code ${runFile.json?.code}`)
+check('run: captures stdout', String(runFile.json?.stdout ?? '').includes('hello from python'), JSON.stringify(runFile.json?.stdout))
+check('run: captures stderr', String(runFile.json?.stderr ?? '').includes('to stderr'))
+check('run: reports failure', runFile.json?.passed === false && runFile.json?.durationMs >= 0)
+
+const runTest = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'test_sample.py', mode: 'test' } })
+const pytestMissing = runTest.status === 200 && runTest.json?.error === 'pytest-missing'
+const pytestPassed = runTest.status === 200 && runTest.json?.passed === true
+check('run: test mode reports pytest or its absence', pytestMissing || pytestPassed, `error ${runTest.json?.error} code ${runTest.json?.code} fallback ${runTest.json?.fallback}`)
+
+const runUnittest = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'test_unittest.py', mode: 'test' } })
+const unittestOk = runUnittest.status === 200 && (runUnittest.json?.passed === true || runUnittest.json?.error === 'pytest-missing')
+check('run: unittest file falls back and passes', unittestOk && (runUnittest.json?.fallback === 'unittest-file' || runUnittest.json?.passed === true), `code ${runUnittest.json?.code} fallback ${runUnittest.json?.fallback}`)
+
+const runJs = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'src/app.js', mode: 'file' } })
+check('run: refuses non-Python files', runJs.status === 400 && runJs.json?.error === 'not-python', String(runJs.status))
+
+const runEscape = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: '../demo.py', mode: 'file' } })
+check('run: traversal refused', runEscape.status === 400 || runEscape.status === 403, `${runEscape.status} ${runEscape.json?.error}`)
+
+/* ---- change stream ------------------------------------------------------------ */
+const watchUrl = `${origin}/plugins/dsh-code-editor/watch?root=${encodeURIComponent(root)}`
+const watchController = new AbortController()
+const watchEvents = []
+const watchPromise = (async () => {
+  const response = await fetch(watchUrl, { signal: watchController.signal })
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (watchEvents.length < 3) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let index = buffer.indexOf('\n\n')
+    while (index >= 0) {
+      const frame = buffer.slice(0, index)
+      buffer = buffer.slice(index + 2)
+      const line = frame.split('\n').find((item) => item.startsWith('data: '))
+      if (line !== undefined) {
+        try {
+          watchEvents.push(JSON.parse(line.slice(6)))
+        } catch {
+          /* comment frame */
+        }
+      }
+      index = buffer.indexOf('\n\n')
+    }
+  }
+})().catch(() => {})
+await new Promise((resolve) => setTimeout(resolve, 120))
+writeFileSync(join(root, 'watch_me.txt'), 'two\n')
+await Promise.race([watchPromise, new Promise((resolve) => setTimeout(resolve, 4000))])
+watchController.abort()
+check('watch: streams a change for the written file', watchEvents.some((event) => event.path === 'watch_me.txt'), JSON.stringify(watchEvents))
 
 dispose()
 await new Promise((resolve) => server.close(resolve))
