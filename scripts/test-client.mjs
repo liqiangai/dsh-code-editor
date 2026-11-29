@@ -358,6 +358,13 @@ for (let round = 0; round < 3; round += 1) {
 
 check('panel renders a root element', panel !== null && panel.props.className === 'dsh-ce-root', panel?.props?.className)
 
+const styleElement = find(panel, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]
+const css = String(styleElement?.props?.children ?? '')
+check('VS Code-like monospace stack is present', css.includes('--ce-mono:Consolas'))
+check('tabs use the VS Code tab height', css.includes('.dsh-ce-tab{height:35px'))
+check('status bar uses the VS Code height', css.includes('.dsh-ce-status{height:22px'))
+check('UI font stack prefers Segoe UI', css.includes('--ce-ui:"Segoe UI"'))
+
 const nodes = find(panel, (element) => element.props?.className === 'dsh-ce-node')
 const nodeNames = nodes.map((element) => element.props.title)
 check('tree renders fetched entries', nodeNames.includes('src') && nodeNames.includes('README.md'), nodeNames.join(','))
@@ -563,7 +570,6 @@ check('running a configuration passes its args and env', calls.some((call) => ca
 const problemsButton2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
 problemsButton2?.props?.onClick?.()
 finalTree = await paint()
-console.log('DEBUG rows', find(finalTree, (element) => element.props?.className === 'dsh-ce-problem-row').length, 'label', labelOf(finalTree).slice(0, 200))
 const fixButton = find(finalTree, (element) => typeof element.props?.className === 'string' && element.props.className.includes('dsh-ce-problem-fixbutton'))[0]
 check('fixable diagnostics offer a fix action', fixButton !== undefined && labelOf(fixButton).includes('修复'), labelOf(fixButton ?? {}))
 fixButton?.props?.onClick?.()

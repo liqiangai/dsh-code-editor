@@ -1166,6 +1166,61 @@ window.__ModuleLoader__.load({
 .dsh-ce-problem-code{flex:none;min-width:44px;color:var(--dsw-alias-state-warn-primary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
 .dsh-ce-problem-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-ce-problem-fix{flex:none;color:var(--dsw-alias-brand-primary);font-size:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px}
+
+/* --- VS Code-like typography and chrome --------------------------------- */
+.dsh-ce-root{
+  --ce-ui:"Segoe UI","Segoe UI Variable Text",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --ce-mono:Consolas,"Cascadia Code","Cascadia Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-family:var(--ce-ui);
+  font-size:13px;
+}
+.dsh-ce-head{padding:4px 8px;gap:4px}
+.dsh-ce-head-label{font-size:12px}
+.dsh-ce-root-input{height:26px;padding:0 8px;border-radius:2px;font-size:13px;font-family:var(--ce-ui);background:var(--dsw-alias-bg-base)}
+.dsh-ce-root-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary)}
+.dsh-ce-btn{height:24px;padding:0 8px;border-radius:2px;font-size:12px;font-family:var(--ce-ui);border-color:transparent;background:transparent}
+.dsh-ce-btn:not(:disabled){border-color:var(--dsw-alias-border-l1)}
+.dsh-ce-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-btn-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dsh-ce-side{width:240px}
+.dsh-ce-tree-scroll{padding:2px 0 6px}
+.dsh-ce-node{height:22px;padding:0 8px;border-radius:0;font-size:13px;gap:6px}
+.dsh-ce-node[data-active='true']{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}
+.dsh-ce-twisty{width:16px;font-size:12px}
+.dsh-ce-tabs{background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-tab{height:35px;padding:0 10px;gap:6px;font-size:13px;border-right:1px solid var(--dsw-alias-border-l1);border-radius:0;max-width:240px}
+.dsh-ce-tab[data-active='true']{background:var(--dsw-alias-bg-base);box-shadow:inset 0 1px 0 var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
+.dsh-ce-tab:not([data-active='true']){color:var(--dsw-alias-label-secondary)}
+.dsh-ce-tab-mode{font-size:12px;padding:2px 3px}
+.dsh-ce-tab-close{width:16px;height:16px;font-size:12px;border-radius:2px;opacity:.55}
+.dsh-ce-tab:hover .dsh-ce-tab-close{opacity:1}
+.dsh-ce-code{font-family:var(--ce-mono);font-size:14px;line-height:21px}
+.dsh-ce-gutter{font-family:var(--ce-mono);font-size:13px;padding:10px 12px 10px 8px;min-width:48px;border-right:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-hl,.dsh-ce-input{padding:10px 16px}
+.dsh-ce-status{height:22px;padding:0 8px;gap:12px;font-size:12px;font-family:var(--ce-ui);background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-status-env{height:22px;padding:0 4px;border-radius:2px;font-size:12px}
+.dsh-ce-status-item{white-space:nowrap}
+.dsh-ce-status-path{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-menu{border-radius:4px;padding:4px 0;min-width:200px;box-shadow:0 2px 8px rgba(0,0,0,.32)}
+.dsh-ce-menu-row{height:24px;padding:0 10px;border-radius:0;font-size:13px;font-family:var(--ce-ui)}
+.dsh-ce-menu-check{width:14px}
+.dsh-ce-quick,.dsh-ce-envpick{border-radius:4px}
+.dsh-ce-quick-input{height:28px;font-size:13px;padding:0 10px}
+.dsh-ce-quick-row{height:24px;align-items:center}
+.dsh-ce-output-tabs{gap:0}
+.dsh-ce-output-tab{height:22px;border-radius:0;padding:0 10px;font-size:12px}
+.dsh-ce-output-tab[data-active='true']{background:transparent;color:var(--dsw-alias-label-primary);box-shadow:inset 0 -1px 0 var(--dsw-alias-brand-primary)}
+.dsh-ce-output-pre{font-family:var(--ce-mono);font-size:12px}
+.dsh-ce-tests-head{height:24px}
+.dsh-ce-test-row{height:24px}
+.dsh-ce-problem-row{min-height:24px}
+.dsh-ce-md{font-family:var(--ce-ui);font-size:14px;line-height:1.62}
+.dsh-ce-toast{border-radius:4px;font-size:12px}
+.dsh-ce-banner,.dsh-ce-syntax{font-size:12px;padding:4px 10px}
+.dsh-ce-root ::-webkit-scrollbar{width:10px;height:10px}
+.dsh-ce-root ::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border:2px solid transparent;background-clip:content-box;border-radius:6px}
+.dsh-ce-root ::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-label-secondary);border:2px solid transparent;background-clip:content-box}
+.dsh-ce-root ::-webkit-scrollbar-track{background:transparent}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1269,11 +1324,11 @@ window.__ModuleLoader__.load({
         const level = levels[relative]
         if (!level) return
         if (level.status === 'loading' && level.entries.length === 0) {
-          rows.push(h('div', { key: `${relative}:loading`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 12 + depth * 12 } }, t('panel.loading')))
+          rows.push(h('div', { key: `${relative}:loading`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 16 + depth * 8 } }, t('panel.loading')))
           return
         }
         if (level.status === 'error') {
-          rows.push(h('div', { key: `${relative}:err`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 12 + depth * 12 } }, errorText(level.code)))
+          rows.push(h('div', { key: `${relative}:err`, className: 'dsh-ce-tree-msg', style: { paddingLeft: 16 + depth * 8 } }, errorText(level.code)))
           return
         }
         if (level.entries.length === 0 && relative === '') {
@@ -1291,7 +1346,7 @@ window.__ModuleLoader__.load({
             'data-kind': isDir ? 'dir' : 'file',
             'data-active': !isDir && activePath === entry.path ? 'true' : undefined,
             title: entry.path,
-            style: { paddingLeft: 6 + depth * 12 },
+            style: { paddingLeft: 8 + depth * 8 },
             onClick: () => { if (isDir) toggle(entry.path); else onOpen(entry.path) },
           },
             h('span', { className: 'dsh-ce-twisty' }, isDir ? (open ? '▾' : '▸') : ''),
@@ -2308,6 +2363,7 @@ window.__ModuleLoader__.load({
                   onAuxClick: (event) => { if (event.button === 1) closeTab(index) },
                 },
                   tab.dirty ? h('span', { className: 'dsh-ce-dot', 'aria-hidden': true }) : null,
+                  h(FileGlyph, { kind: fileIconPath(tab.path) }),
                   h('span', { className: 'dsh-ce-tab-name' }, fileName(tab.path)),
                   index === activeIndex
                     ? h('button', {
@@ -2464,17 +2520,18 @@ window.__ModuleLoader__.load({
           }, envs.interpreters.length === 0
             ? t('env.none')
             : `🐍 ${(envs.interpreters.find((item) => item.path === envs.active) ?? envs.interpreters[0]).version}`),
-          active === null ? t('panel.empty') : `${active.path}`,
+          h('span', { className: 'dsh-ce-status-path', title: active === null ? '' : active.path },
+            active === null ? t('panel.empty') : active.path),
+          active !== null && active.dirty ? h('span', { className: 'dsh-ce-status-item dsh-ce-status-dirty' }, `● ${t('status.dirty')}`) : null,
           h('span', { className: 'dsh-ce-status-spacer' }),
-          watchState === 'error' ? h('span', { className: 'dsh-ce-output-bad' }, t('watch.error')) : null,
-          follow ? h('span', { className: 'dsh-ce-run-on' }, t('watch.live')) : null,
-          active === null ? null : t('status.line', { line: cursor.line, col: cursor.col }),
-          active === null ? null : h('span', null, t(modeKey(active.mode, active.path))),
-          h('span', null, t('status.spaces')),
-          h('span', null, t('status.utf8')),
-          active === null ? null : h('span', null, active.eol === '\r\n' ? t('status.crlf') : t('status.lf')),
-          active === null || !active.dirty ? null : h('span', null, t('status.dirty')),
-          dirtyCount > 0 ? h('span', null, t('status.tabs', { count: tabs.length })) : null,
+          watchState === 'error' ? h('span', { className: 'dsh-ce-output-bad dsh-ce-status-item' }, t('watch.error')) : null,
+          follow ? h('span', { className: 'dsh-ce-run-on dsh-ce-status-item' }, t('watch.live')) : null,
+          active === null ? null : h('span', { className: 'dsh-ce-status-item' }, t('status.line', { line: cursor.line, col: cursor.col })),
+          h('span', { className: 'dsh-ce-status-item' }, t('status.spaces')),
+          h('span', { className: 'dsh-ce-status-item' }, t('status.utf8')),
+          active === null ? null : h('span', { className: 'dsh-ce-status-item' }, active.eol === '\r\n' ? t('status.crlf') : t('status.lf')),
+          active === null ? null : h('span', { className: 'dsh-ce-status-item' }, t(modeKey(active.mode, active.path))),
+          dirtyCount > 0 ? h('span', { className: 'dsh-ce-status-item' }, t('status.tabs', { count: tabs.length })) : null,
         ),
       )
     }

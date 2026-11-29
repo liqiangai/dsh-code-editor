@@ -25,6 +25,7 @@
 - **格式化**：工具栏「格式化」用 `ruff format` 重排当前缓冲区（不直接落盘，保存后生效）。
 - **语法检查**：打开/保存 `.py` 后编译校验，出错时在编辑器顶部显示「第 N 行：消息」。
 - **输出面板**：三个标签「输出 / 测试 / 问题」，显示命令行、退出码、耗时与 stderr，失败行标红。
+- **界面风格**：按 VS Code 的排版与尺寸定制——UI 用 Segoe UI 13px、代码用 Consolas 14px/21px 行高、35px 高的标签栏（带文件图标与顶部强调线）、22px 状态栏、22px 文件树行高与 8px 缩进、细滚动条；颜色仍用 DSH 主题变量，深浅色随宿主。
 
 ## 安装
 
@@ -128,12 +129,30 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 可迁移功能的完整盘点（含证据、可行性、工作量与优先级）见 [docs/rea/feature-inventory.md](docs/rea/feature-inventory.md)。
 
+### 界面风格（VS Code-like）
+
+按 VS Code 的排版与几何尺寸实现，不照搬它的固定配色：
+
+| 项目 | 取值 |
+| --- | --- |
+| UI 字体 | `"Segoe UI", "Segoe UI Variable Text", -apple-system, …` 13px |
+| 代码字体 | `Consolas, "Cascadia Code", "Fira Code", ui-monospace` 14px / 21px 行高 |
+| 标签栏 | 35px 高、右侧 1px 分隔、活动标签顶部 1px 强调线、带文件图标 |
+| 状态栏 | 22px 高、12px 字、左侧解释器与路径、右侧行列/缩进/编码/换行/语言 |
+| 文件树 | 22px 行高、每级 8px 缩进、16px 折叠箭头、选中行 2px 左侧强调条 |
+| 输入/按钮 | 26px / 24px 高，2px 圆角，聚焦时 1px 强调色描边 |
+| 菜单与命令面板 | 4px 圆角、24px 行高、轻阴影 |
+| 滚动条 | 10px、透明轨道、悬停加深 |
+
+颜色全部映射到 `--dsw-alias-*` 主题变量，所以深色/浅色都会跟随 DSH；如果你要的是 VS Code **Dark+ 的精确取色**（如状态栏蓝 `#007acc`），那需要单独一套主题覆盖，告诉我我再加开关。
+
+
 ## 验证
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口（0.5.0 起加入）
 node scripts/verify.mjs                     # 52 项：文件接口 + 配置 + 执行/流 + 环境/测试/语法/ruff/quickfix/launch + SSE
-node scripts/test-client.mjs                # 54 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复）
+node scripts/test-client.mjs                # 58 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 15 条路由注册与释放
 node scripts/verify-live.mjs                # 22 项：对运行中的网关做真实读写、执行、环境/测试/语法与变化流
 node scripts/verify.mjs http://127.0.0.1:55003   # 附带真实网关探测
@@ -179,6 +198,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.5.1**：VS Code 风格排版与几何（字体、标签栏、状态栏、文件树、输入框、菜单、滚动条），并加 CSS 回归检查。
 - **0.5.0**：修复 `package.json` 的 UTF-8 BOM 导致插件加载失败（`Unexpected token '﻿'`）；新增 ruff 快速修复、`.vscode/launch.json` 运行配置（参数/环境变量/程序/工作目录）、`scripts/check-files.mjs` 仓库卫生检查。
 - **0.4.0**：运行输出流式化 + 停止、ruff 诊断（问题面板/跳转）、ruff 格式化、自带 ruff 工具环境。
 - **0.3.0**：Python 解释器选择与 `.venv` 创建、测试发现与单测、语法检查。
