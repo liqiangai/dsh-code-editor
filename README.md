@@ -13,7 +13,10 @@
 - **保存**：`Ctrl/Cmd+S` 或工具栏按钮；写入是原子的（临时文件 + rename），并用打开时的 mtime 做冲突检测——磁盘上已被改过就提示「重新加载 / 强制保存」。
 - **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
 - **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
-- **新建文件**：工具栏「新建文件」，输入相对路径即可创建并打开。
+- **新建文件/文件夹**：工具栏「新建文件」或文件树行的「＋」输入相对路径即可创建并打开；目录行的「⊞」新建文件夹（支持 `a/b` 逐段创建）。
+- **重命名/删除**：文件树行 hover 出现「✎ 重命名」「✕ 删除」；重命名只改文件名并同步已打开标签，删除二次确认（非空目录再确认递归）后关闭相关标签。
+- **文件内查找替换**：`Ctrl/Cmd+F` 打开查找条，`Ctrl/Cmd+H` 直接聚焦替换；计数 `3/12`、上一个/下一个（`F3`/`Shift+F3`）、Aa 大小写、W 整词、`.*` 正则、替换/全部替换、Esc 关闭。
+- **工作区搜索**：`Ctrl/Cmd+Shift+F` 或工具栏「搜索」，按文件分组列出 `路径:行 文本`，点击打开并跳到行列；支持 Aa/W 开关与结果截断提示。
 - **跟随打开（类似 VS Code Agent）**：Host 监听工作区变化并通过 SSE 推送；外部/会话改动文件时，编辑器自动打开新文件、刷新未修改的标签，正在编辑的标签则标记冲突并可一键看差异。
 - **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
 - **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`，输出**流式**进入面板，运行中可点「停止」；`🧪 运行测试`（`Shift+F5`）打开测试列表，可单个运行或运行全部。
@@ -59,6 +62,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 7. 点状态栏的 `🐍 版本号` 切换解释器：列表按工作区 / Conda / uv / 全局 / Store 分组；底部可「输入解释器路径…」「创建 .venv 虚拟环境」。
 8. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
 9. `Ctrl/Cmd+Shift+P` 打开命令面板；`F12` 转到定义；工具栏「大纲」查看当前 Python 文件符号。
+10. 文件树行 hover 可用「＋ / ⊞ / ✎ / ✕」新建文件/文件夹、重命名、删除；`Ctrl/Cmd+F` 查找、`Ctrl/Cmd+H` 替换、`Ctrl/Cmd+Shift+F` 工作区搜索。
 
 ### 运行/测试行为
 
@@ -82,7 +86,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ## 本机 HTTP 接口
 
-前缀 `/plugins/dsh-code-editor`，全部要求显式的绝对路径 `root`，路径被限制在 root 内（拒绝 `..` 穿越与符号链接逃逸）：
+前缀 `/plugins/dsh-code-editor`，全部要求显式的绝对路径 `root`，路径被限制在 root 内（拒绝 `..`；写入/读取按 realpath 校验包含关系；目录遍历与搜索不跟随符号链接，删除只删链接本身）。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -91,6 +95,10 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET | `/file?root=&path=` | 读取文本文件（≤2 MB；二进制/超大返回明确错误码） |
 | POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 原子保存，mtime 不匹配返回 409 `stale` |
 | GET | `/search?root=&q=` | 有界遍历的快速打开（最多 8000 个文件） |
+| POST | `/grep` | `{ root, q, caseSensitive?, wholeWord? }` 工作区搜索，返回 `{ results, truncated, scanned }` |
+| POST | `/mkdir` | `{ root, path }` 新建文件夹（支持 `a/b` 逐段创建）；已存在 409 `exists` |
+| POST | `/rename` | `{ root, from, to }` 重命名/移动（都在 root 内）；`from === to` 返回 `unchanged` |
+| POST | `/delete` | `{ root, path, recursive? }` 删除；非空目录未带 `recursive` 返回 409 `not-empty` |
 | GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
 | GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
 | POST | `/run` | `{ root, path, mode: "file"\|"test" }` 或 `{ testId }` 执行 Python/单个测试；可选 `args`/`env`/`program`/`cwd` 覆盖运行参数，返回 `code/stdout/stderr/durationMs/commandLine` |
@@ -105,7 +113,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET | `/launch?root=&path=` | 解析 `.vscode/launch.json`（JSONC），返回 `python`/`debugpy` 配置的 `program`/`args`/`env`/`cwd`/`python` |
 | GET | `/watch?root=` | SSE：`data: {"path","kind","at"}`，跳过 `node_modules`/`.git`/`.venv` 等，120ms 去抖 + 20s 心跳 |
 
-错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`、`env-exists`、`env-create-failed`。
+错误码：`outside-root`、`root-protected`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`、`env-exists`、`env-create-failed`、`exists`、`not-empty`。
 带 `Origin` 头的跨站 POST 会被拒绝，第三方网页无法借这个接口改写你的文件或执行代码。
 
 ## Python Extension Pack 对照
@@ -124,6 +132,9 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | Quick Fix（ruff --fix） | ✅ | 问题面板「修复全部」/ 每行「修复」，都应用整文件的 ruff 安全修复 |
 | Command Palette | ✅ | `Ctrl/Cmd+Shift+P`，16 条命令，支持过滤与键盘操作 |
 | Outline / Go to Definition | ⚠️ 近似 | AST + 文本扫描（同文件优先，再扫工作区）；没有类型解析，跨包/别名跳转可能不到 |
+| Explorer 新建/重命名/删除 | ✅ | 新建文件夹（含 `a/b`）、重命名（仅 basename）、删除（非空目录需递归确认）；**不进回收站、不可撤销** |
+| Find / Replace（`Ctrl+F` / `Ctrl+H`） | ✅ | 大小写/整词/正则、上一个/下一个（`F3`）、替换/全部替换；无全量匹配染色 |
+| Search in Files（`Ctrl+Shift+F`） | ✅ | 字面量 + 大小写/整词、按文件分组、点击跳转；不读 `.gitignore`、不跟随 symlink、整包返回 |
 | Format on save | ✅ | `formatOnSave` 设置 + 命令面板切换；失败不阻断保存 |
 | Run Configuration（launch.json） | ⚠️ 部分 | 读取 `program`/`args`/`env`/`cwd` 并运行，不附加调试器 |
 | Install packages / requirements | ❌ | 未移植（避免擅自改环境） |
@@ -162,11 +173,12 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 90 项：文件接口 + 配置 + 执行/流 + 环境发现/测试/语法/ruff/quickfix/launch/symbols/definition + SSE
-node scripts/test-client.mjs                # 123 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境分组/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 17 条路由注册与释放
-node scripts/verify-live.mjs                # 25 项：对运行中的网关做真实读写、执行、环境/测试/语法/symbols/definition 与变化流
-node docs/qa/probe-adversarial.mjs          # 39 项独立对抗探针（真实 HTTP + 临时工作区，含 BOM/docstring/越界/大小写等边界）
+node scripts/verify.mjs                     # 151 项：文件接口/操作 + 配置 + 执行/流 + 环境/测试/语法/ruff/quickfix/launch/symbols/definition/grep + SSE
+node scripts/test-client.mjs                # 212 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化/树操作/查找替换/工作区搜索）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 21 条路由注册与释放
+node scripts/verify-live.mjs                # 30 项：对运行中的网关做真实读写、执行、环境/测试/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
+node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次：BOM/docstring/越界/大小写等）
+node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
 node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 ```
 
@@ -179,7 +191,10 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 
 **已知限制**：
 
-- 编辑面是「高亮层 + 透明 textarea」实现，超长文件（>160 KB）自动降级为纯文本高亮；不提供多光标、折叠、查找替换面板。
+- **编辑面是「高亮层 + 透明 textarea」实现，超长文件（>160 KB）自动降级为纯文本高亮；不提供多光标、折叠、minimap。**
+- **查找/替换**：`Ctrl/Cmd+F`（替换用 `Ctrl/Cmd+H`）、`F3`/`Shift+F3`；支持大小写/整词/正则开关，替换只改缓冲区（需保存），正则替换不展开 `$1`（按字面）。只选中当前匹配，不做全部匹配染色；替换全部没有独立撤销；正则无效时显示提示并计 0/0。
+- **工作区搜索**：`Ctrl/Cmd+Shift+F`，字面量 + 大小写/整词开关，结果按文件分组、点击跳转；不解析 `.gitignore`、不跟随符号链接、整包返回（上限 1000 条 / 3000 文件）。
+- **文件操作**：新建/重命名/删除都在 root 内校验；`..`、Windows 保留名、root 本身一律拒绝；路径不做 trim（尾随空格直接拒绝，避免请求路径与实际路径不一致）。删除是**永久删除**（不进回收站、不可撤销），非空目录必须二次确认；重命名只改文件名，不做拖拽移动；树内输入仍是 `window.prompt`，不是 VS Code 的内联输入框。
 - 保存冲突只比较 mtime；同一时间戳内的外部修改无法检测。
 - 视觉呈现（配色、行高对齐、深浅色）未经真实浏览器截图确认——本会话没有浏览器控制能力。
 - 文件树本身不自动刷新（变化会反映到已打开标签，需要时可点刷新）。
@@ -211,6 +226,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.8.0**：文件树新建文件/文件夹（含 `a/b/c` 逐段创建）、重命名（仅 basename，同步标签）、删除（非空目录需二次确认）；文件内查找替换（`Ctrl+F`/`Ctrl+H`，大小写/整词/正则、`F3`/`Shift+F3`、替换/全部替换）；工作区搜索（`Ctrl+Shift+F`，Aa/W、按文件分组、点击跳转）。新增 `/mkdir`、`/rename`、`/delete`、`/grep` 四条路由（21 条）。安全加固：`..` 一律 400、root 保护 403 `root-protected`、Windows 保留名拒绝、路径不 trim（尾随空格拒绝）、删除走 `lstat` 不跟随软链接、重命名到自身返回 `unchanged`、文件夹移入自身子目录 400。修复查找替换的「替换一次不前进」与「非法正则无提示」。
 - **0.7.0**：命令面板（`Ctrl/Cmd+Shift+P`，16 条命令）、Python 符号大纲（AST，点击跳转）、转到定义（`F12`，同文件优先 + 有界工作区扫描）、保存时格式化（`formatOnSave`，失败不阻断保存）；新增 `/symbols`、`/definition` 两条路由，并修复设置写入不返回保存值的问题。
 - **0.6.2**：「运行配置」菜单右侧实时显示当前环境（名称 + 版本 + 展开箭头），每次打开菜单刷新列表；修复菜单依赖声明顺序导致的 TDZ 报错。
 - **0.6.1**：选中的解释器在状态栏（`🐍 环境名 版本`，按来源着色）、运行配置菜单与输出面板标题栏（显示本次实际使用的解释器）三处可见，切换时给出提示。

@@ -2,7 +2,7 @@
 // server, exercise every endpoint against a temporary workspace, then probe the
 // live gateway when one is running.
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
@@ -48,6 +48,30 @@ writeFileSync(join(root, '.vscode', 'launch.json'), `{
 writeFileSync(join(root, 'args.py'), 'import os, sys\nprint(" ".join(sys.argv[1:]))\nprint("DEMO_ENV=" + os.environ.get("DEMO_ENV", ""))\n')
 writeFileSync(join(root, 'symbols_demo.py'), 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n\n    class Inner:\n        def deep(self):\n            pass\n')
 writeFileSync(join(root, 'src', 'defs.py'), 'def greet(name):\n    return name\n\n\ndef _private():\n    return 2\n')
+
+/* fixtures for the folder operations and workspace search */
+writeFileSync(join(root, 'rename_me.txt'), 'rename me\n')
+writeFileSync(join(root, 'delete_me.txt'), 'delete me\n')
+writeFileSync(join(root, 'grep_a.txt'), 'Alpha first\nsecond Alpha line\nAlpha trailing   \n')
+writeFileSync(join(root, 'grep_case.txt'), 'ALPHA upper\n')
+writeFileSync(join(root, 'grep_long.txt'), `alpha ${'x'.repeat(500)}\n`)
+writeFileSync(join(root, 'grep_dot.txt'), 'a.b literal\naxb is not the query\n')
+writeFileSync(join(root, 'grep_word.txt'), 'needle\nneedles\nneedle_x\naneedle\n')
+writeFileSync(join(root, 'grep_quota.txt'), 'quota\n'.repeat(1200))
+mkdirSync(join(root, 'grepskip', '.venv'), { recursive: true })
+mkdirSync(join(root, 'grepskip', 'node_modules'), { recursive: true })
+writeFileSync(join(root, 'grepskip', '.venv', 'hidden.txt'), 'Alpha hidden\n')
+writeFileSync(join(root, 'grepskip', 'node_modules', 'mod.txt'), 'Alpha node\n')
+writeFileSync(join(root, 'grep_skip_visible.txt'), 'zzskip visible\n')
+const newSkipDirs = ['.pytest_cache', '.mypy_cache', 'bower_components', 'coverage', '.idea', 'target', 'venv', '.hg', '.svn', '.next', '.turbo', '.cache', 'build', 'dist', '__pycache__']
+for (const dir of newSkipDirs) {
+  mkdirSync(join(root, 'walk', dir), { recursive: true })
+  writeFileSync(join(root, 'walk', dir, 'skip.txt'), 'zzskip hidden\n')
+}
+mkdirSync(join(root, 'full_dir'))
+writeFileSync(join(root, 'full_dir', 'inside.txt'), 'inside\n')
+mkdirSync(join(root, 'link_target'))
+writeFileSync(join(root, 'link_target', 'keep.txt'), 'keep me\n')
 
 /* adversarial fixtures for the symbol/definition routes */
 writeFileSync(join(root, 'empty.py'), '')
@@ -161,6 +185,147 @@ check('search: empty query lists files', (searchAll.json?.files ?? []).length >=
 
 const method = await call('/plugins/dsh-code-editor/tree', { method: 'POST', body: {} })
 check('tree: method guard', method.status === 405, String(method.status))
+
+/* ---- file and folder operations (mkdir / rename / delete) --------------------- */
+const mkdirOk = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'made' } })
+check('mkdir: creates one folder', mkdirOk.status === 200 && mkdirOk.json?.path === 'made' && statSync(join(root, 'made')).isDirectory(), JSON.stringify(mkdirOk.json))
+const mkdirAgain = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'made' } })
+check('mkdir: an existing folder is 409 exists', mkdirAgain.status === 409 && mkdirAgain.json?.error === 'exists', `${mkdirAgain.status} ${mkdirAgain.json?.error}`)
+const mkdirNested = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'ghost/child' } })
+check('mkdir: creates missing parents segment by segment', mkdirNested.status === 200
+  && statSync(join(root, 'ghost')).isDirectory() && statSync(join(root, 'ghost', 'child')).isDirectory(), `${mkdirNested.status} ${mkdirNested.json?.error ?? ''}`)
+const mkdirDeep = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'deep/one/two' } })
+check('mkdir: a three-level nested path works', mkdirDeep.status === 200 && mkdirDeep.json?.path === 'deep/one/two' && statSync(join(root, 'deep', 'one', 'two')).isDirectory())
+const mkdirFileParent = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'README.md/sub' } })
+check('mkdir: a file in the parent chain is 409 exists', mkdirFileParent.status === 409 && mkdirFileParent.json?.error === 'exists', `${mkdirFileParent.status} ${mkdirFileParent.json?.error}`)
+const mkdirEscape = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: '../escaped' } })
+check('mkdir: a ".." segment is 400 invalid-request', mkdirEscape.status === 400 && mkdirEscape.json?.error === 'invalid-request', `${mkdirEscape.status} ${mkdirEscape.json?.error}`)
+const mkdirFold = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'safe/../escaped' } })
+check('mkdir: ".." is rejected instead of folded away', mkdirFold.status === 400 && mkdirFold.json?.error === 'invalid-request', `${mkdirFold.status} ${mkdirFold.json?.error}`)
+check('mkdir: a rejected ".." path creates nothing', !existsSync(join(root, 'safe')) && !existsSync(join(root, 'escaped')))
+const mkdirRoot = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: '.' } })
+check('mkdir: "." is 403 root-protected', mkdirRoot.status === 403 && mkdirRoot.json?.error === 'root-protected', `${mkdirRoot.status} ${mkdirRoot.json?.error}`)
+const mkdirEmpty = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: '' } })
+check('mkdir: an empty path is 403 root-protected', mkdirEmpty.status === 403 && mkdirEmpty.json?.error === 'root-protected', `${mkdirEmpty.status} ${mkdirEmpty.json?.error}`)
+const mkdirBadName = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'bad:name' } })
+check('mkdir: a name the filesystem refuses is 400 invalid-request', mkdirBadName.status === 400 && mkdirBadName.json?.error === 'invalid-request', `${mkdirBadName.status} ${mkdirBadName.json?.error}`)
+const mkdirReserved = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'CON' } })
+check('mkdir: the Windows device name CON is 400 invalid-request', mkdirReserved.status === 400 && mkdirReserved.json?.error === 'invalid-request', `${mkdirReserved.status} ${mkdirReserved.json?.error}`)
+const mkdirReservedExt = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'aux.txt' } })
+check('mkdir: a reserved name with an extension is rejected too', mkdirReservedExt.status === 400 && mkdirReservedExt.json?.error === 'invalid-request', `${mkdirReservedExt.status} ${mkdirReservedExt.json?.error}`)
+const mkdirLongSegment = await call('/plugins/dsh-code-editor/mkdir', { method: 'POST', body: { root, path: 'a'.repeat(256) } })
+check('mkdir: a segment above 255 characters is 400 invalid-request', mkdirLongSegment.status === 400 && mkdirLongSegment.json?.error === 'invalid-request', `${mkdirLongSegment.status} ${mkdirLongSegment.json?.error}`)
+const mkdirMethod = await call('/plugins/dsh-code-editor/mkdir?root=' + encodeURIComponent(root))
+check('mkdir: GET is a method-not-allowed 405', mkdirMethod.status === 405, String(mkdirMethod.status))
+
+const renameOk = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'rename_me.txt', to: 'renamed.txt' } })
+check('rename: moves the file and reports both paths', renameOk.status === 200
+  && renameOk.json?.path === 'renamed.txt' && renameOk.json?.from === 'rename_me.txt'
+  && readFileSync(join(root, 'renamed.txt'), 'utf8') === 'rename me\n', JSON.stringify(renameOk.json))
+check('rename: the old path is gone', !existsSync(join(root, 'rename_me.txt')))
+const treeAfterRename = await call(`/plugins/dsh-code-editor/tree?root=${encodeURIComponent(root)}&path=`)
+const renamedNames = (treeAfterRename.json?.entries ?? []).map((entry) => entry.name)
+check('rename: /tree lists the new name', renamedNames.includes('renamed.txt') && !renamedNames.includes('rename_me.txt'), renamedNames.join(','))
+const renameUnchanged = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: './renamed.txt' } })
+check('rename: from === to reports 200 unchanged', renameUnchanged.status === 200 && renameUnchanged.json?.unchanged === true, JSON.stringify(renameUnchanged.json))
+check('rename: unchanged leaves the file in place', existsSync(join(root, 'renamed.txt')))
+const renameCaseSame = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: 'renamed.txt' } })
+check('rename: an identical path is still 200 unchanged', renameCaseSame.status === 200 && renameCaseSame.json?.unchanged === true)
+const renameExists = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: 'README.md' } })
+check('rename: an existing target is 409 exists', renameExists.status === 409 && renameExists.json?.error === 'exists', `${renameExists.status} ${renameExists.json?.error}`)
+const renameMissing = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'ghost.txt', to: 'ghost2.txt' } })
+check('rename: a missing source is 404 not-found', renameMissing.status === 404 && renameMissing.json?.error === 'not-found', `${renameMissing.status} ${renameMissing.json?.error}`)
+const renameEscapeFrom = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: '../outside.txt', to: 'x.txt' } })
+check('rename: a ".." source is 400 invalid-request', renameEscapeFrom.status === 400 && renameEscapeFrom.json?.error === 'invalid-request', `${renameEscapeFrom.status} ${renameEscapeFrom.json?.error}`)
+const renameEscapeTo = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: '../outside.txt' } })
+check('rename: a ".." target is 400 invalid-request', renameEscapeTo.status === 400 && renameEscapeTo.json?.error === 'invalid-request', `${renameEscapeTo.status} ${renameEscapeTo.json?.error}`)
+const renameMissingParent = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: 'nope/x.txt' } })
+check('rename: a missing target parent is 400 not-found', renameMissingParent.status === 400 && renameMissingParent.json?.error === 'not-found', `${renameMissingParent.status} ${renameMissingParent.json?.error}`)
+const renameToRoot = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: 'renamed.txt', to: '.' } })
+check('rename: "." as the target is 403 root-protected', renameToRoot.status === 403 && renameToRoot.json?.error === 'root-protected', `${renameToRoot.status} ${renameToRoot.json?.error}`)
+const renameFromRoot = await call('/plugins/dsh-code-editor/rename', { method: 'POST', body: { root, from: '', to: 'x.txt' } })
+check('rename: an empty source is 403 root-protected', renameFromRoot.status === 403 && renameFromRoot.json?.error === 'root-protected', `${renameFromRoot.status} ${renameFromRoot.json?.error}`)
+const renameMethod = await call(`/plugins/dsh-code-editor/rename?root=${encodeURIComponent(root)}`)
+check('rename: GET is a method-not-allowed 405', renameMethod.status === 405, String(renameMethod.status))
+
+const deleteFile = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'delete_me.txt' } })
+check('delete: removes a file', deleteFile.status === 200 && !existsSync(join(root, 'delete_me.txt')) && deleteFile.json?.path === 'delete_me.txt' && deleteFile.json?.kind === 'file', JSON.stringify(deleteFile.json))
+const deleteMissing = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'delete_me.txt' } })
+check('delete: a missing path is 404 not-found', deleteMissing.status === 404 && deleteMissing.json?.error === 'not-found', `${deleteMissing.status} ${deleteMissing.json?.error}`)
+const deleteEmptyDir = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'made' } })
+check('delete: removes an empty folder', deleteEmptyDir.status === 200 && !existsSync(join(root, 'made')))
+const deleteNonEmpty = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'full_dir' } })
+check('delete: a non-empty folder without recursive is 409 not-empty', deleteNonEmpty.status === 409 && deleteNonEmpty.json?.error === 'not-empty', `${deleteNonEmpty.status} ${deleteNonEmpty.json?.error}`)
+check('delete: the refused folder is left untouched', existsSync(join(root, 'full_dir', 'inside.txt')))
+const deleteRecursive = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'full_dir', recursive: true } })
+check('delete: recursive removes the folder and its contents', deleteRecursive.status === 200 && !existsSync(join(root, 'full_dir')), `${deleteRecursive.status} ${deleteRecursive.json?.error ?? ''}`)
+const deleteRoot = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: '.' } })
+check('delete: "." is 403 root-protected', deleteRoot.status === 403 && deleteRoot.json?.error === 'root-protected' && existsSync(join(root, 'README.md')), `${deleteRoot.status} ${deleteRoot.json?.error}`)
+const deleteEmpty = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: '' } })
+check('delete: an empty path is 403 root-protected', deleteEmpty.status === 403 && deleteEmpty.json?.error === 'root-protected', `${deleteEmpty.status} ${deleteEmpty.json?.error}`)
+const deleteEscape = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: '../outside.txt' } })
+check('delete: a ".." path is 400 invalid-request', deleteEscape.status === 400 && deleteEscape.json?.error === 'invalid-request', `${deleteEscape.status} ${deleteEscape.json?.error}`)
+const deleteMethod = await call(`/plugins/dsh-code-editor/delete?root=${encodeURIComponent(root)}`)
+check('delete: GET is a method-not-allowed 405', deleteMethod.status === 405, String(deleteMethod.status))
+
+/* symlinks: delete must unlink the link itself, never the target */
+let symlinkMade = false
+try {
+  symlinkSync(join(root, 'link_target'), join(root, 'link_to_target'), 'junction')
+  symlinkMade = true
+} catch (error) {
+  console.log(`SKIP  delete: symlink fixture (${error?.message ?? error})`)
+}
+if (symlinkMade) {
+  const deleteLink = await call('/plugins/dsh-code-editor/delete', { method: 'POST', body: { root, path: 'link_to_target' } })
+  check('delete: a symlink is unlinked without following it', deleteLink.status === 200
+    && deleteLink.json?.kind === 'symlink' && !existsSync(join(root, 'link_to_target'))
+    && existsSync(join(root, 'link_target', 'keep.txt')), `${deleteLink.status} ${JSON.stringify(deleteLink.json)}`)
+}
+
+/* creating a file is validated like the folder operations */
+const createEscape = await call('/plugins/dsh-code-editor/file', { method: 'POST', body: { root, path: '../created-evil.txt', text: 'x', create: true } })
+check('create: a ".." path is 400 invalid-request', createEscape.status === 400 && createEscape.json?.error === 'invalid-request', `${createEscape.status} ${createEscape.json?.error}`)
+const createRoot = await call('/plugins/dsh-code-editor/file', { method: 'POST', body: { root, path: '.', text: 'x', create: true } })
+check('create: "." is 403 root-protected', createRoot.status === 403 && createRoot.json?.error === 'root-protected', `${createRoot.status} ${createRoot.json?.error}`)
+
+/* ---- workspace content search (grep) ----------------------------------------- */
+const grep = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'alpha' } })
+const grepRows = grep.json?.results ?? []
+check('grep: literal case-insensitive matches', grep.status === 200 && grepRows.length === 5, `${grepRows.length} ${grepRows.map((row) => `${row.path}:${row.line}`).join(',')}`)
+check('grep: results carry path, line, column and text', grepRows.every((row) => typeof row.path === 'string' && Number.isInteger(row.line) && Number.isInteger(row.column) && typeof row.text === 'string'))
+check('grep: column points at the match', grepRows.some((row) => row.path === 'grep_a.txt' && row.line === 2 && row.column === 8), JSON.stringify(grepRows.find((row) => row.path === 'grep_a.txt' && row.line === 2) ?? null))
+check('grep: line text is trimmed of trailing whitespace', grepRows.some((row) => row.path === 'grep_a.txt' && row.line === 3 && row.text === 'Alpha trailing'), JSON.stringify(grepRows.find((row) => row.path === 'grep_a.txt' && row.line === 3) ?? null))
+check('grep: long line text is truncated to 400 characters', grepRows.some((row) => row.path === 'grep_long.txt' && row.text.length === 400), String(grepRows.find((row) => row.path === 'grep_long.txt')?.text?.length ?? -1))
+check('grep: results are sorted by path then line', grepRows.every((row, index) => index === 0 || `${grepRows[index - 1].path}\u0000${String(grepRows[index - 1].line).padStart(6, '0')}` <= `${row.path}\u0000${String(row.line).padStart(6, '0')}`), grepRows.map((row) => `${row.path}:${row.line}`).join(','))
+check('grep: skips .venv and node_modules', !grepRows.some((row) => row.path.includes('.venv') || row.path.includes('node_modules')), grepRows.map((row) => row.path).join(','))
+check('grep: reports the scanned file count', Number(grep.json?.scanned) >= 1, String(grep.json?.scanned))
+check('grep: a small result set is not truncated', grep.json?.truncated === false)
+const grepCase = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'alpha', caseSensitive: true } })
+check('grep: caseSensitive=true only matches the exact case', (grepCase.json?.results ?? []).length === 1
+  && grepCase.json.results[0].path === 'grep_long.txt', JSON.stringify(grepCase.json?.results ?? []))
+const grepUpper = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'ALPHA', caseSensitive: true } })
+check('grep: caseSensitive=true still finds the uppercase fixture', (grepUpper.json?.results ?? []).length === 1
+  && grepUpper.json.results[0].path === 'grep_case.txt', JSON.stringify(grepUpper.json?.results ?? []))
+const grepWordOff = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'needle' } })
+check('grep: without wholeWord the substring still matches', (grepWordOff.json?.results ?? []).length === 4, String((grepWordOff.json?.results ?? []).length))
+const grepWord = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'needle', wholeWord: true } })
+check('grep: wholeWord=true only matches the standalone word', (grepWord.json?.results ?? []).length === 1
+  && grepWord.json.results[0].path === 'grep_word.txt' && grepWord.json.results[0].line === 1, JSON.stringify(grepWord.json?.results ?? []))
+const grepSkip = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'zzskip' } })
+const grepSkipRows = grepSkip.json?.results ?? []
+check('grep: the shared WALK_SKIP list hides caches, build output and VCS dirs',
+  grepSkipRows.length === 1 && grepSkipRows[0].path === 'grep_skip_visible.txt', grepSkipRows.map((row) => row.path).join(','))
+const grepLimit = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'quota' } })
+check('grep: the 1000-result cap is respected and flagged', (grepLimit.json?.results ?? []).length === 1000 && grepLimit.json?.truncated === true, `${(grepLimit.json?.results ?? []).length} ${grepLimit.json?.truncated}`)
+const grepDot = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'a.b' } })
+check('grep: the query is escaped, not treated as a regular expression', (grepDot.json?.results ?? []).length === 1 && grepDot.json.results[0].path === 'grep_dot.txt' && grepDot.json.results[0].line === 1, JSON.stringify(grepDot.json?.results ?? []))
+const grepEmpty = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: '   ' } })
+check('grep: an empty query is 400 invalid-request', grepEmpty.status === 400 && grepEmpty.json?.error === 'invalid-request', `${grepEmpty.status} ${grepEmpty.json?.error}`)
+const grepLongQuery = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root, q: 'x'.repeat(201) } })
+check('grep: a query above 200 characters is 400 invalid-request', grepLongQuery.status === 400 && grepLongQuery.json?.error === 'invalid-request', `${grepLongQuery.status} ${grepLongQuery.json?.error}`)
+const grepMethod = await call(`/plugins/dsh-code-editor/grep?root=${encodeURIComponent(root)}`)
+check('grep: GET is a method-not-allowed 405', grepMethod.status === 405, String(grepMethod.status))
 
 /* ---- settings and Python execution ------------------------------------------- */
 const config = await call('/plugins/dsh-code-editor/config')

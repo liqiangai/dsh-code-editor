@@ -163,6 +163,23 @@ const crossDefinition = await api('/definition', { method: 'POST', body: JSON.st
 check('live: definition falls back to a workspace scan', crossDefinition.status === 200
   && crossDefinition.body?.found === true && crossDefinition.body?.path === '_ce_live/shapes.py', JSON.stringify(crossDefinition.body))
 
+/* file operations and workspace search through the running plugin */
+const madeNested = await api('/mkdir', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/newdir/nested' }) })
+check('live: mkdir creates nested folders', madeNested.status === 200 && existsSync(join(DIR, 'newdir', 'nested')), JSON.stringify(madeNested.body))
+
+const renamedLive = await api('/rename', { method: 'POST', body: JSON.stringify({ root: ROOT, from: '_ce_live/live.txt', to: '_ce_live/newdir/live.txt' }) })
+check('live: rename moves a file', renamedLive.status === 200 && existsSync(join(DIR, 'newdir', 'live.txt')) && !existsSync(join(DIR, 'live.txt')), JSON.stringify(renamedLive.body))
+
+const grepped = await api('/grep', { method: 'POST', body: JSON.stringify({ root: ROOT, q: 'saved through' }) })
+check('live: grep finds the moved file', grepped.status === 200
+  && (grepped.body?.results ?? []).some((item) => item.path === '_ce_live/newdir/live.txt'), JSON.stringify((grepped.body?.results ?? []).length))
+
+const deletedDir = await api('/delete', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/newdir', recursive: true }) })
+check('live: delete removes a folder recursively', deletedDir.status === 200 && !existsSync(join(DIR, 'newdir')), JSON.stringify(deletedDir.body))
+
+const traversalDelete = await api('/delete', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '../outside.txt' }) })
+check('live: delete refuses traversal', traversalDelete.status === 400 && traversalDelete.body?.error === 'invalid-request', `${traversalDelete.status} ${traversalDelete.body?.error}`)
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

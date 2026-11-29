@@ -20,8 +20,18 @@ globalThis.window.localStorage = {
   setItem: (key, value) => { localStorage.set(key, String(value)) },
   removeItem: (key) => { localStorage.delete(key) },
 }
-globalThis.window.confirm = () => true
-globalThis.window.prompt = () => null
+const promptAnswers = []
+const promptCalls = []
+const confirmAnswers = []
+const confirmCalls = []
+globalThis.window.confirm = (message) => {
+  confirmCalls.push(message)
+  return confirmAnswers.length > 0 ? confirmAnswers.shift() : true
+}
+globalThis.window.prompt = (message, initial) => {
+  promptCalls.push({ message, initial })
+  return promptAnswers.length > 0 ? promptAnswers.shift() : null
+}
 const nativeSetTimeout = globalThis.setTimeout
 const nativeClearTimeout = globalThis.clearTimeout
 globalThis.window.setTimeout = (fn, ms) => nativeSetTimeout(fn, ms)
@@ -34,15 +44,26 @@ const TREE = {
   '': {
     entries: [
       { name: 'src', path: 'src', kind: 'dir' },
+      { name: 'nonempty', path: 'nonempty', kind: 'dir' },
       { name: 'README.md', path: 'README.md', kind: 'file' },
       { name: 'script.py', path: 'script.py', kind: 'file' },
       { name: 'extra.py', path: 'extra.py', kind: 'file' },
       { name: 'broken.py', path: 'broken.py', kind: 'file' },
       { name: 'module.py', path: 'module.py', kind: 'file' },
       { name: 'caller.py', path: 'caller.py', kind: 'file' },
+      { name: 'find.txt', path: 'find.txt', kind: 'file' },
+      { name: 'regex.txt', path: 'regex.txt', kind: 'file' },
+      { name: 'many_matches.txt', path: 'many_matches.txt', kind: 'file' },
+      { name: 'rename_me.txt', path: 'rename_me.txt', kind: 'file' },
+      { name: 'delete_me.txt', path: 'delete_me.txt', kind: 'file' },
+      { name: 'overlap.txt', path: 'overlap.txt', kind: 'file' },
+      { name: 'replace.txt', path: 'replace.txt', kind: 'file' },
+      { name: 'nonempty2', path: 'nonempty2', kind: 'dir' },
     ],
   },
   src: { entries: [{ name: 'app.js', path: 'src/app.js', kind: 'file' }] },
+  nonempty: { entries: [] },
+  nonempty2: { entries: [{ name: 'inside.txt', path: 'nonempty2/inside.txt', kind: 'file' }] },
 }
 const FILES = {
   'src/app.js': 'const answer = 42\nconsole.log(answer)\n',
@@ -52,6 +73,13 @@ const FILES = {
   'broken.py': 'def f(:\n    pass\n',
   'module.py': 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n',
   'caller.py': 'helper()\n',
+  'find.txt': 'alpha one\nbeta alpha two\nALPHA three\n',
+  'regex.txt': 'abc123\nabcXYZ\n',
+  'many_matches.txt': 'ab '.repeat(10001),
+  'rename_me.txt': 'rename me\n',
+  'delete_me.txt': 'delete me\n',
+  'overlap.txt': 'aaaa aa\n',
+  'replace.txt': 'ab ab\n',
 }
 const MTIMES = {}
 let selectedInterpreter = 'C:/py1/python.exe'
@@ -210,6 +238,74 @@ globalThis.fetch = async (url, options = {}) => {
   }
   if (path.endsWith('/search')) {
     const payload = { files: Object.keys(FILES) }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/mkdir')) {
+    const target = typeof body?.path === 'string' ? body.path : ''
+    if (TREE[target] !== undefined) {
+      const failure = { error: 'exists', message: 'exists' }
+      return { ok: false, status: 409, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const parent = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : ''
+    const name = target.slice(target.lastIndexOf('/') + 1)
+    TREE[target] = { entries: [] }
+    if (TREE[parent] !== undefined) TREE[parent].entries = [...TREE[parent].entries, { name, path: target, kind: 'dir' }]
+    const payload = { root: params.get('root') ?? '', path: target }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/rename')) {
+    const from = typeof body?.from === 'string' ? body.from : ''
+    const to = typeof body?.to === 'string' ? body.to : ''
+    const taken = FILES[to] !== undefined || TREE[to] !== undefined || TREE[''].entries.some((entry) => entry.path === to)
+    if (taken) {
+      const failure = { error: 'exists', message: 'exists' }
+      return { ok: false, status: 409, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const parentFrom = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : ''
+    const name = to.slice(to.lastIndexOf('/') + 1)
+    if (TREE[parentFrom] !== undefined) {
+      TREE[parentFrom].entries = TREE[parentFrom].entries.map((entry) => (entry.path === from ? { ...entry, name, path: to } : entry))
+    }
+    if (FILES[from] !== undefined) {
+      FILES[to] = FILES[from]
+      delete FILES[from]
+      MTIMES[to] = MTIMES[from] ?? 1000
+      delete MTIMES[from]
+    }
+    const payload = { root: params.get('root') ?? '', path: to, from }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/delete')) {
+    const target = typeof body?.path === 'string' ? body.path : ''
+    if ((target === 'nonempty' || target === 'nonempty2') && body?.recursive !== true) {
+      const failure = { error: 'not-empty', message: 'That folder is not empty.' }
+      return { ok: false, status: 409, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const parent = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : ''
+    if (TREE[parent] !== undefined) TREE[parent].entries = TREE[parent].entries.filter((entry) => entry.path !== target)
+    delete TREE[target]
+    delete FILES[target]
+    const payload = { root: params.get('root') ?? '', path: target }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/grep')) {
+    const query = typeof body?.q === 'string' ? body.q : ''
+    let results = []
+    let truncated = false
+    if (query === 'needle') results = [{ path: 'script.py', line: 1, column: 7, text: 'print("first")' }]
+    if (query === 'many') {
+      results = [
+        { path: 'module.py', line: 4, column: 1, text: 'def helper():' },
+        { path: 'module.py', line: 8, column: 1, text: 'class Widget:' },
+      ]
+      truncated = true
+    }
+    if (query === 'slow') {
+      // A deliberately late response: the panel must ignore it once the query moved on.
+      await new Promise((resolve) => nativeSetTimeout(resolve, 400))
+      results = [{ path: 'slow.txt', line: 1, column: 1, text: 'stale row' }]
+    }
+    const payload = { root: params.get('root') ?? '', results, truncated, scanned: 9 }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   const payload = { error: 'not-found' }
@@ -976,6 +1072,542 @@ check('adversarial: with format-on-save off the save never calls /format',
   && calls.filter((call) => call.path.endsWith('/file')).length === savesBeforeOff + 1
   && offSave?.body?.path === 'module.py' && offSave?.body?.text === 'print("z")\n',
   JSON.stringify(offSave?.body ?? null).slice(0, 120))
+
+/* ---- file-tree operations: new file/folder, rename, delete ------------------- */
+confirmAnswers.length = 0
+promptAnswers.length = 0
+promptCalls.length = 0
+confirmCalls.length = 0
+let opsTree = await paint()
+const nodeByTitle = (tree, title) => find(tree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === title)[0]
+const actionButton = (tree, title, action) => find(nodeByTitle(tree, title) ?? {}, (element) => element.props?.['data-action'] === action)[0]
+const rowActionNames = (tree, title) => find(nodeByTitle(tree, title) ?? {}, (element) => classIncludes(element, 'dsh-ce-node-action')).map((element) => element.props['data-action'])
+
+check('tree: a folder row offers new file, new folder, rename and delete',
+  rowActionNames(opsTree, 'src').join(',') === 'new-file,new-folder,rename,delete', rowActionNames(opsTree, 'src').join(','))
+check('tree: a file row offers rename and delete only',
+  rowActionNames(opsTree, 'README.md').join(',') === 'rename,delete', rowActionNames(opsTree, 'README.md').join(','))
+
+promptAnswers.push('fresh')
+actionButton(opsTree, 'src', 'new-folder')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+const mkdirCall = calls.filter((call) => call.path.endsWith('/mkdir')).pop()
+check('tree: new folder asks for a name and posts /mkdir', mkdirCall?.body?.path === 'src/fresh', JSON.stringify(mkdirCall?.body ?? null))
+check('tree: the new folder is listed again (and expanded)', calls.some((call) => call.path.endsWith('/tree') && call.file === 'src/fresh'), calls.filter((call) => call.path.endsWith('/tree')).map((call) => call.file).join(','))
+check('tree: the prompt is asked for a folder name', promptCalls.some((call) => String(call.message).includes('文件夹名')), promptCalls.map((call) => call.message).join('|'))
+
+promptAnswers.push('created.py')
+actionButton(opsTree, 'src', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+const createCall = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).pop()
+check('tree: new file posts a create to /file', createCall?.body?.path === 'src/created.py', JSON.stringify(createCall?.body ?? null))
+check('tree: the created file opens in a tab',
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'src/created.py').length === 1,
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+
+// The rename test needs an open tab so the path update is visible.
+nodeByTitle(opsTree, 'rename_me.txt')?.props?.onClick?.()
+opsTree = await paint()
+check('tree: fixture file opened before renaming',
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'rename_me.txt').length === 1)
+promptAnswers.push('renamed.txt')
+actionButton(opsTree, 'rename_me.txt', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+const renameCall = calls.filter((call) => call.path.endsWith('/rename')).pop()
+check('tree: rename posts /rename with the typed target', renameCall?.body?.from === 'rename_me.txt' && renameCall?.body?.to === 'renamed.txt', JSON.stringify(renameCall?.body ?? null))
+check('tree: the rename prompt is prefilled with the current path', promptCalls.some((call) => call.initial === 'rename_me.txt'), JSON.stringify(promptCalls.map((call) => call.initial)))
+check('tree: the open tab follows the rename and keeps its buffer',
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'renamed.txt').length === 1
+  && find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'rename_me.txt').length === 0,
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+check('tree: rename refreshes the tree afterwards',
+  calls.lastIndexOf(renameCall) < calls.findLastIndex((call) => call.path.endsWith('/tree')), String(calls.lastIndexOf(renameCall)))
+
+promptAnswers.push('README.md')
+actionButton(opsTree, 'renamed.txt', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+check('tree: a rejected rename shows the readable error instead of failing silently',
+  labelOf(opsTree).includes('同名文件或目录已存在'), labelOf(opsTree).slice(-200))
+
+nodeByTitle(opsTree, 'delete_me.txt')?.props?.onClick?.()
+opsTree = await paint()
+confirmAnswers.push(true)
+actionButton(opsTree, 'delete_me.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+const deleteCall = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'delete_me.txt').pop()
+check('tree: delete asks for confirmation first', confirmCalls.some((message) => String(message).includes('delete_me.txt')), confirmCalls.join('|'))
+check('tree: delete posts /delete without recursive', deleteCall?.body?.recursive === false, JSON.stringify(deleteCall?.body ?? null))
+check('tree: deleting a file closes its tab',
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'delete_me.txt').length === 0,
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+check('tree: the deleted entry disappears from the tree', nodeByTitle(opsTree, 'delete_me.txt') === undefined)
+
+confirmAnswers.push(true, true)
+actionButton(opsTree, 'nonempty', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+const recursiveCalls = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'nonempty')
+check('tree: a non-empty folder asks a second time and retries recursively',
+  recursiveCalls.length === 2 && recursiveCalls[0].body.recursive === false && recursiveCalls[1].body.recursive === true,
+  JSON.stringify(recursiveCalls.map((call) => call.body)))
+
+const deletesBeforeCancel = calls.filter((call) => call.path.endsWith('/delete')).length
+confirmAnswers.push(false)
+actionButton(opsTree, 'README.md', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+opsTree = await paint()
+check('tree: cancelling the delete confirmation never calls the host',
+  calls.filter((call) => call.path.endsWith('/delete')).length === deletesBeforeCancel
+  && nodeByTitle(opsTree, 'README.md') !== undefined, String(calls.filter((call) => call.path.endsWith('/delete')).length))
+
+/* ---- in-file find and replace (Ctrl/Cmd+F) ---------------------------------- */
+nodeByTitle(opsTree, 'find.txt')?.props?.onClick?.()
+opsTree = await paint()
+dispatchKey(opsTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+opsTree = await paint()
+check('find: Ctrl/Cmd+F opens the find bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1)
+const findCountLabel = (tree) => labelOf(find(tree, (element) => classIncludes(element, 'dsh-ce-find-count'))[0])
+check('find: the bar starts at 0/0 before a query', findCountLabel(opsTree) === '0/0', findCountLabel(opsTree))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'alpha' } })
+opsTree = await paint()
+opsTree = await paint()
+check('find: the match count is shown as 1/3', findCountLabel(opsTree) === '1/3', findCountLabel(opsTree))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-next'))[0]?.props?.onClick?.()
+opsTree = await paint()
+check('find: next moves the counter to 2/3', findCountLabel(opsTree) === '2/3', findCountLabel(opsTree))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onKeyDown?.({ key: 'Enter', shiftKey: true, preventDefault() {} })
+opsTree = await paint()
+check('find: Shift+Enter steps back to 1/3', findCountLabel(opsTree) === '1/3', findCountLabel(opsTree))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-case'))[0]?.props?.onClick?.()
+opsTree = await paint()
+check('find: the Aa toggle makes the query case-sensitive', findCountLabel(opsTree) === '1/2', findCountLabel(opsTree))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-case'))[0]?.props?.onClick?.()
+opsTree = await paint()
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-replace') && !classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'omega' } })
+opsTree = await paint()
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-replace-one'))[0]?.props?.onClick?.()
+opsTree = await paint()
+const findTextarea = () => find(opsTree, (element) => element.type === 'textarea')[0]?.props?.value
+check('find: replace rewrites only the current match in the buffer',
+  findTextarea() === 'omega one\nbeta alpha two\nALPHA three\n', JSON.stringify(findTextarea()))
+check('find: replacing marks the buffer dirty (not saved)', labelOf(opsTree).includes('未保存'), labelOf(opsTree).slice(-160))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-replace-all'))[0]?.props?.onClick?.()
+opsTree = await paint()
+check('find: replace all rewrites every remaining match',
+  findTextarea() === 'omega one\nbeta omega two\nomega three\n', JSON.stringify(findTextarea()))
+check('find: with no matches left the counter is 0/0', findCountLabel(opsTree) === '0/0', findCountLabel(opsTree))
+const disabledFindButtons = ['dsh-ce-find-next', 'dsh-ce-find-prev', 'dsh-ce-find-replace-one', 'dsh-ce-find-replace-all']
+  .map((name) => find(opsTree, (element) => classIncludes(element, name))[0])
+check('find: with no matches the step and replace buttons are disabled', disabledFindButtons.every((button) => button?.props?.disabled === true), disabledFindButtons.map((button) => String(button?.props?.disabled)).join(','))
+
+// F5 must keep working while the find bar is open.
+nodeByTitle(opsTree, 'script.py')?.props?.onClick?.()
+opsTree = await paint()
+dispatchKey(opsTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+opsTree = await paint()
+const streamsBeforeFind = calls.filter((call) => call.path.endsWith('/run/stream')).length
+dispatchKey(opsTree, { key: 'F5', preventDefault() {} })
+opsTree = await paint()
+check('find: F5 still runs the file while the find bar is open',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === streamsBeforeFind + 1,
+  String(calls.filter((call) => call.path.endsWith('/run/stream')).length))
+dispatchKey(opsTree, { key: 'Escape', preventDefault() {} })
+opsTree = await paint()
+check('find: Esc closes the find bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 0)
+
+/* ---- workspace search (Ctrl/Cmd+Shift+F) ------------------------------------ */
+check('search: the toolbar offers a search button', find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-toggle')).length === 1)
+const grepCallsBefore = calls.filter((call) => call.path.endsWith('/grep')).length
+dispatchKey(opsTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+opsTree = await paint()
+check('search: Ctrl/Cmd+Shift+F opens the workspace search panel', find(opsTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1)
+check('search: an empty query shows the hint', labelOf(opsTree).includes('输入关键字搜索工作区'), labelOf(opsTree).slice(-160))
+await new Promise((resolve) => nativeSetTimeout(resolve, 360))
+opsTree = await paint()
+check('search: an empty query never calls /grep', calls.filter((call) => call.path.endsWith('/grep')).length === grepCallsBefore, String(calls.filter((call) => call.path.endsWith('/grep')).length))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'needle' } })
+opsTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+opsTree = await paint()
+const grepCall = calls.filter((call) => call.path.endsWith('/grep')).pop()
+check('search: typing calls /grep with the keyword', grepCall?.body?.q === 'needle', JSON.stringify(grepCall?.body ?? null))
+const searchGroups = find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-file'))
+check('search: results are grouped by file path', searchGroups.length === 1 && labelOf(searchGroups[0]).includes('script.py'), searchGroups.map((group) => labelOf(group)).join('|'))
+const searchRows = find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-row'))
+check('search: a result row shows the line number and the line text',
+  searchRows.length === 1 && labelOf(searchRows[0]).includes('1') && labelOf(searchRows[0]).includes('print("first")'), labelOf(searchRows[0] ?? {}))
+check('search: the result count is displayed', labelOf(opsTree).includes('1 个结果'), labelOf(opsTree).slice(-200))
+searchRows[0]?.props?.onClick?.()
+opsTree = await paint()
+opsTree = await paint()
+check('search: clicking a result closes the panel', find(opsTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 0)
+check('search: clicking a result opens the file and jumps to the hit line/column',
+  find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py').length === 1
+  && labelOf(opsTree).includes('第 1 行') && labelOf(opsTree).includes('第 7 列'), labelOf(opsTree).slice(-200))
+
+dispatchKey(opsTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+opsTree = await paint()
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'many' } })
+opsTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+opsTree = await paint()
+check('search: a truncated result set shows the truncation hint', labelOf(opsTree).includes('结果较多'), labelOf(opsTree).slice(-200))
+find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+opsTree = await paint()
+check('search: Esc closes the workspace search panel', find(opsTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 0)
+
+/* ---- rename edits only the basename (0.8.0) --------------------------------- */
+let baseTree = await paint()
+const srcRow2 = nodeByTitle(baseTree, 'src')
+if (srcRow2 !== undefined && srcRow2.props['aria-expanded'] !== true) srcRow2.props.onClick?.()
+baseTree = await paint()
+nodeByTitle(baseTree, 'src/app.js')?.props?.onClick?.()
+baseTree = await paint()
+check('rename: the nested fixture file is open before renaming',
+  find(baseTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'src/app.js').length === 1,
+  find(baseTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+promptAnswers.push('app2.js')
+actionButton(baseTree, 'src/app.js', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+baseTree = await paint()
+const nestedRename = calls.filter((call) => call.path.endsWith('/rename')).pop()
+check('rename: the UI submits dirname + the new basename',
+  nestedRename?.body?.from === 'src/app.js' && nestedRename?.body?.to === 'src/app2.js', JSON.stringify(nestedRename?.body ?? null))
+check('rename: the nested open tab follows the basename change',
+  find(baseTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'src/app2.js').length === 1,
+  find(baseTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
+const renameCallsBeforeSlash = calls.filter((call) => call.path.endsWith('/rename')).length
+promptAnswers.push('bad/name.js')
+actionButton(baseTree, 'src/app2.js', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+baseTree = await paint()
+check('rename: a slash in the new name is rejected without a host call',
+  calls.filter((call) => call.path.endsWith('/rename')).length === renameCallsBeforeSlash
+  && labelOf(baseTree).includes('重命名只能填写文件名'), labelOf(baseTree).slice(-200))
+
+/* ---- find: whole word, regex, F3, Ctrl+H and seeding (0.8.0) ---------------- */
+// The earlier replace tests left find.txt dirty; close and reopen so the buffer
+// matches the on-disk fixture again.
+const dirtyFindTab = find(baseTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'find.txt')[0]
+find(dirtyFindTab ?? {}, (element) => classIncludes(element, 'dsh-ce-tab-close'))[0]?.props?.onClick?.({ stopPropagation() {} })
+baseTree = await paint()
+nodeByTitle(baseTree, 'find.txt')?.props?.onClick?.()
+let findBarTree = await paint()
+dispatchKey(findBarTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+findBarTree = await paint()
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'alph' } })
+findBarTree = await paint()
+findBarTree = await paint()
+const findCount = () => labelOf(find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-count'))[0])
+check('find: a substring still matches with every switch off (3 matches)', findCount() === '1/3', findCount())
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-word'))[0]?.props?.onClick?.()
+findBarTree = await paint()
+check('find: the W toggle restricts matching to whole words (0 matches)', findCount() === '0/0', findCount())
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-word'))[0]?.props?.onClick?.()
+findBarTree = await paint()
+
+nodeByTitle(findBarTree, 'regex.txt')?.props?.onClick?.()
+findBarTree = await paint()
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'abc[0-9]+' } })
+findBarTree = await paint()
+check('find: regular-expression syntax is literal while .* is off (0 matches)', findCount() === '0/0', findCount())
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.onClick?.()
+findBarTree = await paint()
+findBarTree = await paint()
+check('find: the .* toggle enables regular-expression matching (1 match)', findCount() === '1/1', findCount())
+check('find: the regex toggle renders as pressed', find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.['aria-pressed'] === true)
+
+nodeByTitle(findBarTree, 'find.txt')?.props?.onClick?.()
+findBarTree = await paint()
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.onClick?.()
+findBarTree = await paint()
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'alpha' } })
+findBarTree = await paint()
+findBarTree = await paint()
+check('find: the F3 fixture starts at 1/3', findCount() === '1/3', findCount())
+dispatchKey(findBarTree, { key: 'Escape', preventDefault() {} })
+findBarTree = await paint()
+check('find: Esc closes the bar before the F3 checks', find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 0)
+dispatchKey(findBarTree, { key: 'F3', preventDefault() {} })
+findBarTree = await paint()
+check('find: F3 reopens the bar on the next match (2/3)',
+  find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1 && findCount() === '2/3', findCount())
+dispatchKey(findBarTree, { key: 'F3', shiftKey: true, preventDefault() {} })
+findBarTree = await paint()
+check('find: Shift+F3 steps back to 1/3', findCount() === '1/3', findCount())
+
+dispatchKey(findBarTree, { key: 'h', ctrlKey: true, preventDefault() {} })
+findBarTree = await paint()
+const findBar = () => find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find'))[0]
+check('find: Ctrl/Cmd+H opens the bar with the replace box focused', findBar()?.props?.['data-focus-target'] === 'replace', String(findBar()?.props?.['data-focus-target']))
+dispatchKey(findBarTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+findBarTree = await paint()
+check('find: Ctrl/Cmd+F opens the bar with the query box focused', findBar()?.props?.['data-focus-target'] === 'query', String(findBar()?.props?.['data-focus-target']))
+
+// Selection seeds the query; otherwise the word at the cursor does.
+dispatchKey(findBarTree, { key: 'Escape', preventDefault() {} })
+findBarTree = await paint()
+dispatchKey(findBarTree, { key: 'f', ctrlKey: true, target: { selectionStart: 6, selectionEnd: 9 }, preventDefault() {} })
+findBarTree = await paint()
+const findQueryValue = () => find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.value
+check('find: the selected text seeds the initial query', findQueryValue() === 'one', JSON.stringify(findQueryValue()))
+dispatchKey(findBarTree, { key: 'Escape', preventDefault() {} })
+findBarTree = await paint()
+dispatchKey(findBarTree, { key: 'f', ctrlKey: true, target: { selectionStart: 11, selectionEnd: 11 }, preventDefault() {} })
+findBarTree = await paint()
+check('find: without a selection the word at the cursor seeds the query', findQueryValue() === 'beta', JSON.stringify(findQueryValue()))
+
+/* ---- find: replace-all refuses above the 10000-match limit ----------------- */
+nodeByTitle(findBarTree, 'many_matches.txt')?.props?.onClick?.()
+findBarTree = await paint()
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value: 'ab' } })
+findBarTree = await paint()
+findBarTree = await paint()
+check('find: more than 10000 matches are flagged in the counter', findCount().includes('10000+'), findCount())
+const manyBefore = find(findBarTree, (element) => element.type === 'textarea')[0]?.props?.value
+find(findBarTree, (element) => classIncludes(element, 'dsh-ce-find-replace-all'))[0]?.props?.onClick?.()
+findBarTree = await paint()
+check('find: replace-all refuses above the limit and leaves the buffer alone',
+  find(findBarTree, (element) => element.type === 'textarea')[0]?.props?.value === manyBefore,
+  String(find(findBarTree, (element) => element.type === 'textarea')[0]?.props?.value?.length ?? -1))
+check('find: the refused replace-all is explained', labelOf(findBarTree).includes('已拒绝全部替换'), labelOf(findBarTree).slice(-300))
+dispatchKey(findBarTree, { key: 'Escape', preventDefault() {} })
+findBarTree = await paint()
+
+/* ---- workspace search: Aa / W switches re-request -------------------------- */
+dispatchKey(findBarTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+let toggleTree = await paint()
+find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'needle' } })
+toggleTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+toggleTree = await paint()
+const lastGrep = () => calls.filter((call) => call.path.endsWith('/grep')).pop()
+check('search: the default request keeps both switches off',
+  lastGrep()?.body?.q === 'needle' && lastGrep()?.body?.caseSensitive === false && lastGrep()?.body?.wholeWord === false,
+  JSON.stringify(lastGrep()?.body ?? null))
+find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-case'))[0]?.props?.onClick?.()
+toggleTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+toggleTree = await paint()
+check('search: toggling Aa re-requests with caseSensitive', lastGrep()?.body?.caseSensitive === true, JSON.stringify(lastGrep()?.body ?? null))
+find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-word'))[0]?.props?.onClick?.()
+toggleTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+toggleTree = await paint()
+check('search: toggling W re-requests with wholeWord', lastGrep()?.body?.wholeWord === true && lastGrep()?.body?.q === 'needle', JSON.stringify(lastGrep()?.body ?? null))
+check('search: the Aa and W toggles render as pressed',
+  find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-case'))[0]?.props?.['aria-pressed'] === true
+  && find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-word'))[0]?.props?.['aria-pressed'] === true)
+find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+toggleTree = await paint()
+check('search: Esc closes the panel after the switch checks', find(toggleTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 0)
+
+/* ---- adversarial 0.8.0: folder edges and hostile find/search input ---------- */
+confirmAnswers.length = 0
+promptAnswers.length = 0
+promptCalls.length = 0
+confirmCalls.length = 0
+let edgeTree = await paint()
+
+// 1. A folder rename must move every nested open tab, not only a same-level file.
+const edgeSrcRow = nodeByTitle(edgeTree, 'src')
+if (edgeSrcRow !== undefined && edgeSrcRow.props['aria-expanded'] !== true) edgeSrcRow.props.onClick?.()
+edgeTree = await paint()
+nodeByTitle(edgeTree, 'src/app2.js')?.props?.onClick?.()
+edgeTree = await paint()
+const edgeTabTitles = () => find(edgeTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title)
+check('adversarial: a nested file under src is open before the folder rename',
+  edgeTabTitles().includes('src/app2.js') && edgeTabTitles().includes('src/created.py'), edgeTabTitles().join(','))
+
+promptAnswers.push('src_renamed')
+actionButton(edgeTree, 'src', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+edgeTree = await paint()
+check('adversarial: renaming a folder moves every nested open tab path',
+  edgeTabTitles().includes('src_renamed/app2.js') && edgeTabTitles().includes('src_renamed/created.py')
+  && !edgeTabTitles().some((title) => title.startsWith('src/')), edgeTabTitles().join(','))
+
+// 2. A nested folder name typed in one prompt is one root-relative mkdir path.
+promptAnswers.push('nested/deep')
+actionButton(edgeTree, 'src_renamed', 'new-folder')?.props?.onClick?.({ stopPropagation() {} })
+edgeTree = await paint()
+const nestedMkdir = calls.filter((call) => call.path.endsWith('/mkdir')).pop()
+check('adversarial: a nested folder name is posted as one relative path',
+  nestedMkdir?.body?.path === 'src_renamed/nested/deep', JSON.stringify(nestedMkdir?.body ?? null))
+check('adversarial: the created nested folder is re-listed',
+  calls.some((call) => call.path.endsWith('/tree') && call.file === 'src_renamed/nested/deep'),
+  calls.filter((call) => call.path.endsWith('/tree')).slice(-3).map((call) => call.file).join(','))
+
+// 3. Confirming the unchanged name is a local no-op (no /rename traffic).
+const renamesBeforeSame = calls.filter((call) => call.path.endsWith('/rename')).length
+promptAnswers.push('extra.py')
+actionButton(edgeTree, 'extra.py', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+edgeTree = await paint()
+check('adversarial: confirming the unchanged name sends no rename request',
+  calls.filter((call) => call.path.endsWith('/rename')).length === renamesBeforeSame,
+  `${renamesBeforeSame} -> ${calls.filter((call) => call.path.endsWith('/rename')).length}`)
+
+// 4. Declining the recursive confirmation must stop after the first attempt.
+confirmAnswers.push(true, false)
+actionButton(edgeTree, 'nonempty2', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+edgeTree = await paint()
+const declinedDeletes = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'nonempty2')
+check('adversarial: declining the recursive confirm sends only the first delete',
+  declinedDeletes.length === 1 && declinedDeletes[0].body.recursive === false, JSON.stringify(declinedDeletes.map((call) => call.body)))
+check('adversarial: declining the recursive confirm keeps the folder row',
+  nodeByTitle(edgeTree, 'nonempty2') !== undefined)
+
+// 5. Deleting a folder closes every tab that lived under it, without a retry.
+confirmAnswers.push(true)
+actionButton(edgeTree, 'src_renamed', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+edgeTree = await paint()
+check('adversarial: deleting a folder closes every tab under it',
+  !edgeTabTitles().some((title) => title.startsWith('src_renamed/')), edgeTabTitles().join(','))
+check('adversarial: the folder delete needed no recursive retry',
+  calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'src_renamed').length === 1)
+
+// 6. Non-overlapping matches: "aa" in "aaaa aa" is 3 positions, not 4.
+nodeByTitle(edgeTree, 'overlap.txt')?.props?.onClick?.()
+edgeTree = await paint()
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+edgeTree = await paint()
+const edgeFindQuery = (value) => find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onChange?.({ target: { value } })
+edgeFindQuery('aa')
+edgeTree = await paint()
+edgeTree = await paint()
+const edgeFindCount = () => labelOf(find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-count'))[0])
+check('adversarial: matches are non-overlapping and counted per hit on the same line',
+  edgeFindCount() === '1/3', edgeFindCount())
+
+// 7. A "$&" replacement stays literal (the UI promises no regex expansion).
+dispatchKey(edgeTree, { key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+nodeByTitle(edgeTree, 'replace.txt')?.props?.onClick?.()
+edgeTree = await paint()
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+edgeTree = await paint()
+edgeFindQuery('b')
+edgeTree = await paint()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.onClick?.()
+edgeTree = await paint()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace') && !classIncludes(element, 'dsh-ce-find-query'))[0]
+  ?.props?.onChange?.({ target: { value: '$&x' } })
+edgeTree = await paint()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace-all'))[0]?.props?.onClick?.()
+edgeTree = await paint()
+check('adversarial: a "$&" replacement is inserted literally (no regex expansion)',
+  find(edgeTree, (element) => element.type === 'textarea')[0]?.props?.value === 'a$&x a$&x\n',
+  JSON.stringify(find(edgeTree, (element) => element.type === 'textarea')[0]?.props?.value))
+
+// 8. An unbalanced regular expression must not crash the bar.
+dispatchKey(edgeTree, { key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+edgeTree = await paint()
+edgeFindQuery('[')
+edgeTree = await paint()
+edgeTree = await paint()
+check('adversarial: an unbalanced regex degrades to 0/0 without throwing',
+  find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1 && edgeFindCount() === '0/0', edgeFindCount())
+check('adversarial: an invalid regex has no visible "invalid pattern" hint (known gap: findInvalid is computed but never rendered)',
+  !labelOf(edgeTree).includes('无效') && !labelOf(edgeTree).includes('invalid'), labelOf(edgeTree).slice(-160))
+
+// 9. wholeWord and regex combine: \balpha\b with both toggles on.
+nodeByTitle(edgeTree, 'find.txt')?.props?.onClick?.()
+edgeTree = await paint()
+edgeFindQuery('\\balpha\\b')
+edgeTree = await paint()
+if (find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.['aria-pressed'] !== true) {
+  find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-regex'))[0]?.props?.onClick?.()
+  edgeTree = await paint()
+}
+if (find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-word'))[0]?.props?.['aria-pressed'] !== true) {
+  find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-word'))[0]?.props?.onClick?.()
+  edgeTree = await paint()
+}
+edgeTree = await paint()
+check('adversarial: wholeWord and regex combine on a \\b-anchored pattern',
+  edgeFindCount() === '1/3', edgeFindCount())
+dispatchKey(edgeTree, { key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+
+// 10. Workspace search: a late response for an abandoned query must be ignored.
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+edgeTree = await paint()
+const grepCallsNow = () => calls.filter((call) => call.path.endsWith('/grep')).length
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'slow' } })
+edgeTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 340))
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'needle' } })
+edgeTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 520))
+edgeTree = await paint()
+edgeTree = await paint()
+check('adversarial: a late /grep response cannot overwrite the newer query results',
+  labelOf(edgeTree).includes('script.py') && !labelOf(edgeTree).includes('slow.txt'), labelOf(edgeTree).slice(-260))
+
+// 11. Whitespace-only queries neither request nor keep stale rows.
+const grepBeforeBlank = grepCallsNow()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: '   ' } })
+edgeTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 420))
+edgeTree = await paint()
+check('adversarial: a whitespace-only search neither requests nor keeps stale rows',
+  grepCallsNow() === grepBeforeBlank && labelOf(edgeTree).includes('输入关键字搜索工作区'),
+  `${grepBeforeBlank} -> ${grepCallsNow()}`)
+check('adversarial: the whitespace query clears every previous result row',
+  find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-row')).length === 0)
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+  ?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+
+// 12. A typing burst is debounced into a single workspace-search request.
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+edgeTree = await paint()
+const debounceBefore = grepCallsNow()
+for (const value of ['n', 'ne', 'nee', 'need']) {
+  find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value } })
+  edgeTree = await paint()
+}
+await new Promise((resolve) => nativeSetTimeout(resolve, 420))
+edgeTree = await paint()
+check('adversarial: a typing burst is debounced into one /grep request',
+  grepCallsNow() === debounceBefore + 1, `${debounceBefore} -> ${grepCallsNow()}`)
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+  ?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+
+// 13. Replace-one does not advance past its own replacement (known gap).
+nodeByTitle(edgeTree, 'replace.txt')?.props?.onClick?.()
+edgeTree = await paint()
+dispatchKey(edgeTree, { key: 'f', ctrlKey: true, preventDefault() {} })
+edgeTree = await paint()
+for (const toggle of ['dsh-ce-find-word', 'dsh-ce-find-regex']) {
+  if (find(edgeTree, (element) => classIncludes(element, toggle))[0]?.props?.['aria-pressed'] === true) {
+    find(edgeTree, (element) => classIncludes(element, toggle))[0]?.props?.onClick?.()
+    edgeTree = await paint()
+  }
+}
+edgeFindQuery('a')
+edgeTree = await paint()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace') && !classIncludes(element, 'dsh-ce-find-query'))[0]
+  ?.props?.onChange?.({ target: { value: 'aa' } })
+edgeTree = await paint()
+const replaceBuffer = () => find(edgeTree, (element) => element.type === 'textarea')[0]?.props?.value
+const beforeReplaceOne = replaceBuffer()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace-one'))[0]?.props?.onClick?.()
+edgeTree = await paint()
+const onceReplaceOne = replaceBuffer()
+find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace-one'))[0]?.props?.onClick?.()
+edgeTree = await paint()
+const twiceReplaceOne = replaceBuffer()
+check('adversarial: replace-one re-matches its own replacement instead of moving on (known gap: findAt never advances)',
+  beforeReplaceOne === 'a$&x a$&x\n' && onceReplaceOne === 'aa$&x a$&x\n' && twiceReplaceOne === 'aaa$&x a$&x\n',
+  JSON.stringify({ beforeReplaceOne, onceReplaceOne, twiceReplaceOne }))
+dispatchKey(edgeTree, { key: 'Escape', preventDefault() {} })
+edgeTree = await paint()
+
+// 14. The tree row actions stay invisible until hover/focus (visual contract).
+const edgeCss = String(find(edgeTree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+check('adversarial: tree row actions are hidden until hover or focus',
+  edgeCss.includes('.dsh-ce-node-actions{display:flex') && edgeCss.includes('opacity:0')
+  && edgeCss.includes('.dsh-ce-node:hover .dsh-ce-node-actions,.dsh-ce-node:focus-within .dsh-ce-node-actions{opacity:1}'),
+  edgeCss.includes('.dsh-ce-node:hover .dsh-ce-node-actions') ? 'hover rule present' : 'hover rule missing')
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

@@ -202,6 +202,44 @@ window.__ModuleLoader__.load({
       'error.invalid-request': '请求无效',
       'error.network': '网络或服务连接失败',
       'error.generic': '未知错误',
+      'error.exists': '同名文件或目录已存在',
+      'error.not-empty': '目录不是空的',
+      'tree.newFile': '新建文件',
+      'tree.newFolder': '新建文件夹',
+      'tree.newFilePrompt': '文件名（相对当前目录）',
+      'tree.newFolderPrompt': '文件夹名（相对当前目录）',
+      'tree.rename': '重命名',
+      'tree.delete': '删除',
+      'tree.renamePrompt': '新名称或路径',
+      'tree.deleteConfirm': '确定删除「{path}」？',
+      'tree.deleteRecursive': '「{path}」不是空目录，要连同其中的内容一起删除吗？',
+      'find.placeholder': '查找',
+      'find.replacePlaceholder': '替换',
+      'find.next': '下一个（Enter）',
+      'find.prev': '上一个（Shift+Enter）',
+      'find.case': '区分大小写',
+      'find.replace': '替换',
+      'find.replaceAll': '全部替换',
+      'find.close': '关闭查找',
+      'find.replaced': '已替换 {count} 处',
+      'find.replacedOne': '已替换当前匹配',
+      'search.label': '搜索',
+      'search.title': '在工作区中搜索',
+      'search.placeholder': '搜索工作区中的文本…',
+      'search.hint': '输入关键字后自动搜索 · Esc 关闭',
+      'search.empty': '输入关键字搜索工作区',
+      'search.searching': '正在搜索…',
+      'search.noResults': '没有匹配的结果',
+      'search.count': '{count} 个结果',
+      'search.truncated': '结果较多，仅显示前 {count} 条',
+      'search.jumped': '已打开 {path} 的第 {line} 行',
+      'error.root-protected': '不能对工作区根目录执行此操作',
+      'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
+      'find.wholeWord': '整词匹配',
+      'find.regex': '正则匹配',
+      'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
+      'find.invalidRegex': '正则表达式无效',
+      'find.literalReplace': '替换文本按字面插入，不展开 $1 捕获组',
     }
 
     const EN = {
@@ -383,6 +421,44 @@ window.__ModuleLoader__.load({
       'error.invalid-request': 'The request was invalid',
       'error.network': 'Network or service connection failed',
       'error.generic': 'Something went wrong',
+      'error.exists': 'A file or folder with that name already exists',
+      'error.not-empty': 'That folder is not empty',
+      'tree.newFile': 'New file',
+      'tree.newFolder': 'New folder',
+      'tree.newFilePrompt': 'File name (relative to this folder)',
+      'tree.newFolderPrompt': 'Folder name (relative to this folder)',
+      'tree.rename': 'Rename',
+      'tree.delete': 'Delete',
+      'tree.renamePrompt': 'New name or path',
+      'tree.deleteConfirm': 'Delete "{path}"?',
+      'tree.deleteRecursive': '"{path}" is not empty. Delete everything inside too?',
+      'find.placeholder': 'Find',
+      'find.replacePlaceholder': 'Replace',
+      'find.next': 'Next (Enter)',
+      'find.prev': 'Previous (Shift+Enter)',
+      'find.case': 'Match case',
+      'find.replace': 'Replace',
+      'find.replaceAll': 'Replace all',
+      'find.close': 'Close find',
+      'find.replaced': 'Replaced {count} occurrence(s)',
+      'find.replacedOne': 'Replaced the current match',
+      'search.label': 'Search',
+      'search.title': 'Search the workspace',
+      'search.placeholder': 'Search text in the workspace…',
+      'search.hint': 'Type to search · Esc closes',
+      'search.empty': 'Type a keyword to search the workspace',
+      'search.searching': 'Searching…',
+      'search.noResults': 'No matching results',
+      'search.count': '{count} result(s)',
+      'search.truncated': 'Too many results; showing the first {count}',
+      'search.jumped': 'Opened {path} at line {line}',
+      'error.root-protected': 'The workspace root cannot be modified',
+      'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
+      'find.wholeWord': 'Match whole word',
+      'find.regex': 'Use regular expression',
+      'find.tooMany': 'More than {count} matches; replace-all was refused',
+      'find.invalidRegex': 'Invalid regular expression',
+      'find.literalReplace': 'Replacement text is inserted literally; $1 capture groups are not expanded',
     }
 
     let boundTranslate = null
@@ -425,6 +501,9 @@ window.__ModuleLoader__.load({
       'write-failed': 'error.write-failed',
       'invalid-request': 'error.invalid-request',
       network: 'error.network',
+      exists: 'error.exists',
+      'not-empty': 'error.not-empty',
+      'root-protected': 'error.root-protected',
     }
 
     function errorText(code, message) {
@@ -660,6 +739,59 @@ window.__ModuleLoader__.load({
       if (kind === 'class') return 'C'
       if (kind === 'method') return 'm'
       return 'f'
+    }
+
+    /** Escape one literal string so it can be used inside a RegExp. */
+    function escapeRegExp(value) {
+      return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    }
+
+    const FIND_MATCH_LIMIT = 10000
+
+    /**
+     * Non-overlapping matches for the find bar. Case sensitivity, whole-word and
+     * regular-expression modes are opt-in. The returned result keeps an `overflow`
+     * flag (more than FIND_MATCH_LIMIT matches) so replace-all can refuse instead
+     * of freezing the panel; `invalid` reports an uncompilable regular expression.
+     */
+    function collectMatches(text, query, options = {}) {
+      const empty = { matches: [], overflow: false, invalid: false }
+      if (typeof text !== 'string' || typeof query !== 'string' || query === '') return empty
+      const flags = `${options.caseSensitive === true ? '' : 'i'}g`
+      const source = options.regex === true ? String(query) : escapeRegExp(query)
+      const wrapped = options.wholeWord === true ? `(?<![A-Za-z0-9_])(?:${source})(?![A-Za-z0-9_])` : source
+      let pattern
+      try {
+        pattern = new RegExp(wrapped, flags)
+      } catch (error) {
+        return { ...empty, invalid: true }
+      }
+      const matches = []
+      let overflow = false
+      let found = pattern.exec(text)
+      while (found !== null) {
+        if (found[0] === '') {
+          pattern.lastIndex += 1
+          if (pattern.lastIndex > text.length) break
+          found = pattern.exec(text)
+          continue
+        }
+        if (matches.length >= FIND_MATCH_LIMIT) {
+          overflow = true
+          break
+        }
+        matches.push({ start: found.index, end: found.index + found[0].length })
+        found = pattern.exec(text)
+      }
+      return { matches, overflow, invalid: false }
+    }
+
+    /** 1-based line and column for one character offset. */
+    function offsetToPosition(text, offset) {
+      const source = typeof text === 'string' ? text : ''
+      const clamped = Math.max(0, Math.min(Number(offset) || 0, source.length))
+      const before = source.slice(0, clamped)
+      return { line: before.split('\n').length, column: clamped - before.lastIndexOf('\n') }
     }
 
     function storageKey(sessionId) {
@@ -1426,6 +1558,40 @@ window.__ModuleLoader__.load({
 .dsh-ce-outline-name{overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-outline-line{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:10.5px;font-family:var(--ce-mono)}
 .dsh-ce-outline-empty{padding:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+
+/* --- file-tree row actions ---------------------------------------------- */
+.dsh-ce-node-name{flex:1 1 auto;min-width:0}
+.dsh-ce-node-actions{display:flex;align-items:center;gap:1px;flex:none;margin-left:auto;opacity:0;transition:opacity .12s}
+.dsh-ce-node:hover .dsh-ce-node-actions,.dsh-ce-node:focus-within .dsh-ce-node-actions{opacity:1}
+.dsh-ce-node-action{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1;padding:2px 3px;border-radius:2px;cursor:pointer;flex:none}
+.dsh-ce-node-action:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-tree-op-error{color:var(--dsw-alias-state-error-primary)}
+
+/* --- in-file find and replace ------------------------------------------- */
+.dsh-ce-find{display:flex;align-items:center;gap:4px;padding:4px 8px;flex:none;flex-wrap:wrap;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-find-input{height:24px;width:150px;box-sizing:border-box;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:2px;padding:0 6px}
+.dsh-ce-find-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary)}
+.dsh-ce-find-count{min-width:46px;text-align:center;font-size:11px;color:var(--dsw-alias-label-secondary);font-family:var(--ce-mono)}
+.dsh-ce-find-case[data-active='true'],.dsh-ce-find-word[data-active='true'],.dsh-ce-find-regex[data-active='true'],.dsh-ce-search-case[data-active='true'],.dsh-ce-search-word[data-active='true']{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-find-hint{font-size:10.5px;color:var(--dsw-alias-state-warn-primary);white-space:nowrap}
+.dsh-ce-find-close{font-size:14px;line-height:1;padding:0 6px}
+
+/* --- workspace search panel --------------------------------------------- */
+.dsh-ce-search{position:absolute;left:12px;right:12px;top:8px;z-index:6;display:flex;flex-direction:column;max-height:72%;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-search-head{display:flex;align-items:center;gap:8px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-title{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-ce-search-count{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-input{width:100%;box-sizing:border-box;height:28px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;padding:0 10px;outline:none;flex:none}
+.dsh-ce-search-body{overflow:auto;min-height:0;padding:2px 0}
+.dsh-ce-search-group{padding:2px 0 4px}
+.dsh-ce-search-file{padding:2px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-search-row{display:flex;align-items:baseline;gap:8px;width:100%;height:22px;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-family:var(--ce-mono);text-align:left;padding:0 10px 0 20px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.dsh-ce-search-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-search-line{width:40px;flex:none;text-align:right;color:var(--dsw-alias-label-secondary);font-size:10.5px}
+.dsh-ce-search-text{overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-search-hint{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-bad{padding:6px 10px;font-size:11px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-search-foot{border-top:1px solid var(--dsw-alias-border-l1);padding:3px 10px;font-size:10.5px;color:var(--dsw-alias-label-secondary);flex:none}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1482,10 +1648,11 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, reloadToken }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, reloadToken }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
+      const [opError, setOpError] = useState('')
       const rootRef = useRef('')
 
       const loadLevel = useCallback(async (relative) => {
@@ -1524,6 +1691,133 @@ window.__ModuleLoader__.load({
         if (willExpand && (!levels[relative] || levels[relative].status === 'error')) void loadLevel(relative)
       }, [expanded, levels, loadLevel])
 
+      // Targeted refresh: only the folders touched by a mutation are re-listed, so
+      // the rest of the expanded tree keeps its state.
+      const refreshLevels = useCallback(async (dirs) => {
+        const unique = []
+        for (const dir of dirs) {
+          if (typeof dir !== 'string' || unique.includes(dir)) continue
+          unique.push(dir)
+        }
+        for (const dir of unique) {
+          if (rootRef.current !== root) return
+          await loadLevel(dir)
+        }
+      }, [loadLevel, root])
+
+      // A failed tree operation is never silent: it shows under the tree and as a toast.
+      const reportOperationError = useCallback((apiError) => {
+        const message = errorText(apiError?.code, apiError?.message)
+        setOpError(message)
+        if (typeof onOperationError === 'function') onOperationError(message)
+      }, [onOperationError])
+
+      const createEntry = useCallback(async (dirRel, kind) => {
+        const answer = window.prompt(kind === 'dir' ? t('tree.newFolderPrompt') : t('tree.newFilePrompt'), '')
+        if (typeof answer !== 'string') return
+        const name = answer.replace(/\\/g, '/').replace(/^\/+/, '').trim()
+        if (name === '') return
+        const fullPath = joinPath(dirRel, name)
+        try {
+          if (kind === 'dir') {
+            await callApi('mkdir', { method: 'POST', body: { root, path: fullPath } })
+            setExpanded((current) => {
+              const next = new Set(current)
+              next.add(fullPath)
+              return next
+            })
+            await refreshLevels([dirRel, fullPath])
+          } else {
+            await callApi('file', { method: 'POST', body: { root, path: fullPath, text: '', create: true, expectedMtimeMs: 0 } })
+            await refreshLevels([dirRel])
+            onOpen(fullPath)
+          }
+          setOpError('')
+        } catch (apiError) {
+          reportOperationError(apiError)
+        }
+      }, [onOpen, refreshLevels, root])
+
+      const renameEntry = useCallback(async (entryPath) => {
+        const currentName = fileName(entryPath)
+        const answer = window.prompt(t('tree.renamePrompt'), currentName)
+        if (typeof answer !== 'string') return
+        // Rename edits the basename only (VS Code's F2 in the Explorer); moving a
+        // file to another folder is not exposed here.
+        const name = answer.replace(/\\/g, '/').trim()
+        if (name === '' || name === currentName) return
+        if (name.includes('/')) {
+          const message = t('tree.renameBasename')
+          setOpError(message)
+          if (typeof onOperationError === 'function') onOperationError(message)
+          return
+        }
+        const next = joinPath(dirName(entryPath), name)
+        try {
+          const payload = await callApi('rename', { method: 'POST', body: { root, from: entryPath, to: next } })
+          if (payload?.unchanged === true) {
+            setOpError('')
+            return
+          }
+          const finalPath = typeof payload?.path === 'string' && payload.path !== '' ? payload.path : next
+          setExpanded((current) => {
+            const moved = new Set()
+            for (const key of current) {
+              if (key === entryPath) moved.add(finalPath)
+              else if (key.startsWith(`${entryPath}/`)) moved.add(`${finalPath}${key.slice(entryPath.length)}`)
+              else moved.add(key)
+            }
+            return moved
+          })
+          setLevels((current) => {
+            const nextLevels = { ...current }
+            for (const key of Object.keys(nextLevels)) {
+              if (key === entryPath || key.startsWith(`${entryPath}/`)) delete nextLevels[key]
+            }
+            return nextLevels
+          })
+          await refreshLevels([dirName(entryPath), dirName(finalPath)])
+          if (typeof onRenamed === 'function') onRenamed(entryPath, finalPath)
+          setOpError('')
+        } catch (apiError) {
+          reportOperationError(apiError)
+        }
+      }, [onOperationError, onRenamed, refreshLevels, root])
+
+      const deleteEntry = useCallback(async (entryPath) => {
+        if (window.confirm(t('tree.deleteConfirm', { path: entryPath })) !== true) return
+        const attempt = (recursive) => callApi('delete', { method: 'POST', body: { root, path: entryPath, recursive } })
+        try {
+          try {
+            await attempt(false)
+          } catch (apiError) {
+            if (apiError?.code !== 'not-empty') throw apiError
+            if (window.confirm(t('tree.deleteRecursive', { path: entryPath })) !== true) return
+            await attempt(true)
+          }
+          setLevels((current) => {
+            const nextLevels = { ...current }
+            for (const key of Object.keys(nextLevels)) {
+              if (key === entryPath || key.startsWith(`${entryPath}/`)) delete nextLevels[key]
+            }
+            return nextLevels
+          })
+          setExpanded((current) => {
+            const next = new Set()
+            for (const key of current) {
+              if (key === entryPath || key.startsWith(`${entryPath}/`)) continue
+              next.add(key)
+            }
+            return next
+          })
+          await refreshLevels([dirName(entryPath)])
+          if (typeof onDeleted === 'function') onDeleted(entryPath)
+          setOpError('')
+        } catch (apiError) {
+          reportOperationError(apiError)
+        }
+      }, [onDeleted, refreshLevels, root])
+
       const rows = []
       const walk = (relative, depth) => {
         const level = levels[relative]
@@ -1542,6 +1836,14 @@ window.__ModuleLoader__.load({
         for (const entry of level.entries) {
           const isDir = entry.kind === 'dir'
           const open = expanded.has(entry.path)
+          const action = (name, label, glyph, run) => h('button', {
+            type: 'button',
+            className: 'dsh-ce-node-action',
+            'data-action': name,
+            title: label,
+            'aria-label': label,
+            onClick: (event) => { event.stopPropagation(); run() },
+          }, glyph)
           rows.push(h('div', {
             key: `row:${entry.path}`,
             className: 'dsh-ce-node',
@@ -1557,6 +1859,12 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-ce-twisty' }, isDir ? (open ? '▾' : '▸') : ''),
             h(FileGlyph, { kind: isDir ? 'dir' : fileIconPath(entry.name) }),
             h('span', { className: 'dsh-ce-node-name' }, entry.name),
+            h('span', { className: 'dsh-ce-node-actions' },
+              isDir ? action('new-file', t('tree.newFile'), '＋', () => { void createEntry(entry.path, 'file') }) : null,
+              isDir ? action('new-folder', t('tree.newFolder'), '⊞', () => { void createEntry(entry.path, 'dir') }) : null,
+              action('rename', t('tree.rename'), '✎', () => { void renameEntry(entry.path) }),
+              action('delete', t('tree.delete'), '✕', () => { void deleteEntry(entry.path) }),
+            ),
           ))
           if (isDir && open) walk(entry.path, depth + 1)
         }
@@ -1566,6 +1874,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.root') },
         h('div', { className: 'dsh-ce-tree-scroll' }, rows),
         error === null ? null : h('div', { className: 'dsh-ce-tree-msg', role: 'status' }, errorText(error.code)),
+        opError === '' ? null : h('div', { className: 'dsh-ce-tree-msg dsh-ce-tree-op-error', role: 'status' }, opError),
       )
     }
 
@@ -1726,12 +2035,23 @@ window.__ModuleLoader__.load({
       const [outline, setOutline] = useState({ path: '', loading: false, symbols: [], error: null })
       const [formatOnSave, setFormatOnSave] = useState(false)
       const [pendingJump, setPendingJump] = useState(null)
+      const [findOpen, setFindOpen] = useState(false)
+      const [findQuery, setFindQuery] = useState('')
+      const [findReplacement, setFindReplacement] = useState('')
+      const [findCase, setFindCase] = useState(false)
+      const [findWord, setFindWord] = useState(false)
+      const [findRegex, setFindRegex] = useState(false)
+      const [findFocus, setFindFocus] = useState('query')
+      const [findAt, setFindAt] = useState(0)
+      const [searchOpen, setSearchOpen] = useState(false)
       const runAbortRef = useRef(null)
       const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
       const changeRef = useRef(null)
       const quickInputRef = useRef(null)
       const commandInputRef = useRef(null)
+      const findInputRef = useRef(null)
+      const findReplaceRef = useRef(null)
       const textareaRef = useRef(null)
       const rootRef = useRef(null)
       const tabsRef = useRef([])
@@ -1739,6 +2059,17 @@ window.__ModuleLoader__.load({
       const storedRef = useRef(null)
 
       const active = tabs[activeIndex] ?? null
+      const findText = active?.text ?? ''
+      const findResult = useMemo(
+        () => (findOpen
+          ? collectMatches(findText, findQuery, { caseSensitive: findCase, wholeWord: findWord, regex: findRegex })
+          : { matches: [], overflow: false, invalid: false }),
+        [findOpen, findText, findQuery, findCase, findWord, findRegex],
+      )
+      const findMatches = findResult.matches
+      const findOverflow = findResult.overflow
+      const findInvalid = findResult.invalid
+      const findPosition = findMatches.length === 0 ? 0 : Math.min(findAt, findMatches.length - 1)
       const styleRef = useRef(false)
       if (!styleRef.current) styleRef.current = true
 
@@ -1790,6 +2121,30 @@ window.__ModuleLoader__.load({
           if (current === index) return Math.max(0, Math.min(current, tabsRef.current.length - 2))
           return current
         })
+      }, [])
+
+      // A rename keeps the open buffers, only their path/title follow the new name.
+      const renameTabsForPath = useCallback((from, to) => {
+        if (typeof from !== 'string' || typeof to !== 'string' || from === '' || to === '') return
+        setTabs((current) => current.map((tab) => {
+          if (tab.path === from) return { ...tab, path: to }
+          if (tab.path.startsWith(`${from}/`)) return { ...tab, path: `${to}${tab.path.slice(from.length)}` }
+          return tab
+        }))
+      }, [])
+
+      // Deleting a path closes every tab that lived under it (no extra confirm: the
+      // user already confirmed the delete itself).
+      const closeTabsForPath = useCallback((target) => {
+        if (typeof target !== 'string' || target === '') return
+        const doomed = new Set()
+        tabsRef.current.forEach((tab, index) => {
+          if (tab.path === target || tab.path.startsWith(`${target}/`)) doomed.add(index)
+        })
+        if (doomed.size === 0) return
+        const nextTabs = tabsRef.current.filter((_, index) => !doomed.has(index))
+        setTabs(nextTabs)
+        setActiveIndex((current) => (nextTabs.length === 0 ? 0 : Math.min(current, nextTabs.length - 1)))
       }, [])
 
       const openPath = useCallback(async (path) => {
@@ -2299,7 +2654,11 @@ window.__ModuleLoader__.load({
         const tab = tabs[activeIndex]
         if (!tab || tab.path !== pendingJump.path) return
         jumpTo(pendingJump.line, pendingJump.column)
-        flash(t('define.jumped', { path: fileName(pendingJump.path), name: pendingJump.name }))
+        if (typeof pendingJump.name === 'string' && pendingJump.name !== '') {
+          flash(t('define.jumped', { path: fileName(pendingJump.path), name: pendingJump.name }))
+        } else {
+          flash(t('search.jumped', { path: fileName(pendingJump.path), line: pendingJump.line }))
+        }
         setPendingJump(null)
       }, [activeIndex, flash, jumpTo, pendingJump, tabs])
 
@@ -2408,40 +2767,6 @@ window.__ModuleLoader__.load({
         }
       }, [root])
 
-      const handlePanelKeyDown = useCallback((event) => {
-        if (!event || typeof event.key !== 'string') return
-        const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
-        if (event.key === 'F12') {
-          prevent()
-          void goToDefinition(event)
-          return
-        }
-        if (event.key === 'F5') {
-          prevent()
-          if (event.shiftKey) openTests()
-          else void runCurrent('file')
-          return
-        }
-        const modifier = event.ctrlKey === true || event.metaKey === true
-        if (!modifier) return
-        const key = event.key.toLowerCase()
-        if (key === 's') {
-          prevent()
-          void saveActive(false)
-          return
-        }
-        if (key === 'p') {
-          prevent()
-          if (event.shiftKey) setCommandOpen((current) => !current)
-          else setQuickOpen((current) => !current)
-          return
-        }
-        if (key === 'w' && event.altKey) {
-          prevent()
-          closeTab(activeIndex)
-        }
-      }, [activeIndex, closeTab, goToDefinition, openTests, runCurrent, saveActive])
-
       // Follow-along: a change stream from the Host opens or refreshes the file,
       // the same way an agent's edit lands in an editor tab.
       changeRef.current = async (event) => {
@@ -2532,6 +2857,210 @@ window.__ModuleLoader__.load({
         const col = area.selectionStart - before.lastIndexOf('\n')
         setCursor({ line, col })
       }, [activeIndex])
+
+      /* ---- in-file find and replace ------------------------------------- */
+
+      const findOptions = useMemo(
+        () => ({ caseSensitive: findCase, wholeWord: findWord, regex: findRegex }),
+        [findCase, findWord, findRegex],
+      )
+
+      const focusFindMatch = useCallback((index) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        const result = collectMatches(target.text, findQuery, findOptions)
+        if (result.matches.length === 0) return
+        const position = Math.max(0, Math.min(Number(index) || 0, result.matches.length - 1))
+        const match = result.matches[position]
+        setFindAt(position)
+        const at = offsetToPosition(target.text, match.start)
+        setCursor(at)
+        if (target.mode !== MODE_CODE) updateActive({ mode: MODE_CODE })
+        window.setTimeout(() => {
+          const area = textareaRef.current
+          if (!area || typeof area.setSelectionRange !== 'function') return
+          area.setSelectionRange(match.start, match.end)
+          area.scrollTop = Math.max(0, (at.line - 1) * 20 - 60)
+        }, 0)
+      }, [activeIndex, findOptions, findQuery, updateActive])
+
+      const closeFind = useCallback(() => {
+        setFindOpen(false)
+        window.setTimeout(() => {
+          const area = textareaRef.current
+          if (area && typeof area.focus === 'function') area.focus()
+        }, 0)
+      }, [])
+
+      // Opening the bar seeds the query from the selection, else from the word at
+      // the cursor (VS Code's seedSearchStringFromSelection:"always" behaviour).
+      const openFindBar = useCallback(({ focus = 'query', start = null, end = null } = {}) => {
+        const target = tabsRef.current[activeIndex]
+        const keepQuery = findOpen === true && findQuery !== ''
+        if (target && !keepQuery) {
+          const area = textareaRef.current
+          const from = area !== null && typeof area.selectionStart === 'number' ? area.selectionStart : start
+          const to = area !== null && typeof area.selectionEnd === 'number' ? area.selectionEnd : end
+          let seed = ''
+          if (typeof from === 'number') {
+            if (typeof to === 'number' && to > from) seed = target.text.slice(from, to)
+            else seed = identifierAtPosition(target.text, from) ?? ''
+          }
+          if (seed !== '' && !seed.includes('\n')) setFindQuery(seed)
+        }
+        setFindAt(0)
+        setFindFocus(focus)
+        setSearchOpen(false)
+        setFindOpen(true)
+      }, [activeIndex, findOpen, findQuery])
+
+      const findStep = useCallback((delta) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        const result = collectMatches(target.text, findQuery, findOptions)
+        if (result.matches.length === 0) return
+        const base = Math.min(findAt, result.matches.length - 1)
+        focusFindMatch((base + delta + result.matches.length) % result.matches.length)
+      }, [activeIndex, findAt, findOptions, findQuery, focusFindMatch])
+
+      const replaceOne = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        const result = collectMatches(target.text, findQuery, findOptions)
+        if (result.matches.length === 0) return
+        const match = result.matches[Math.min(findAt, result.matches.length - 1)]
+        const next = `${target.text.slice(0, match.start)}${findReplacement}${target.text.slice(match.end)}`
+        updateActive({ text: next, dirty: next !== target.savedText })
+        updateCursor(next)
+        // Step past the text we just wrote so pressing Replace again advances to the
+        // next match instead of replacing the same spot forever.
+        const after = collectMatches(next, findQuery, findOptions)
+        const position = match.start + findReplacement.length
+        let nextIndex = after.matches.findIndex((item) => item.start >= position)
+        if (nextIndex < 0) nextIndex = 0
+        setFindAt(nextIndex)
+        const nextMatch = after.matches[nextIndex]
+        window.setTimeout(() => {
+          const area = textareaRef.current
+          if (area === null || area === undefined || typeof area.setSelectionRange !== 'function' || nextMatch === undefined) return
+          area.setSelectionRange(nextMatch.start, nextMatch.end)
+        }, 0)
+        flash(t('find.replacedOne'))
+      }, [activeIndex, findAt, findOptions, findQuery, findReplacement, flash, updateActive, updateCursor])
+
+      const replaceEvery = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        const result = collectMatches(target.text, findQuery, findOptions)
+        if (result.matches.length === 0) return
+        // A very large match set makes one synchronous rewrite a frozen panel; refuse
+        // instead of pretending the replace ran. Regular-expression replacements are
+        // always literal (no $1 expansion), which the UI title says.
+        if (result.overflow === true) {
+          flash(t('find.tooMany', { count: FIND_MATCH_LIMIT }))
+          return
+        }
+        let next = ''
+        let last = 0
+        for (const match of result.matches) {
+          next += `${target.text.slice(last, match.start)}${findReplacement}`
+          last = match.end
+        }
+        next += target.text.slice(last)
+        updateActive({ text: next, dirty: next !== target.savedText })
+        updateCursor(next)
+        setFindAt(0)
+        flash(t('find.replaced', { count: result.matches.length }))
+      }, [activeIndex, findOptions, findQuery, findReplacement, flash, updateActive, updateCursor])
+
+      // Typing or changing an option highlights the first match automatically. The
+      // effect deliberately ignores findOpen: reopening with F3 must keep its step.
+      useEffect(() => {
+        if (findOpen !== true || findQuery === '') return
+        focusFindMatch(0)
+      }, [findQuery, findCase, findWord, findRegex, focusFindMatch])
+
+      // Focus lands on the requested box (query or replace) when the bar opens.
+      useEffect(() => {
+        if (!findOpen) return undefined
+        const timer = window.setTimeout(() => {
+          const input = findFocus === 'replace' ? findReplaceRef.current : findInputRef.current
+          if (input && typeof input.focus === 'function') input.focus()
+        }, 0)
+        return () => window.clearTimeout(timer)
+      }, [findOpen, findFocus])
+
+      const openSearchResult = useCallback(async (result) => {
+        if (result === null || typeof result !== 'object' || typeof result.path !== 'string' || result.path === '') return
+        setSearchOpen(false)
+        const line = Number(result.line) || 1
+        const column = Number(result.column) || 1
+        setPendingJump({ path: result.path, line, column, name: null })
+        await openPath(result.path)
+      }, [openPath])
+
+      const handlePanelKeyDown = useCallback((event) => {
+        if (!event || typeof event.key !== 'string') return
+        const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
+        const source = event.target !== null && typeof event.target === 'object' ? event.target : null
+        const position = source !== null && typeof source.selectionStart === 'number' ? source.selectionStart : null
+        const selectionEnd = source !== null && typeof source.selectionEnd === 'number' ? source.selectionEnd : null
+        if (event.key === 'F12') {
+          prevent()
+          void goToDefinition(event)
+          return
+        }
+        if (event.key === 'F3') {
+          prevent()
+          if (findOpen !== true) setFindOpen(true)
+          findStep(event.shiftKey ? -1 : 1)
+          return
+        }
+        if (event.key === 'F5') {
+          prevent()
+          if (event.shiftKey) openTests()
+          else void runCurrent('file')
+          return
+        }
+        if (event.key === 'Escape' && findOpen === true) {
+          prevent()
+          closeFind()
+          return
+        }
+        const modifier = event.ctrlKey === true || event.metaKey === true
+        if (!modifier) return
+        const key = event.key.toLowerCase()
+        if (key === 's') {
+          prevent()
+          void saveActive(false)
+          return
+        }
+        if (key === 'f') {
+          prevent()
+          if (event.shiftKey) {
+            setFindOpen(false)
+            setSearchOpen(true)
+            return
+          }
+          openFindBar({ focus: 'query', start: position, end: selectionEnd })
+          return
+        }
+        if (key === 'h') {
+          prevent()
+          openFindBar({ focus: 'replace', start: position, end: selectionEnd })
+          return
+        }
+        if (key === 'p') {
+          prevent()
+          if (event.shiftKey) setCommandOpen((current) => !current)
+          else setQuickOpen((current) => !current)
+          return
+        }
+        if (key === 'w' && event.altKey) {
+          prevent()
+          closeTab(activeIndex)
+        }
+      }, [activeIndex, closeFind, closeTab, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -2704,6 +3233,13 @@ window.__ModuleLoader__.load({
           }, `🧪 ${t('run.test')}`),
           h('button', {
             type: 'button',
+            className: 'dsh-ce-btn dsh-ce-search-toggle',
+            title: t('search.hint'),
+            'aria-pressed': searchOpen,
+            onClick: () => setSearchOpen((current) => !current),
+          }, t('search.label')),
+          h('button', {
+            type: 'button',
             className: 'dsh-ce-btn',
             title: t('follow.hint'),
             'aria-pressed': follow,
@@ -2713,7 +3249,15 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-ce-body' },
           root === ''
             ? h('div', { className: 'dsh-ce-full' }, t('panel.noRoot'))
-            : h(TreePane, { root, activePath: active?.path ?? '', onOpen: (path) => void openPath(path), reloadToken }),
+            : h(TreePane, {
+              root,
+              activePath: active?.path ?? '',
+              onOpen: (path) => void openPath(path),
+              onRenamed: renameTabsForPath,
+              onDeleted: closeTabsForPath,
+              onOperationError: (message) => flash(message),
+              reloadToken,
+            }),
           h('div', { className: 'dsh-ce-main' },
             tabs.length > 0
               ? h('div', { className: 'dsh-ce-tabs', role: 'tablist' },
@@ -2762,6 +3306,32 @@ window.__ModuleLoader__.load({
               })
               : null,
             h('div', { className: 'dsh-ce-editor' },
+              findOpen
+                ? h(FindBar, {
+                  inputRef: findInputRef,
+                  replaceRef: findReplaceRef,
+                  query: findQuery,
+                  replacement: findReplacement,
+                  caseSensitive: findCase,
+                  wholeWord: findWord,
+                  regex: findRegex,
+                  overflow: findOverflow,
+                  invalid: findInvalid,
+                  focusTarget: findFocus,
+                  matchCount: findMatches.length,
+                  matchIndex: findPosition,
+                  onQuery: (value) => { setFindQuery(value); setFindAt(0) },
+                  onReplacement: setFindReplacement,
+                  onToggleCase: () => { setFindCase((current) => !current); setFindAt(0) },
+                  onToggleWord: () => { setFindWord((current) => !current); setFindAt(0) },
+                  onToggleRegex: () => { setFindRegex((current) => !current); setFindAt(0) },
+                  onNext: () => findStep(1),
+                  onPrev: () => findStep(-1),
+                  onReplace: replaceOne,
+                  onReplaceAll: replaceEvery,
+                  onClose: closeFind,
+                })
+                : null,
               active === null
                 ? h('div', { className: 'dsh-ce-full' }, t('panel.empty'))
                 : h(React.Fragment, null,
@@ -2904,6 +3474,7 @@ window.__ModuleLoader__.load({
                 })
                 : null,
               quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
+              searchOpen ? h(WorkspaceSearch, { root, onOpenResult: (result) => void openSearchResult(result), onClose: () => setSearchOpen(false) }) : null,
               commandOpen ? h(CommandPalette, {
                 commands,
                 inputRef: commandInputRef,
@@ -3140,6 +3711,229 @@ window.__ModuleLoader__.load({
             )),
           ),
         h('div', { className: 'dsh-ce-quick-hint' }, t('quick.hint')),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* In-file find bar                                                    */
+    /* ------------------------------------------------------------------ */
+
+    function FindBar({ inputRef, replaceRef, query, replacement, caseSensitive, wholeWord, regex, overflow, invalid, focusTarget, matchCount, matchIndex, onQuery, onReplacement, onToggleCase, onToggleWord, onToggleRegex, onNext, onPrev, onReplace, onReplaceAll, onClose }) {
+      const empty = matchCount === 0
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+          return
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          if (event.shiftKey) onPrev()
+          else onNext()
+        }
+      }
+      const count = empty ? '0/0' : `${matchIndex + 1}/${overflow ? `${FIND_MATCH_LIMIT}+` : matchCount}`
+      const literalTitle = t('find.literalReplace')
+      return h('div', {
+        className: 'dsh-ce-find',
+        role: 'search',
+        'aria-label': t('find.placeholder'),
+        'data-focus-target': focusTarget,
+      },
+        h('input', {
+          ref: inputRef,
+          className: 'dsh-ce-find-input dsh-ce-find-query',
+          value: query,
+          spellCheck: false,
+          placeholder: t('find.placeholder'),
+          'aria-label': t('find.placeholder'),
+          onChange: (event) => onQuery(event.target.value),
+          onKeyDown,
+        }),
+        h('span', { className: 'dsh-ce-find-count', 'aria-live': 'polite' }, count),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-prev', title: t('find.prev'), 'aria-label': t('find.prev'), disabled: empty, onClick: onPrev }, '↑'),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-next', title: t('find.next'), 'aria-label': t('find.next'), disabled: empty, onClick: onNext }, '↓'),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn dsh-ce-find-case',
+          title: t('find.case'),
+          'aria-label': t('find.case'),
+          'aria-pressed': caseSensitive,
+          'data-active': caseSensitive ? 'true' : undefined,
+          onClick: onToggleCase,
+        }, 'Aa'),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn dsh-ce-find-word',
+          title: t('find.wholeWord'),
+          'aria-label': t('find.wholeWord'),
+          'aria-pressed': wholeWord,
+          'data-active': wholeWord ? 'true' : undefined,
+          onClick: onToggleWord,
+        }, 'W'),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn dsh-ce-find-regex',
+          title: t('find.regex'),
+          'aria-label': t('find.regex'),
+          'aria-pressed': regex,
+          'data-active': regex ? 'true' : undefined,
+          onClick: onToggleRegex,
+        }, '.*'),
+        h('input', {
+          ref: replaceRef,
+          className: 'dsh-ce-find-input dsh-ce-find-replace',
+          value: replacement,
+          spellCheck: false,
+          title: literalTitle,
+          placeholder: t('find.replacePlaceholder'),
+          'aria-label': t('find.replacePlaceholder'),
+          onChange: (event) => onReplacement(event.target.value),
+          onKeyDown,
+        }),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-replace-one', title: literalTitle, disabled: empty, onClick: onReplace }, t('find.replace')),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-replace-all', title: literalTitle, disabled: empty, onClick: onReplaceAll }, t('find.replaceAll')),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-close', title: t('find.close'), 'aria-label': t('find.close'), onClick: onClose }, '×'),
+        overflow ? h('span', { className: 'dsh-ce-find-hint' }, t('find.tooMany', { count: FIND_MATCH_LIMIT })) : null,
+        invalid ? h('span', { className: 'dsh-ce-find-hint dsh-ce-find-bad' }, t('find.invalidRegex')) : null,
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Workspace search                                                    */
+    /* ------------------------------------------------------------------ */
+
+    function WorkspaceSearch({ root, onOpenResult, onClose }) {
+      const [query, setQuery] = useState('')
+      const [caseSensitive, setCaseSensitive] = useState(false)
+      const [wholeWord, setWholeWord] = useState(false)
+      const [state, setState] = useState({ loading: false, results: [], truncated: false, scanned: 0, error: null })
+      const inputRef = useRef(null)
+
+      useEffect(() => {
+        const timer = window.setTimeout(() => {
+          const input = inputRef.current
+          if (input && typeof input.focus === 'function') input.focus()
+        }, 0)
+        return () => window.clearTimeout(timer)
+      }, [])
+
+      const needle = query.trim()
+      useEffect(() => {
+        if (needle === '') {
+          setState({ loading: false, results: [], truncated: false, scanned: 0, error: null })
+          return undefined
+        }
+        let alive = true
+        setState((current) => ({ ...current, loading: true, error: null }))
+        const timer = window.setTimeout(async () => {
+          try {
+            const payload = await callApi('grep', {
+              method: 'POST',
+              body: { root, q: needle, caseSensitive: caseSensitive === true, wholeWord: wholeWord === true },
+            })
+            if (!alive) return
+            setState({
+              loading: false,
+              results: Array.isArray(payload?.results) ? payload.results : [],
+              truncated: payload?.truncated === true,
+              scanned: Number(payload?.scanned) || 0,
+              error: null,
+            })
+          } catch (error) {
+            if (!alive) return
+            setState({ loading: false, results: [], truncated: false, scanned: 0, error: errorText(error.code, error.message) })
+          }
+        }, 300)
+        return () => {
+          alive = false
+          window.clearTimeout(timer)
+        }
+      }, [root, needle, caseSensitive, wholeWord])
+
+      const groups = useMemo(() => {
+        const map = new Map()
+        for (const result of state.results) {
+          const path = typeof result?.path === 'string' ? result.path : ''
+          if (!map.has(path)) map.set(path, [])
+          map.get(path).push(result)
+        }
+        return [...map.entries()].map(([path, rows]) => ({ path, rows }))
+      }, [state.results])
+
+      const total = state.results.length
+      let body
+      if (needle === '') body = h('div', { className: 'dsh-ce-search-hint' }, t('search.empty'))
+      else if (state.loading) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.searching'))
+      else if (state.error !== null) body = h('div', { className: 'dsh-ce-search-bad', role: 'status' }, state.error)
+      else if (total === 0) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.noResults'))
+      else {
+        body = h('div', { className: 'dsh-ce-search-body', role: 'list' },
+          ...groups.flatMap((group) => [
+            h('div', { key: `file:${group.path}`, className: 'dsh-ce-search-file' }, `${group.path} (${group.rows.length})`),
+            ...group.rows.map((row, index) => h('button', {
+              key: `hit:${group.path}:${row.line}:${row.column}:${index}`,
+              type: 'button',
+              className: 'dsh-ce-search-row',
+              role: 'listitem',
+              title: `${row.path}:${row.line}:${row.column}`,
+              onClick: () => onOpenResult(row),
+            },
+              h('span', { className: 'dsh-ce-search-line' }, row.line),
+              h('span', { className: 'dsh-ce-search-text' }, row.text),
+            )),
+          ]),
+        )
+      }
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+          return
+        }
+        if (event.key === 'Enter' && state.results.length > 0) {
+          event.preventDefault()
+          onOpenResult(state.results[0])
+        }
+      }
+      return h('div', { className: 'dsh-ce-search', role: 'dialog', 'aria-label': t('search.title') },
+        h('div', { className: 'dsh-ce-search-head' },
+          h('span', { className: 'dsh-ce-search-title' }, t('search.title')),
+          h('span', { className: 'dsh-ce-search-count' }, needle === '' ? '' : t('search.count', { count: total })),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-search-case',
+            title: t('find.case'),
+            'aria-label': t('find.case'),
+            'aria-pressed': caseSensitive,
+            'data-active': caseSensitive ? 'true' : undefined,
+            onClick: () => setCaseSensitive((current) => !current),
+          }, 'Aa'),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-search-word',
+            title: t('find.wholeWord'),
+            'aria-label': t('find.wholeWord'),
+            'aria-pressed': wholeWord,
+            'data-active': wholeWord ? 'true' : undefined,
+            onClick: () => setWholeWord((current) => !current),
+          }, 'W'),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-search-close', title: t('panel.close'), onClick: onClose }, '×'),
+        ),
+        h('input', {
+          ref: inputRef,
+          className: 'dsh-ce-search-input',
+          value: query,
+          spellCheck: false,
+          placeholder: t('search.placeholder'),
+          'aria-label': t('search.placeholder'),
+          onChange: (event) => setQuery(event.target.value),
+          onKeyDown,
+        }),
+        state.truncated ? h('div', { className: 'dsh-ce-search-hint' }, t('search.truncated', { count: total })) : null,
+        body,
+        h('div', { className: 'dsh-ce-search-foot' }, t('search.hint')),
       )
     }
 
