@@ -37,6 +37,7 @@ const TREE = {
       { name: 'README.md', path: 'README.md', kind: 'file' },
       { name: 'script.py', path: 'script.py', kind: 'file' },
       { name: 'extra.py', path: 'extra.py', kind: 'file' },
+      { name: 'broken.py', path: 'broken.py', kind: 'file' },
     ],
   },
   src: { entries: [{ name: 'app.js', path: 'src/app.js', kind: 'file' }] },
@@ -46,8 +47,14 @@ const FILES = {
   'README.md': '# demo\n',
   'script.py': 'print("first")\n',
   'extra.py': 'print("extra")\n',
+  'broken.py': 'def f(:\n    pass\n',
 }
 const MTIMES = {}
+let selectedInterpreter = 'C:/py1/python.exe'
+const ENVS = [
+  { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312' },
+  { path: 'C:/py2/python.exe', version: '3.11.9', kind: 'venv', scope: 'workspace', label: '.venv' },
+]
 globalThis.fetch = async (url, options = {}) => {
   const parsed = new URL(url, 'http://127.0.0.1:57573/')
   const path = parsed.pathname
@@ -70,16 +77,39 @@ globalThis.fetch = async (url, options = {}) => {
     const payload = {
       code: 0,
       passed: true,
-      stdout: `hello run from ${body?.path}\n`,
+      stdout: body?.testId ? '1 passed\n' : `hello run from ${body?.path}\n`,
       stderr: '',
       durationMs: 12,
-      commandLine: `python ${body?.path}`,
+      commandLine: `python ${body?.path}${body?.testId ? `::${body.testId}` : ''}`,
       interpreter: 'python',
+      testId: body?.testId ?? null,
     }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
+  if (path.endsWith('/envs')) {
+    if (options.method === 'POST') {
+      ENVS.push({ path: 'C:/work/.venv/Scripts/python.exe', version: '3.12.10', kind: 'venv', scope: 'workspace', label: '.venv' })
+      selectedInterpreter = 'C:/work/.venv/Scripts/python.exe'
+    }
+    const payload = {
+      interpreters: ENVS.map((item) => ({ ...item, selected: item.path === selectedInterpreter })),
+      active: selectedInterpreter,
+      workspaceEnvs: ENVS.filter((item) => item.scope === 'workspace').map((item) => item.path),
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/tests')) {
+    const payload = { tests: [{ id: 'test_ok', name: 'test_ok', kind: 'function', line: 1 }], error: null }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/check')) {
+    const broken = body?.path === 'broken.py'
+    const payload = broken ? { ok: false, line: 2, column: null, message: 'invalid syntax' } : { ok: true, line: null, column: null, message: null }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
   if (path.endsWith('/config')) {
-    const payload = { interpreter: '', followChanges: true, timeoutMs: 120000, interpreterDetected: { command: 'python', version: '3.12.0' } }
+    if (options.method === 'POST' && body?.interpreter) selectedInterpreter = body.interpreter
+    const payload = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, interpreterDetected: { command: selectedInterpreter, version: '3.12.0' } }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
@@ -423,6 +453,38 @@ const diffView = find(dirtyTree, (element) => element.props?.className === 'dsh-
 check('diff view renders the new disk version', diffView.length === 1 && textOf(dirtyTree).includes('print(&quot;disk&quot;)') === false && textOf(dirtyTree).includes('disk'))
 const diffRows = find(dirtyTree, (element) => element.props?.className === 'dsh-ce-diff-row')
 check('diff marks added and removed lines', diffRows.some((row) => row.props['data-kind'] === 'add') && diffRows.some((row) => row.props['data-kind'] === 'del'), diffRows.map((row) => row.props['data-kind']).join(','))
+
+/* ---- interpreter picker -------------------------------------------------------- */
+let finalTree = await paint()
+const envButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-status-env')[0]
+check('status bar shows the interpreter', envButton !== undefined && labelOf(envButton).includes('3.12'), labelOf(envButton ?? {}))
+envButton?.props?.onClick?.()
+finalTree = await paint()
+const envRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-env-row')
+check('interpreter picker lists environments', envRows.length === 2, String(envRows.length))
+envRows[1]?.props?.onClick?.()
+finalTree = await paint()
+check('picking an environment saves it', calls.some((call) => call.path.endsWith('/config') && call.body?.interpreter === 'C:/py2/python.exe'))
+check('picker closes after picking', find(finalTree, (element) => element.props?.className === 'dsh-ce-envpick').length === 0)
+
+/* ---- test list and single test run ---------------------------------------------- */
+const testsButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行测试'))[0]
+testsButton?.props?.onClick?.()
+finalTree = await paint()
+const testRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-test-row')
+check('test list shows discovered tests', testRows.length === 1, testRows.map((row) => labelOf(row)).join('|'))
+const runOneButton = find(testRows[0] ?? {}, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行'))[0]
+runOneButton?.props?.onClick?.()
+finalTree = await paint()
+check('running one test posts its id', calls.some((call) => call.path.endsWith('/run') && call.body?.testId === 'test_ok'))
+check('test row is marked as passed', find(finalTree, (element) => element.props?.className === 'dsh-ce-test-state' && element.props['data-state'] === 'pass').length === 1)
+
+/* ---- syntax check banner -------------------------------------------------------- */
+const brokenRow = nodes3.find((element) => element.props.title === 'broken.py')
+brokenRow?.props?.onClick?.()
+finalTree = await paint()
+finalTree = await paint()
+check('syntax errors surface as a banner', labelOf(finalTree).includes('语法错误') && labelOf(finalTree).includes('第 2 行'), labelOf(finalTree).slice(0, 120))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

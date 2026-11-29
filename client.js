@@ -96,6 +96,28 @@ window.__ModuleLoader__.load({
       'diff.keepMine': '保留我的修改',
       'diff.close': '关闭差异',
       'diff.empty': '没有可显示的差异',
+      'env.label': 'Python 环境',
+      'env.select': '选择解释器',
+      'env.none': '未检测到解释器',
+      'env.manual': '输入解释器路径…',
+      'env.manualPrompt': '解释器绝对路径',
+      'env.create': '创建 .venv 虚拟环境',
+      'env.refresh': '刷新列表',
+      'env.creating': '正在创建 .venv…',
+      'env.created': '已创建并选用：{path}',
+      'env.selected': '已选用：{path}',
+      'env.hint': '点击切换 Python 解释器',
+      'env.kind.venv': '虚拟环境',
+      'env.kind.conda': 'conda',
+      'env.kind.global': '全局',
+      'env.kind.store': '应用商店',
+      'tests.tab': '测试',
+      'tests.empty': '当前文件没有发现测试',
+      'tests.loading': '正在发现测试…',
+      'tests.all': '运行全部',
+      'tests.run': '运行',
+      'check.failed': '语法错误',
+      'check.line': '第 {line} 行',
       'type.file': '文件',
       'error.outside-root': '路径超出了工作区范围',
       'error.not-found': '文件或目录不存在',
@@ -185,6 +207,28 @@ window.__ModuleLoader__.load({
       'diff.keepMine': 'Keep mine',
       'diff.close': 'Close diff',
       'diff.empty': 'No differences to show',
+      'env.label': 'Python environment',
+      'env.select': 'Select interpreter',
+      'env.none': 'No interpreter detected',
+      'env.manual': 'Enter interpreter path…',
+      'env.manualPrompt': 'Absolute interpreter path',
+      'env.create': 'Create .venv environment',
+      'env.refresh': 'Refresh list',
+      'env.creating': 'Creating .venv…',
+      'env.created': 'Created and selected: {path}',
+      'env.selected': 'Selected: {path}',
+      'env.hint': 'Click to switch the Python interpreter',
+      'env.kind.venv': 'Venv',
+      'env.kind.conda': 'conda',
+      'env.kind.global': 'Global',
+      'env.kind.store': 'Store',
+      'tests.tab': 'Tests',
+      'tests.empty': 'No tests found in this file',
+      'tests.loading': 'Discovering tests…',
+      'tests.all': 'Run all',
+      'tests.run': 'Run',
+      'check.failed': 'Syntax error',
+      'check.line': 'line {line}',
       'type.file': 'File',
       'error.outside-root': 'That path is outside the workspace',
       'error.not-found': 'That file or folder no longer exists',
@@ -738,10 +782,77 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ */
+    /* Environments and test list                                          */
+    /* ------------------------------------------------------------------ */
+
+    function kindLabel(kind) {
+      const key = `env.kind.${kind ?? 'global'}`
+      const label = t(key)
+      return label === key ? t('env.kind.global') : label
+    }
+
+    function EnvPicker({ envs, busy, error, onPick, onManual, onCreate, onRefresh, onClose }) {
+      const items = envs.interpreters ?? []
+      return h('div', { className: 'dsh-ce-envpick', role: 'dialog', 'aria-label': t('env.select') },
+        h('div', { className: 'dsh-ce-envpick-head' },
+          h('span', { className: 'dsh-ce-output-title' }, t('env.select')),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('diff.close')),
+        ),
+        h('div', { className: 'dsh-ce-env-list' },
+          items.length === 0
+            ? h('div', { className: 'dsh-ce-tree-msg' }, t('env.none'))
+            : items.map((item) => h('button', {
+              key: item.path,
+              type: 'button',
+              className: 'dsh-ce-env-row',
+              'data-active': item.selected ? 'true' : 'false',
+              title: item.path,
+              onClick: () => onPick(item.path),
+            },
+              h('span', { className: 'dsh-ce-env-main' },
+                h('span', { className: 'dsh-ce-menu-check' }, item.selected ? '✓' : ''),
+                h('span', null, `Python ${item.version}`),
+                h('span', { className: 'dsh-ce-env-version' }, kindLabel(item.kind)),
+              ),
+              h('span', { className: 'dsh-ce-env-path' }, item.path),
+            )),
+        ),
+        error !== null && error !== undefined ? h('div', { className: 'dsh-ce-tree-msg dsh-ce-output-bad' }, error) : null,
+        busy ? h('div', { className: 'dsh-ce-tree-msg' }, t('env.creating')) : null,
+        h('div', { className: 'dsh-ce-envpick-foot' },
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onManual }, t('env.manual')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onCreate, disabled: busy === true }, t('env.create')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRefresh }, t('env.refresh')),
+        ),
+      )
+    }
+
+    function TestList({ tests, onRun, onRunAll, running }) {
+      const items = tests.items ?? []
+      if (tests.loading === true) return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, t('tests.loading')))
+      if (items.length === 0) return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, tests.error ?? t('tests.empty')))
+      return h('div', { className: 'dsh-ce-tests' },
+        h('div', { className: 'dsh-ce-tests-head' },
+          h('span', null, `${items.length} ${t('tests.tab')}`),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: running === true, onClick: onRunAll }, t('tests.all')),
+        ),
+        ...items.map((item) => h('div', { key: item.id, className: 'dsh-ce-test-row' },
+          h('span', { className: 'dsh-ce-test-state', 'data-state': item.status ?? 'idle' },
+            item.status === 'pass' ? '✓' : item.status === 'fail' ? '✗' : item.status === 'running' ? '●' : '○'),
+          h('span', { className: 'dsh-ce-test-name', title: item.id, onClick: () => onRun(item.id) }, item.name),
+          h('span', { className: 'dsh-ce-test-line' }, item.line ? `:${item.line}` : ''),
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: running === true, onClick: () => onRun(item.id) }, t('tests.run')),
+        )),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Run output                                                          */
     /* ------------------------------------------------------------------ */
 
-    function OutputPanel({ output, onClose, onRunAgain }) {
+    function OutputPanel({ output, tests, activeTab, onTab, onRunTest, onRunAll, onClose, onRunAgain }) {
       const { result, error, running, mode, path } = output
       const body = running
         ? t('run.running')
@@ -759,7 +870,10 @@ window.__ModuleLoader__.load({
       const failed = result !== null && result !== undefined && result.error !== 'pytest-missing' && (result.passed === false || (result.code !== 0 && result.code !== null))
       return h('div', { className: 'dsh-ce-output' },
         h('div', { className: 'dsh-ce-output-head' },
-          h('span', { className: 'dsh-ce-output-title' }, mode === 'test' ? t('run.test') : t('run.label')),
+          h('span', { className: 'dsh-ce-output-tabs' },
+            h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'output' ? 'true' : undefined, onClick: () => onTab('output') }, t('run.output')),
+            h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'tests' ? 'true' : undefined, onClick: () => onTab('tests') }, `${t('tests.tab')}${(tests?.items ?? []).length > 0 ? ` ${tests.items.length}` : ''}`),
+          ),
           h('span', null, fileName(path)),
           running ? h('span', null, t('run.running')) : null,
           result === null || result === undefined || running
@@ -772,10 +886,12 @@ window.__ModuleLoader__.load({
                   : t('run.exit', { code: result.code })),
           result === null || result === undefined || running ? null : h('span', null, t('run.duration', { ms: result.durationMs })),
           h('span', { className: 'dsh-ce-output-spacer' }),
-          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
+          mode === 'test' || activeTab === 'tests' ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAll, disabled: running === true }, t('tests.all')) : h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('run.close')),
         ),
-        h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
+        activeTab === 'tests'
+          ? h(TestList, { tests: tests ?? { items: [] }, onRun: onRunTest, onRunAll, running })
+          : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
       )
     }
 
@@ -888,6 +1004,31 @@ window.__ModuleLoader__.load({
 .dsh-ce-diff-text{white-space:pre-wrap;word-break:break-word}
 .dsh-ce-diff-row[data-kind='add'] .dsh-ce-diff-sign{color:var(--dsw-alias-state-success-primary)}
 .dsh-ce-diff-row[data-kind='del'] .dsh-ce-diff-sign{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-status-env{border:none;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer;padding:0 4px;border-radius:4px;white-space:nowrap}
+.dsh-ce-status-env:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-envpick{position:absolute;left:10px;right:10px;top:8px;z-index:24;display:flex;flex-direction:column;max-height:72%;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.26);overflow:hidden}
+.dsh-ce-envpick-head{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:11.5px}
+.dsh-ce-env-list{overflow:auto;min-height:0;padding:2px 0}
+.dsh-ce-env-row{display:flex;flex-direction:column;gap:1px;width:100%;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;padding:5px 10px;cursor:pointer}
+.dsh-ce-env-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-env-row[data-active='true']{background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-env-main{display:flex;align-items:center;gap:6px;font-size:12px}
+.dsh-ce-env-version{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-env-path{font-size:10.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-envpick-foot{display:flex;gap:6px;padding:6px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
+.dsh-ce-output-tabs{display:flex;gap:2px;align-items:center}
+.dsh-ce-output-tab{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;padding:2px 8px;border-radius:5px;cursor:pointer}
+.dsh-ce-output-tab[data-active='true']{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-tests{flex:1;min-height:0;overflow:auto;padding:2px 0}
+.dsh-ce-tests-head{display:flex;align-items:center;gap:8px;padding:3px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-test-row{display:flex;align-items:center;gap:8px;padding:3px 10px;font-size:11.5px}
+.dsh-ce-test-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-test-state{width:12px;flex:none;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-test-state[data-state='pass']{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-test-state[data-state='fail']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-test-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.dsh-ce-test-line{color:var(--dsw-alias-label-secondary);font-size:10.5px}
+.dsh-ce-syntax{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11.5px;color:var(--dsw-alias-state-error-primary);background:rgba(248,81,73,.12);border-bottom:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1175,6 +1316,12 @@ window.__ModuleLoader__.load({
       const [follow, setFollow] = useState(true)
       const [watchState, setWatchState] = useState('idle')
       const [toast, setToast] = useState('')
+      const [envs, setEnvs] = useState({ interpreters: [], active: null })
+      const [envPicker, setEnvPicker] = useState(false)
+      const [envBusy, setEnvBusy] = useState(false)
+      const [envError, setEnvError] = useState(null)
+      const [tests, setTests] = useState({ path: '', items: [], loading: false, error: null })
+      const [outputTab, setOutputTab] = useState('output')
       const savingRef = useRef(new Set())
       const changeRef = useRef(null)
       const quickInputRef = useRef(null)
@@ -1324,6 +1471,7 @@ window.__ModuleLoader__.load({
             eol: target.eol,
             diff: null,
           })
+          if (/\.py$/i.test(target.path)) void checkTab(target.path)
           setStatus({ kind: 'saved', message: t('panel.saved') })
           window.setTimeout(() => setStatus((current) => (current.kind === 'saved' ? { kind: 'idle', message: null } : current)), 1600)
         } catch (error) {
@@ -1411,6 +1559,119 @@ window.__ModuleLoader__.load({
           setOutput({ open: true, running: false, mode, path: target.path, result: null, error: errorText(error.code, error.message) })
         }
       }, [activeIndex, root, saveActive])
+
+      const patchTab = useCallback((path, patch) => {
+        setTabs((current) => current.map((tab) => (tab.path === path ? { ...tab, ...patch } : tab)))
+      }, [])
+
+      const checkTab = useCallback(async (path) => {
+        if (!/\.py$/i.test(path)) return
+        try {
+          const result = await callApi('check', { method: 'POST', body: { root, path } })
+          patchTab(path, { syntax: result })
+        } catch (error) {
+          /* a syntax check is best effort */
+        }
+      }, [root, patchTab])
+
+      const loadEnvs = useCallback(async () => {
+        try {
+          const result = await callApi('envs', { params: { root } })
+          setEnvs({ interpreters: result.interpreters ?? [], active: result.active ?? null })
+          setEnvError(null)
+          return result
+        } catch (error) {
+          setEnvError(errorText(error.code, error.message))
+          return null
+        }
+      }, [root])
+
+      useEffect(() => {
+        if (root !== '') void loadEnvs()
+      }, [root, loadEnvs])
+
+      const pickEnv = useCallback(async (path) => {
+        try {
+          await callApi('config', { method: 'POST', body: { interpreter: path } })
+          await loadEnvs()
+          setEnvPicker(false)
+          flash(t('env.selected', { path: fileName(path) }))
+        } catch (error) {
+          setEnvError(errorText(error.code, error.message))
+        }
+      }, [flash, loadEnvs])
+
+      const createVenv = useCallback(async () => {
+        setEnvBusy(true)
+        setEnvError(null)
+        try {
+          const result = await callApi('envs', { method: 'POST', body: { root, name: '.venv' } })
+          setEnvs({ interpreters: result.interpreters ?? [], active: result.active ?? null })
+          setEnvPicker(false)
+          flash(t('env.created', { path: '.venv' }))
+        } catch (error) {
+          setEnvError(errorText(error.code, error.message))
+        } finally {
+          setEnvBusy(false)
+        }
+      }, [flash, root])
+
+      const manualEnv = useCallback(() => {
+        const value = window.prompt(t('env.manualPrompt'), envs.active ?? '')
+        if (typeof value === 'string' && value.trim() !== '') void pickEnv(value.trim())
+      }, [envs.active, pickEnv])
+
+      const loadTests = useCallback(async (path) => {
+        if (!/\.py$/i.test(path)) {
+          setTests({ path, items: [], loading: false, error: null })
+          return
+        }
+        setTests({ path, items: [], loading: true, error: null })
+        try {
+          const result = await callApi('tests', { params: { root, path } })
+          setTests({
+            path,
+            items: (result.tests ?? []).map((item) => ({ ...item, status: 'idle' })),
+            loading: false,
+            error: result.error ?? null,
+          })
+        } catch (error) {
+          setTests({ path, items: [], loading: false, error: errorText(error.code, error.message) })
+        }
+      }, [root])
+
+      const openTests = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || !/\.py$/i.test(target.path)) return
+        setOutput((current) => ({ ...current, open: true }))
+        setOutputTab('tests')
+        void loadTests(target.path)
+      }, [activeIndex, loadTests])
+
+      const runTest = useCallback(async (id) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        setTests((current) => ({
+          ...current,
+          items: current.items.map((item) => (item.id === id ? { ...item, status: 'running' } : item)),
+        }))
+        setOutput({ open: true, running: true, mode: 'test', path: target.path, result: null, error: null })
+        setOutputTab('tests')
+        try {
+          const result = await callApi('run', { method: 'POST', body: { root, path: target.path, testId: id } })
+          setOutput({ open: true, running: false, mode: 'test', path: target.path, result, error: null })
+          setTests((current) => ({
+            ...current,
+            items: current.items.map((item) => (item.id === id ? { ...item, status: result.passed ? 'pass' : 'fail' } : item)),
+          }))
+        } catch (error) {
+          setOutput({ open: true, running: false, mode: 'test', path: target.path, result: null, error: errorText(error.code, error.message) })
+          setTests((current) => ({
+            ...current,
+            items: current.items.map((item) => (item.id === id ? { ...item, status: 'fail' } : item)),
+          }))
+        }
+      }, [activeIndex, root])
 
       // Follow-along: a change stream from the Host opens or refreshes the file,
       // the same way an agent's edit lands in an editor tab.
@@ -1504,7 +1765,8 @@ window.__ModuleLoader__.load({
           if (!container || !target || typeof container.contains !== 'function' || !container.contains(target)) return
           if (event.key === 'F5') {
             event.preventDefault()
-            void runCurrent(event.shiftKey ? 'test' : 'file')
+            if (event.shiftKey) openTests()
+            else void runCurrent('file')
             return
           }
           const modifier = event.ctrlKey || event.metaKey
@@ -1527,7 +1789,19 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-      }, [activeIndex, closeTab, runCurrent, saveActive])
+      }, [activeIndex, closeTab, openTests, runCurrent, saveActive])
+
+      // Python files get their test list and a syntax check whenever they open,
+      // reload or save.
+      useEffect(() => {
+        const path = tabs[activeIndex]?.path
+        if (typeof path === 'string' && /\.py$/i.test(path)) void loadTests(path)
+      }, [activeIndex, tabs.length, loadTests])
+
+      useEffect(() => {
+        const tab = tabs[activeIndex]
+        if (tab && /\.py$/i.test(tab.path)) void checkTab(tab.path)
+      }, [activeIndex, tabs[activeIndex]?.mtimeMs, checkTab])
 
       useEffect(() => {
         if (!quickOpen) return undefined
@@ -1601,7 +1875,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-ce-btn',
             disabled: active === null || !/\.py$/i.test(active.path),
             title: t('run.testHint'),
-            onClick: () => void runCurrent('test'),
+            onClick: openTests,
           }, `🧪 ${t('run.test')}`),
           h('button', {
             type: 'button',
@@ -1667,6 +1941,13 @@ window.__ModuleLoader__.load({
                       h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-btn-primary', onClick: () => void saveActive(true) }, t('panel.staleOverwrite')),
                     )
                     : null,
+                  active.syntax !== null && active.syntax !== undefined && active.syntax.ok === false
+                    ? h('div', { className: 'dsh-ce-syntax', role: 'status' },
+                      h('span', null, t('check.failed')),
+                      active.syntax.line ? h('span', null, t('check.line', { line: active.syntax.line })) : null,
+                      h('span', null, active.syntax.message ?? ''),
+                    )
+                    : null,
                   active.diff !== null && active.diff !== undefined
                     ? h(DiffView, {
                       diff: active.diff,
@@ -1705,8 +1986,25 @@ window.__ModuleLoader__.load({
               output.open
                 ? h(OutputPanel, {
                   output,
+                  tests,
+                  activeTab: outputTab,
+                  onTab: setOutputTab,
+                  onRunTest: (id) => void runTest(id),
+                  onRunAll: () => void runCurrent('test'),
                   onClose: () => setOutput((current) => ({ ...current, open: false })),
                   onRunAgain: () => void runCurrent(output.mode),
+                })
+                : null,
+              envPicker
+                ? h(EnvPicker, {
+                  envs,
+                  busy: envBusy,
+                  error: envError,
+                  onPick: (path) => void pickEnv(path),
+                  onManual: manualEnv,
+                  onCreate: () => void createVenv(),
+                  onRefresh: () => void loadEnvs(),
+                  onClose: () => setEnvPicker(false),
                 })
                 : null,
               quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
@@ -1721,6 +2019,14 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'dsh-ce-status' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-status-env',
+            title: t('env.hint'),
+            onClick: () => { setEnvPicker((current) => !current); void loadEnvs() },
+          }, envs.interpreters.length === 0
+            ? t('env.none')
+            : `🐍 ${(envs.interpreters.find((item) => item.path === envs.active) ?? envs.interpreters[0]).version}`),
           active === null ? t('panel.empty') : `${active.path}`,
           h('span', { className: 'dsh-ce-status-spacer' }),
           watchState === 'error' ? h('span', { className: 'dsh-ce-output-bad' }, t('watch.error')) : null,

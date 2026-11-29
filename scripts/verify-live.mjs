@@ -88,6 +88,22 @@ await Promise.race([watching, new Promise((resolve) => setTimeout(resolve, 5000)
 watchController.abort()
 check('live: watch stream reports the change', events.some((event) => event.path === '_ce_live/watch.txt'), JSON.stringify(events.slice(0, 2)))
 
+/* environments, tests and syntax through the running plugin */
+const envs = await api(`/envs?root=${encodeURIComponent(ROOT)}`)
+check('live: envs lists interpreters', envs.status === 200 && (envs.body?.interpreters ?? []).length >= 1, `${(envs.body?.interpreters ?? []).length} candidates, active ${envs.body?.active}`)
+
+writeFileSync(join(DIR, 'test_live.py'), 'import unittest\n\nclass Sample(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, 1)\n\nif __name__ == "__main__":\n    unittest.main()\n', 'utf8')
+writeFileSync(join(DIR, 'bad.py'), 'def f(:\n    pass\n', 'utf8')
+
+const tests = await api(`/tests?root=${encodeURIComponent(ROOT)}&path=_ce_live/test_live.py`)
+check('live: tests discovered', tests.status === 200 && (tests.body?.tests ?? []).some((item) => item.id === 'Sample.test_ok'), JSON.stringify(tests.body?.tests))
+
+const single = await api('/run', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/test_live.py', testId: 'Sample.test_ok' }) })
+check('live: one test runs', single.status === 200 && single.body?.passed === true, `runner ${single.body?.runner} code ${single.body?.code}`)
+
+const bad = await api('/check', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/bad.py' }) })
+check('live: syntax error located', bad.status === 200 && bad.body?.ok === false && bad.body?.line === 1, `line ${bad.body?.line} ${bad.body?.message}`)
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

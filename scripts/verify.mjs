@@ -24,6 +24,7 @@ writeFileSync(join(root, 'demo.py'), 'import sys\nprint("hello from python")\npr
 writeFileSync(join(root, 'test_sample.py'), 'def test_ok():\n    assert 1 + 1 == 2\n')
 writeFileSync(join(root, 'test_unittest.py'), 'import unittest\n\nclass Sample(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n\nif __name__ == "__main__":\n    unittest.main()\n')
 writeFileSync(join(root, 'watch_me.txt'), 'one\n')
+writeFileSync(join(root, 'broken.py'), 'def f(:\n    pass\n')
 
 /* keep plugin settings out of the real profile */
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-ce-home-'))
@@ -186,6 +187,29 @@ writeFileSync(join(root, 'watch_me.txt'), 'two\n')
 await Promise.race([watchPromise, new Promise((resolve) => setTimeout(resolve, 4000))])
 watchController.abort()
 check('watch: streams a change for the written file', watchEvents.some((event) => event.path === 'watch_me.txt'), JSON.stringify(watchEvents))
+
+/* ---- environments, tests and syntax checks ----------------------------------- */
+const envs = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
+const interpreters = envs.json?.interpreters ?? []
+check('envs: lists interpreters with versions', envs.status === 200 && interpreters.length >= 1 && interpreters.every((item) => typeof item.version === 'string' && item.path !== ''), `${interpreters.length} candidates`)
+check('envs: picks an active interpreter', typeof envs.json?.active === 'string' && envs.json.active !== '', envs.json?.active)
+
+const tests = await call(`/plugins/dsh-code-editor/tests?root=${encodeURIComponent(root)}&path=test_unittest.py`)
+const testIds = (tests.json?.tests ?? []).map((item) => item.id)
+check('tests: discovers unittest methods', tests.status === 200 && testIds.includes('Sample.test_ok'), testIds.join(','))
+
+const single = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: 'test_unittest.py', testId: 'Sample.test_ok' } })
+check('tests: runs one test by id', single.status === 200 && single.json?.passed === true, `runner ${single.json?.runner} code ${single.json?.code}`)
+
+const syntaxBad = await call('/plugins/dsh-code-editor/check', { method: 'POST', body: { root, path: 'broken.py' } })
+check('check: reports a syntax error with a line', syntaxBad.status === 200 && syntaxBad.json?.ok === false && syntaxBad.json.line >= 1, JSON.stringify({ line: syntaxBad.json?.line, message: syntaxBad.json?.message }))
+const syntaxGood = await call('/plugins/dsh-code-editor/check', { method: 'POST', body: { root, path: 'demo.py' } })
+check('check: accepts valid syntax', syntaxGood.status === 200 && syntaxGood.json?.ok === true)
+
+const created2 = await call('/plugins/dsh-code-editor/envs', { method: 'POST', body: { root, name: '.venv' } })
+const workspaceEnvs = created2.json?.workspaceEnvs ?? []
+check('envs: creates a workspace virtual environment', created2.status === 200 && workspaceEnvs.length === 1, String(created2.json?.created ?? created2.json?.message ?? '').slice(0, 120))
+check('envs: the new environment is selected', created2.json?.active === workspaceEnvs[0])
 
 dispose()
 await new Promise((resolve) => server.close(resolve))

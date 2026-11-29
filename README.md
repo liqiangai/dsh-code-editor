@@ -16,8 +16,11 @@
 - **新建文件**：工具栏「新建文件」，输入相对路径即可创建并打开。
 - **跟随打开（类似 VS Code Agent）**：Host 监听工作区变化并通过 SSE 推送；外部/会话改动文件时，编辑器自动打开新文件、刷新未修改的标签，正在编辑的标签则标记冲突并可一键看差异。
 - **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
-- **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`；`🧪 运行测试`（`Shift+F5`）用 pytest，未安装 pytest 时对 unittest 文件回退为直接运行。
-- **输出面板**：显示命令行、退出码、耗时与 stdout/stderr，失败行标红。
+- **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`；`🧪 运行测试`（`Shift+F5`）打开测试列表，可单个运行或运行全部。
+- **Python 环境选择**：状态栏显示当前解释器（`🐍 3.12.10`），点击弹出解释器列表（工作区 venv / conda / 全局 / PATH），可切换、手输路径或一键创建 `.venv`。
+- **测试发现**：用 Python `ast` 解析当前文件的 `test*` 函数/方法，列出名称与行号；pytest 可用时用 pytest，否则回退 `unittest`。
+- **语法检查**：打开/保存 `.py` 后编译校验，出错时在编辑器顶部显示「第 N 行：消息」。
+- **输出面板**：显示命令行、退出码、耗时与 stdout/stderr，失败行标红；带「输出 / 测试」两个标签。
 
 ## 安装
 
@@ -41,16 +44,18 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 2. 文件树默认是当前会话的工作目录；顶部可切换成其他绝对路径。
 3. 点文件打开标签；`Ctrl/Cmd+S` 保存，`Ctrl/Cmd+P` 快速打开。
 4. 活动标签上的 `⌄` 切换查看方式：Markdown 编辑器 / 文本编辑器 / Markdown 预览（预览仅 Markdown 文件提供）。
-5. 打开 `.py` 后点 `▶ 运行` 或按 `F5`；测试文件点 `🧪 运行测试` 或按 `Shift+F5`。
-6. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
+5. 打开 `.py` 后点 `▶ 运行` 或按 `F5`；点 `🧪 运行测试` 或按 `Shift+F5` 打开测试列表，单个运行或「运行全部」。
+6. 点状态栏的 `🐍 版本号` 切换解释器：列表含工作区 `.venv`/`venv`、conda（base 与 envs）、全局安装与 PATH；底部可「输入解释器路径…」「创建 .venv 虚拟环境」「刷新列表」。
+7. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
 
 ### 运行/测试行为
 
-- 解释器：优先用插件设置里的路径；否则依次探测 `python3`、`python`、`%LOCALAPPDATA%\Programs\Python\Python3*\python.exe`、`C:\Python3*\python.exe`，并跳过 Microsoft Store 的 `WindowsApps` 别名。可用 `POST /config {"interpreter": "..."}` 固定。
+- 解释器：`/envs` 探测并缓存 60 秒；设置里固定的路径优先，其次工作区 venv、PATH、`%LOCALAPPDATA%\Programs\Python\Python3*`、`C:\Python3*`、miniconda/anaconda，跳过 Microsoft Store 的 `WindowsApps` 别名（会拉起商店）。
+- 创建 `.venv`：用当前解释器执行 `python -m venv .venv`，完成后自动写入设置并刷新列表。
 - 运行前若标签有未保存修改会先保存，保证跑的是磁盘上的内容。
-- 测试：优先 `python -m pytest -q <file>`；pytest 未安装时，若文件含 `unittest` 则直接运行该文件，否则返回 `pytest-missing` 并给出安装命令。
-- 单次运行有 120 秒上限（可在 `/config` 调 `timeoutMs`），超时会结束子进程；输出上限 512 KB。
-- 输出不进入 DSH 终端面板，而是在编辑器内输出面板显示；这是有意的取舍（不需要占用 Session 终端，也不影响 Agent 的终端状态）。
+- 测试：pytest 可用时用 `python -m pytest -q <file>` / `<file>::<Class>::<test>`；否则 `python -m unittest`（单测用 `module.Class.test`）；两者都不可用时给出 `pytest-missing` 提示。
+- 单次运行 120 秒上限（`/config` 的 `timeoutMs`），超时会结束子进程；输出上限 512 KB。
+- 输出不进入 DSH 终端面板，而是在编辑器内输出面板显示；这是有意的取舍（不占用 Session 终端，也不影响 Agent 的终端状态）。
 
 ## 使用的 DSH 扩展点
 
@@ -73,18 +78,36 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 原子保存，mtime 不匹配返回 409 `stale` |
 | GET | `/search?root=&q=` | 有界遍历的快速打开（最多 8000 个文件） |
 | GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
-| POST | `/run` | `{ root, path, mode: "file"\|"test" }` 执行 Python，返回 `code/stdout/stderr/durationMs/timedOut/commandLine` |
+| GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
+| POST | `/run` | `{ root, path, mode: "file"\|"test" }` 或 `{ testId }` 执行 Python/单个测试，返回 `code/stdout/stderr/durationMs/commandLine` |
+| GET | `/tests?root=&path=` | 用 `ast` 列出文件内的 `test*` 函数/方法（名称、行号） |
+| POST | `/check` | `{ root, path }` 编译校验，返回 `{ ok, line, message }` |
 | GET | `/watch?root=` | SSE：`data: {"path","kind","at"}`，跳过 `node_modules`/`.git`/`.venv` 等，120ms 去抖 + 20s 心跳 |
 
-错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`。
+错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`、`env-exists`、`env-create-failed`。
 带 `Origin` 头的跨站 POST 会被拒绝，第三方网页无法借这个接口改写你的文件或执行代码。
+
+## Python Extension Pack 对照
+
+| VS Code / Python 扩展功能 | 本插件 | 说明 |
+| --- | --- | --- |
+| Select Interpreter（状态栏切换） | ✅ | `/envs` 探测 venv/conda/全局/PATH，可手输路径 |
+| Create Environment（venv） | ✅ | `python -m venv .venv` 后自动选中 |
+| Run Python File | ✅ | `python -u <file>`，先保存，输出面板 |
+| Test Explorer（pytest / unittest） | ✅ | `ast` 发现测试，单测用 `file::Class::test` 或 `module.Class.test` |
+| Syntax diagnostics | ⚠️ 部分 | 仅编译级语法检查（`compile`），没有 Pylance 类型检查 |
+| IntelliSense / Pylance | ❌ | 需要 LSP 服务与 Pylance 二进制，未移植 |
+| Debug（debugpy + DAP） | ❌ | 需要 DAP 会话与调试 UI，未移植 |
+| Jupyter / 交互窗口 | ❌ | 未移植 |
+| Formatting / Linting（black、ruff） | ❌ | 未移植；可后续按需接入外部命令 |
+| Install packages / requirements | ❌ | 未移植（避免擅自改环境） |
 
 ## 设计来源：VS Code 的对应实现
 
 用 REA 对**本机安装的 VS Code** 取了证，而不是凭印象设计：
 
 - `Code.exe`（Electron 43 系，`sha256:163a7899…`）的 fuse 状态：`RunAsNode`、`EnableNodeOptionsEnvironmentVariable`、`EnableNodeCliInspectArguments` 开启，`EnableEmbeddedAsarIntegrityValidation` 与 `OnlyLoadAppFromAsar` 关闭——说明它允许 `ELECTRON_RUN_AS_NODE` 方式加载内部脚本，可用同一套 Electron 运行时读它的 `resources/app` 代码。
-- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → 等待 500ms 轮询」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`。
+- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → 等待 500ms 轮询」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`；解释器选择走 `python.setInterpreter` 与 `python-envs` 的环境列表。
 - 打开文件的语义来自安装包内的 `vscode.d.ts`：`window.showTextDocument(document, { viewColumn, preserveFocus, preview, selection })`——`preserveFocus` 决定「后台打开」，`viewColumn` 决定落点。本插件照此实现：跟随打开不抢焦点，冲突时保留原标签内容并可对比。
 
 没有直接照搬的部分：VS Code 把运行结果放进集成终端；本插件把输出放进编辑器内输出面板（不占用 DSH 的 Session 终端，也不干扰 Agent 的终端状态）。整份 VS Code workbench（25 MB）没有做全量逆向，只对扩展与 API 语义取证。
@@ -92,10 +115,10 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 ## 验证
 
 ```bash
-node scripts/verify.mjs                     # 33 项：文件接口 + 配置 + 真实 Python 执行 + SSE 变化流
-node scripts/test-client.mjs                # 37 项：无头渲染（注册/树/编辑/高亮/查看方式/运行面板/跟随打开/差异）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 7 条路由注册与释放
-node scripts/verify-live.mjs                # 8 项：对运行中的网关做真实读写（可用第二个参数指定端口）
+node scripts/verify.mjs                     # 41 项：文件接口 + 配置 + 真实 Python 执行 + 环境/测试/语法 + SSE
+node scripts/test-client.mjs                # 45 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境选择/测试/语法）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 10 条路由注册与释放
+node scripts/verify-live.mjs                # 15 项：对运行中的网关做真实读写、执行、环境/测试/语法与变化流
 node scripts/verify.mjs http://127.0.0.1:63060   # 附带真实网关探测
 ```
 
@@ -103,7 +126,7 @@ node scripts/verify.mjs http://127.0.0.1:63060   # 附带真实网关探测
 
 - 右侧栏 body 与 title 两个键控槽位都出现 `dsh-code-editor` 且 active（标签类型与面板已挂载）；
 - 真实网关 `/file` 读写、原子保存、`409 stale` 冲突、新建文件、列目录、`403 outside-root` 穿越拒绝全部通过（`scripts/verify-live.mjs`）。
-- 真实 Python 3.12.10 上：脚本退出码 3 与 stderr 捕获、unittest 文件回退执行、`pytest-missing` 提示、非 `.py` 拒绝、SSE 收到 `watch_me.txt` 变更。
+- 真实 Python 3.12.10 上：脚本退出码 3 与 stderr 捕获、`python -m venv .venv` 创建、单测发现与运行、语法错误定位、`pytest-missing` 提示、非 `.py` 拒绝、SSE 收到变更。
 
 **已知限制**：
 
@@ -114,6 +137,7 @@ node scripts/verify.mjs http://127.0.0.1:63060   # 附带真实网关探测
 - 二进制文件（含图片）不提供「预览」查看方式；查看方式菜单目前仅覆盖 Markdown。
 - Python 执行使用 Host 的 `child_process`（不是 `ctx.subprocess`），因此不受 DSH 沙箱策略约束；只运行用户明确点击的文件。
 - 运行输出面板不流式输出，完成后一次性显示。
+- IntelliSense、类型检查、调试器、Jupyter、格式化均未移植（见上表），不要期望达到 Pylance 的体验。
 
 ## 目录
 
@@ -123,6 +147,8 @@ lib/routes.js       同源 HTTP 接口 + SSE 变化流
 lib/files.js        列目录 / 读文件 / 原子保存 / 快速打开
 lib/paths.js        root 校验与路径包含
 lib/exec.js         解释器探测 / 命令组装 / Python 子进程执行
+lib/envs.js         Python 环境发现与 .venv 创建
+lib/tests.js        测试发现 / 单测执行 / 语法检查
 lib/settings.js     插件设置（解释器、跟随开关、超时）
 client.js           浏览器半：标签类型、面板、文件树、编辑器、高亮、查看方式、Markdown 预览、跟随打开、差异、运行输出、快速打开
 cordis.patch.yml    bundle 补丁
