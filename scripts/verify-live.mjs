@@ -104,6 +104,24 @@ check('live: one test runs', single.status === 200 && single.body?.passed === tr
 const bad = await api('/check', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/bad.py' }) })
 check('live: syntax error located', bad.status === 200 && bad.body?.ok === false && bad.body?.line === 1, `line ${bad.body?.line} ${bad.body?.message}`)
 
+const lint = await api('/lint', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/lint.py', text: 'import os\nprint("x")\n' }) })
+const lintCodes = (lint.body?.diagnostics ?? []).map((item) => item.code)
+check('live: ruff reports diagnostics', lint.status === 200 && lint.body?.available === true && lintCodes.includes('F401'), `${lint.body?.version ?? 'unavailable'} ${lintCodes.join(',')}`)
+
+const formatted = await api('/format', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/fmt.py', text: 'x=1\n' }) })
+check('live: ruff formats the buffer', formatted.status === 200 && formatted.body?.ok === true && formatted.body?.text === 'x = 1\n', JSON.stringify(formatted.body?.text))
+
+const streamResponse = await fetch(`${GATEWAY}/plugins/dsh-code-editor/run/stream`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ root: ROOT, path: '_ce_live/live.py' }),
+})
+const streamText = await streamResponse.text()
+const streamEvents = streamText.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+const streamed = streamEvents.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+const streamDone = streamEvents.find((event) => event.type === 'done')
+check('live: streamed run emits chunks then the result', streamed.includes('live python') && streamDone?.code === 2, `${streamEvents.length} events`)
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

@@ -211,6 +211,34 @@ const workspaceEnvs = created2.json?.workspaceEnvs ?? []
 check('envs: creates a workspace virtual environment', created2.status === 200 && workspaceEnvs.length === 1, String(created2.json?.created ?? created2.json?.message ?? '').slice(0, 120))
 check('envs: the new environment is selected', created2.json?.active === workspaceEnvs[0])
 
+/* ---- ruff lint and format ------------------------------------------------------ */
+const lint = await call('/plugins/dsh-code-editor/lint', {
+  method: 'POST',
+  body: { root, path: 'lint_me.py', text: 'import os\nprint("x")\n' },
+})
+const codes = (lint.json?.diagnostics ?? []).map((item) => item.code)
+check('lint: ruff reports unused imports', lint.status === 200 && lint.json?.available === true && codes.includes('F401'), `${lint.json?.version ?? 'unavailable'} ${codes.join(',')}`)
+check('lint: diagnostics carry a line', (lint.json?.diagnostics ?? []).some((item) => item.line === 1))
+
+const format = await call('/plugins/dsh-code-editor/format', {
+  method: 'POST',
+  body: { root, path: 'fmt_me.py', text: 'x=1\n' },
+})
+check('format: ruff reformats the buffer', format.status === 200 && format.json?.ok === true && format.json?.text === 'x = 1\n', JSON.stringify(format.json?.text))
+
+/* ---- streaming run ------------------------------------------------------------- */
+const streamResponse = await fetch(`${origin}/plugins/dsh-code-editor/run/stream`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', origin },
+  body: JSON.stringify({ root, path: 'demo.py' }),
+})
+const streamText = await streamResponse.text()
+const streamEvents = streamText.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+const streamOut = streamEvents.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+const streamDone = streamEvents.find((event) => event.type === 'done')
+check('stream: outputs stdout chunks before the result', streamOut.includes('hello from python'), `${streamEvents.length} events`)
+check('stream: final event carries the exit code', streamDone !== undefined && streamDone.code === 3, JSON.stringify(streamDone ?? null))
+
 dispose()
 await new Promise((resolve) => server.close(resolve))
 check('routes: disposed', routes.size === 0)

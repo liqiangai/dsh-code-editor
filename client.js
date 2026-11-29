@@ -116,6 +116,16 @@ window.__ModuleLoader__.load({
       'tests.loading': '正在发现测试…',
       'tests.all': '运行全部',
       'tests.run': '运行',
+      'problems.tab': '问题',
+      'problems.empty': '没有发现问题',
+      'problems.unavailable': '未安装 ruff，无法检查',
+      'problems.count': '{count}',
+      'format.label': '格式化',
+      'format.done': '已格式化（记得保存）',
+      'format.same': '无需格式化',
+      'format.unavailable': '未安装 ruff，无法格式化',
+      'run.cancel': '停止',
+      'run.cancelled': '已停止',
       'check.failed': '语法错误',
       'check.line': '第 {line} 行',
       'type.file': '文件',
@@ -227,6 +237,16 @@ window.__ModuleLoader__.load({
       'tests.loading': 'Discovering tests…',
       'tests.all': 'Run all',
       'tests.run': 'Run',
+      'problems.tab': 'Problems',
+      'problems.empty': 'No problems found',
+      'problems.unavailable': 'ruff is not installed; nothing to check with',
+      'problems.count': '{count}',
+      'format.label': 'Format',
+      'format.done': 'Formatted (remember to save)',
+      'format.same': 'Already formatted',
+      'format.unavailable': 'ruff is not installed; cannot format',
+      'run.cancel': 'Stop',
+      'run.cancelled': 'Stopped',
       'check.failed': 'Syntax error',
       'check.line': 'line {line}',
       'type.file': 'File',
@@ -852,10 +872,35 @@ window.__ModuleLoader__.load({
     /* Run output                                                          */
     /* ------------------------------------------------------------------ */
 
-    function OutputPanel({ output, tests, activeTab, onTab, onRunTest, onRunAll, onClose, onRunAgain }) {
-      const { result, error, running, mode, path } = output
+    function ProblemList({ problems, onJump }) {
+      if (problems.available === false) {
+        return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, t('problems.unavailable')))
+      }
+      const items = problems.items ?? []
+      if (items.length === 0) {
+        return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, problems.error ?? t('problems.empty')))
+      }
+      return h('div', { className: 'dsh-ce-tests' },
+        ...items.map((item, index) => h('button', {
+          key: `${item.code ?? 'x'}:${index}`,
+          type: 'button',
+          className: 'dsh-ce-problem-row',
+          title: item.message,
+          onClick: () => onJump(item.line, item.column),
+        },
+          h('span', { className: 'dsh-ce-problem-line' }, item.line ?? ''),
+          h('span', { className: 'dsh-ce-problem-code' }, item.code ?? ''),
+          h('span', { className: 'dsh-ce-problem-msg' }, item.message),
+          item.fixable === true ? h('span', { className: 'dsh-ce-problem-fix' }, 'fix') : null,
+        )),
+      )
+    }
+
+    function OutputPanel({ output, tests, problems, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onClose, onRunAgain }) {
+      const { result, error, running, mode, path, live } = output
+      const problemCount = (problems?.items ?? []).length
       const body = running
-        ? t('run.running')
+        ? (typeof live === 'string' && live !== '' ? live : t('run.running'))
         : error !== null && error !== undefined
           ? error
           : result === null
@@ -866,6 +911,7 @@ window.__ModuleLoader__.load({
               result?.error === 'pytest-missing' ? (result.message ?? '') : '',
               result?.stdout ?? '',
               result?.stderr ?? '',
+              result !== null && result !== undefined && result.stdout === undefined && result.stderr === undefined && result.error !== 'pytest-missing' ? (live ?? '') : '',
             ].filter((part) => typeof part === 'string' && part !== '').join('\n') || t('run.empty')
       const failed = result !== null && result !== undefined && result.error !== 'pytest-missing' && (result.passed === false || (result.code !== 0 && result.code !== null))
       return h('div', { className: 'dsh-ce-output' },
@@ -873,6 +919,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-ce-output-tabs' },
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'output' ? 'true' : undefined, onClick: () => onTab('output') }, t('run.output')),
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'tests' ? 'true' : undefined, onClick: () => onTab('tests') }, `${t('tests.tab')}${(tests?.items ?? []).length > 0 ? ` ${tests.items.length}` : ''}`),
+            h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'problems' ? 'true' : undefined, onClick: () => onTab('problems') }, `${t('problems.tab')}${problemCount > 0 ? ` ${problemCount}` : ''}`),
           ),
           h('span', null, fileName(path)),
           running ? h('span', null, t('run.running')) : null,
@@ -881,17 +928,24 @@ window.__ModuleLoader__.load({
             : h('span', { className: failed ? 'dsh-ce-output-bad' : 'dsh-ce-output-ok' },
               result.error === 'pytest-missing'
                 ? 'pytest'
-                : result.code === null || result.timedOut === true
-                  ? t('run.timeout')
-                  : t('run.exit', { code: result.code })),
+                : result.cancelled === true
+                  ? t('run.cancelled')
+                  : result.code === null || result.timedOut === true
+                    ? t('run.timeout')
+                    : t('run.exit', { code: result.code })),
           result === null || result === undefined || running ? null : h('span', null, t('run.duration', { ms: result.durationMs })),
           h('span', { className: 'dsh-ce-output-spacer' }),
+          running
+            ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onCancel }, t('run.cancel'))
+            : null,
           mode === 'test' || activeTab === 'tests' ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAll, disabled: running === true }, t('tests.all')) : h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('run.close')),
         ),
         activeTab === 'tests'
           ? h(TestList, { tests: tests ?? { items: [] }, onRun: onRunTest, onRunAll, running })
-          : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
+          : activeTab === 'problems'
+            ? h(ProblemList, { problems: problems ?? { items: [] }, onJump })
+            : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
       )
     }
 
@@ -1029,6 +1083,12 @@ window.__ModuleLoader__.load({
 .dsh-ce-test-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .dsh-ce-test-line{color:var(--dsw-alias-label-secondary);font-size:10.5px}
 .dsh-ce-syntax{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11.5px;color:var(--dsw-alias-state-error-primary);background:rgba(248,81,73,.12);border-bottom:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
+.dsh-ce-problem-row{display:flex;align-items:baseline;gap:8px;width:100%;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;padding:3px 10px;cursor:pointer}
+.dsh-ce-problem-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-problem-line{width:32px;flex:none;text-align:right;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
+.dsh-ce-problem-code{flex:none;min-width:44px;color:var(--dsw-alias-state-warn-primary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
+.dsh-ce-problem-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-problem-fix{flex:none;color:var(--dsw-alias-brand-primary);font-size:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1322,6 +1382,8 @@ window.__ModuleLoader__.load({
       const [envError, setEnvError] = useState(null)
       const [tests, setTests] = useState({ path: '', items: [], loading: false, error: null })
       const [outputTab, setOutputTab] = useState('output')
+      const runAbortRef = useRef(null)
+      const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
       const changeRef = useRef(null)
       const quickInputRef = useRef(null)
@@ -1551,14 +1613,72 @@ window.__ModuleLoader__.load({
         const target = tabsRef.current[activeIndex]
         if (!target || !/\.py$/i.test(target.path)) return
         if (target.dirty) await saveActive(false)
-        setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null })
+        setOutputTab('output')
+        if (mode === 'test') {
+          setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null, live: '' })
+          try {
+            const result = await callApi('run', { method: 'POST', body: { root, path: target.path, mode } })
+            setOutput({ open: true, running: false, mode, path: target.path, result, error: null, live: '' })
+          } catch (error) {
+            setOutput({ open: true, running: false, mode, path: target.path, result: null, error: errorText(error.code, error.message), live: '' })
+          }
+          return
+        }
+        const controller = new AbortController()
+        runAbortRef.current = controller
+        setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null, live: '' })
+        let live = ''
         try {
-          const result = await callApi('run', { method: 'POST', body: { root, path: target.path, mode } })
-          setOutput({ open: true, running: false, mode, path: target.path, result, error: null })
+          const response = await fetch(endpoint('run/stream'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+            body: JSON.stringify({ root, path: target.path }),
+            signal: controller.signal,
+          })
+          if (!response.ok || response.body === null) throw new Error(`HTTP ${response.status}`)
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ''
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            let index = buffer.indexOf('\n')
+            while (index >= 0) {
+              const line = buffer.slice(0, index).trim()
+              buffer = buffer.slice(index + 1)
+              index = buffer.indexOf('\n')
+              if (line === '') continue
+              let event
+              try {
+                event = JSON.parse(line)
+              } catch {
+                continue
+              }
+              if (event.type === 'stdout' || event.type === 'stderr') {
+                live += event.text
+                const snapshot = live
+                setOutput((current) => (current.running ? { ...current, live: snapshot } : current))
+              } else if (event.type === 'done') {
+                setOutput({ open: true, running: false, mode, path: target.path, result: event, error: event.error === 'no-interpreter' ? t('error.no-interpreter') : null, live })
+              }
+            }
+          }
         } catch (error) {
-          setOutput({ open: true, running: false, mode, path: target.path, result: null, error: errorText(error.code, error.message) })
+          if (error?.name === 'AbortError') {
+            setOutput((current) => ({ ...current, running: false, live: current.live ?? '', error: t('run.cancelled') }))
+          } else {
+            setOutput({ open: true, running: false, mode, path: target.path, result: null, error: errorText(error?.code, error?.message), live: '' })
+          }
+        } finally {
+          if (runAbortRef.current === controller) runAbortRef.current = null
         }
       }, [activeIndex, root, saveActive])
+
+      const cancelRun = useCallback(() => {
+        runAbortRef.current?.abort()
+      }, [])
 
       const patchTab = useCallback((path, patch) => {
         setTabs((current) => current.map((tab) => (tab.path === path ? { ...tab, ...patch } : tab)))
@@ -1573,6 +1693,72 @@ window.__ModuleLoader__.load({
           /* a syntax check is best effort */
         }
       }, [root, patchTab])
+
+      const lintTab = useCallback(async (path, text) => {
+        if (!/\.py$/i.test(path)) return
+        try {
+          const result = await callApi('lint', { method: 'POST', body: { root, path, text } })
+          patchTab(path, {
+            problems: {
+              items: result.diagnostics ?? [],
+              available: result.available !== false,
+              error: result.error ?? null,
+            },
+          })
+        } catch (error) {
+          patchTab(path, { problems: { items: [], available: true, error: errorText(error.code, error.message) } })
+        }
+      }, [root, patchTab])
+
+      const formatCurrent = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || !/\.py$/i.test(target.path)) return
+        try {
+          const result = await callApi('format', { method: 'POST', body: { root, path: target.path, text: target.text } })
+          if (result.available === false) {
+            flash(t('format.unavailable'))
+            return
+          }
+          if (result.ok === false) {
+            flash(result.error ?? t('error.generic'))
+            return
+          }
+          if (result.changed === true) {
+            updateActive({ text: result.text, dirty: result.text !== target.savedText })
+            flash(t('format.done'))
+          } else {
+            flash(t('format.same'))
+          }
+        } catch (error) {
+          flash(errorText(error.code, error.message))
+        }
+      }, [activeIndex, flash, root, updateActive])
+
+      const openProblems = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        setOutput((current) => ({ ...current, open: true }))
+        setOutputTab('problems')
+        if (/\.py$/i.test(target.path)) void lintTab(target.path, target.text)
+      }, [activeIndex, lintTab])
+
+      const jumpTo = useCallback((line, column) => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || typeof line !== 'number') return
+        const lines = target.text.split('\n')
+        const row = Math.max(0, Math.min(line - 1, lines.length - 1))
+        let offset = 0
+        for (let index = 0; index < row; index += 1) offset += lines[index].length + 1
+        offset += Math.max(0, (column ?? 1) - 1)
+        if (target.mode !== MODE_CODE) updateActive({ mode: MODE_CODE })
+        window.setTimeout(() => {
+          const area = textareaRef.current
+          if (!area || typeof area.focus !== 'function' || typeof area.setSelectionRange !== 'function') return
+          area.focus()
+          area.setSelectionRange(offset, offset)
+          area.scrollTop = Math.max(0, row * 20 - 60)
+        }, 0)
+      }, [activeIndex, updateActive])
 
       const loadEnvs = useCallback(async () => {
         try {
@@ -1803,6 +1989,16 @@ window.__ModuleLoader__.load({
         if (tab && /\.py$/i.test(tab.path)) void checkTab(tab.path)
       }, [activeIndex, tabs[activeIndex]?.mtimeMs, checkTab])
 
+      // Lint the buffer shortly after typing stops, like an editor's on-type diagnostics.
+      useEffect(() => {
+        const tab = tabs[activeIndex]
+        if (!tab || !/\.py$/i.test(tab.path)) return undefined
+        if (lintTimer.current !== 0) window.clearTimeout(lintTimer.current)
+        const timer = window.setTimeout(() => { void lintTab(tab.path, tab.text) }, 700)
+        lintTimer.current = timer
+        return () => window.clearTimeout(timer)
+      }, [activeIndex, tabs[activeIndex]?.text, lintTab])
+
       useEffect(() => {
         if (!quickOpen) return undefined
         const timer = window.setTimeout(() => quickInputRef.current?.focus(), 0)
@@ -1863,6 +2059,20 @@ window.__ModuleLoader__.load({
           }, t('panel.reset')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: root === '' || active === null, onClick: () => void saveActive(false) }, t('panel.save')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            disabled: active === null || !/\.py$/i.test(active.path),
+            title: 'ruff format',
+            onClick: () => void formatCurrent(),
+          }, t('format.label')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            disabled: active === null || !/\.py$/i.test(active.path),
+            title: t('problems.tab'),
+            onClick: openProblems,
+          }, `${t('problems.tab')}${(active?.problems?.items ?? []).length > 0 ? ` ${active.problems.items.length}` : ''}`),
           h('button', {
             type: 'button',
             className: 'dsh-ce-btn',
@@ -1987,10 +2197,13 @@ window.__ModuleLoader__.load({
                 ? h(OutputPanel, {
                   output,
                   tests,
+                  problems: active?.problems ?? { items: [], available: true, error: null },
                   activeTab: outputTab,
                   onTab: setOutputTab,
                   onRunTest: (id) => void runTest(id),
                   onRunAll: () => void runCurrent('test'),
+                  onCancel: cancelRun,
+                  onJump: jumpTo,
                   onClose: () => setOutput((current) => ({ ...current, open: false })),
                   onRunAgain: () => void runCurrent(output.mode),
                 })

@@ -1,4 +1,4 @@
-// Load the Host half the way the loader does: import index.js and run apply()
+﻿// Load the Host half the way the loader does: import index.js and run apply()
 // against a stub context, then check that the four routes were registered.
 import { createServer } from 'node:http'
 
@@ -33,7 +33,7 @@ const ctx = {
 try {
   module_.apply(ctx)
   check('apply() ran without throwing', true)
-  check('routes registered', routes.size === 10, `${routes.size}: ${[...routes.keys()].join(',')}`)
+  check('routes registered', routes.size === 13, `${routes.size}: ${[...routes.keys()].join(',')}`)
   check('effect labelled', effects.length >= 1, effects.join(','))
 
   const server = createServer((req, res) => {
@@ -54,3 +54,4 @@ try {
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1
+

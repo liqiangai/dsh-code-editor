@@ -73,6 +73,14 @@ globalThis.fetch = async (url, options = {}) => {
     const ok = FILES[key] !== undefined
     return { ok, status: ok ? 200 : 404, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
+  if (path.endsWith('/run/stream')) {
+    const lines = [
+      JSON.stringify({ type: 'start', commandLine: 'python script.py' }),
+      JSON.stringify({ type: 'stdout', text: 'hello run from script.py\n' }),
+      JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py' }),
+    ].join('\n') + '\n'
+    return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+  }
   if (path.endsWith('/run')) {
     const payload = {
       code: 0,
@@ -105,6 +113,21 @@ globalThis.fetch = async (url, options = {}) => {
   if (path.endsWith('/check')) {
     const broken = body?.path === 'broken.py'
     const payload = broken ? { ok: false, line: 2, column: null, message: 'invalid syntax' } : { ok: true, line: null, column: null, message: null }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/lint')) {
+    const payload = {
+      available: true,
+      version: '0.17.6',
+      diagnostics: body?.path === 'script.py'
+        ? [{ code: 'F401', message: '`os` imported but unused', line: 1, column: 8, fixable: true }]
+        : [],
+      error: null,
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/format')) {
+    const payload = { available: true, ok: true, text: 'print("first")\n', changed: true }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/config')) {
@@ -485,6 +508,31 @@ brokenRow?.props?.onClick?.()
 finalTree = await paint()
 finalTree = await paint()
 check('syntax errors surface as a banner', labelOf(finalTree).includes('语法错误') && labelOf(finalTree).includes('第 2 行'), labelOf(finalTree).slice(0, 120))
+
+/* ---- ruff diagnostics and formatting -------------------------------------------- */
+const scriptTab2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-tab' && element.props.title === 'script.py')[0]
+scriptTab2?.props?.onClick?.()
+finalTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 900))
+finalTree = await paint()
+const problemsButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
+check('lint badge shows on the toolbar', problemsButton !== undefined && labelOf(problemsButton).includes('1'), labelOf(problemsButton ?? {}))
+problemsButton?.props?.onClick?.()
+finalTree = await paint()
+const problemRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-problem-row')
+check('problems tab lists ruff diagnostics', problemRows.length === 1 && labelOf(problemRows[0]).includes('F401'), problemRows.map((row) => labelOf(row)).join('|'))
+problemRows[0]?.props?.onClick?.()
+await new Promise((resolve) => nativeSetTimeout(resolve, 20))
+
+const closeDiffButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('关闭差异'))[0]
+check('diff can be closed from the diff view', closeDiffButton !== undefined)
+closeDiffButton?.props?.onClick?.()
+finalTree = await paint()
+
+const formatButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('格式化'))[0]
+formatButton?.props?.onClick?.()
+finalTree = await paint()
+check('format applies the formatted buffer', find(finalTree, (element) => element.type === 'textarea' && element.props.value === 'print("first")\n').length === 1, labelOf(finalTree).slice(0, 80))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1
