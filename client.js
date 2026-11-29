@@ -97,8 +97,15 @@ window.__ModuleLoader__.load({
       'diff.close': '关闭差异',
       'diff.empty': '没有可显示的差异',
       'env.label': 'Python 环境',
-      'env.select': '选择解释器',
+      'env.select': '选择 Python 环境',
       'env.none': '未检测到解释器',
+      'env.count': '共 {count} 个',
+      'env.sectionWorkspace': '工作区环境（推荐）',
+      'env.sectionConda': 'Conda 环境',
+      'env.sectionUv': 'uv 管理的 Python',
+      'env.sectionGlobal': '全局安装',
+      'env.sectionStore': 'Microsoft Store',
+      'env.recommended': '推荐',
       'env.manual': '输入解释器路径…',
       'env.manualPrompt': '解释器绝对路径',
       'env.create': '创建 .venv 虚拟环境',
@@ -136,6 +143,8 @@ window.__ModuleLoader__.load({
       'launch.envPrompt': '环境变量（每行 KEY=VALUE）',
       'launch.saved': '运行参数已保存',
       'launch.from': '来自 {file}',
+      'launch.interpreter': '运行解释器',
+      'launch.pickInterpreter': '选择 Python 环境…',
       'run.cancel': '停止',
       'run.cancelled': '已停止',
       'check.failed': '语法错误',
@@ -230,8 +239,15 @@ window.__ModuleLoader__.load({
       'diff.close': 'Close diff',
       'diff.empty': 'No differences to show',
       'env.label': 'Python environment',
-      'env.select': 'Select interpreter',
+      'env.select': 'Select Python environment',
       'env.none': 'No interpreter detected',
+      'env.count': '{count} found',
+      'env.sectionWorkspace': 'Workspace environments (recommended)',
+      'env.sectionConda': 'Conda environments',
+      'env.sectionUv': 'uv-managed Pythons',
+      'env.sectionGlobal': 'Global installs',
+      'env.sectionStore': 'Microsoft Store',
+      'env.recommended': 'recommended',
       'env.manual': 'Enter interpreter path…',
       'env.manualPrompt': 'Absolute interpreter path',
       'env.create': 'Create .venv environment',
@@ -269,6 +285,8 @@ window.__ModuleLoader__.load({
       'launch.envPrompt': 'Environment variables (one KEY=VALUE per line)',
       'launch.saved': 'Run parameters saved',
       'launch.from': 'From {file}',
+      'launch.interpreter': 'Interpreter',
+      'launch.pickInterpreter': 'Select a Python environment…',
       'run.cancel': 'Stop',
       'run.cancelled': 'Stopped',
       'check.failed': 'Syntax error',
@@ -874,16 +892,30 @@ window.__ModuleLoader__.load({
 
     function EnvPicker({ envs, busy, error, onPick, onManual, onCreate, onRefresh, onClose }) {
       const items = envs.interpreters ?? []
+      const sections = [
+        { id: 'workspace', key: 'env.sectionWorkspace', items: items.filter((item) => item.scope === 'workspace') },
+        { id: 'conda', key: 'env.sectionConda', items: items.filter((item) => item.kind === 'conda') },
+        { id: 'uv', key: 'env.sectionUv', items: items.filter((item) => item.kind === 'uv') },
+        {
+          id: 'global',
+          key: 'env.sectionGlobal',
+          items: items.filter((item) => item.scope !== 'workspace' && item.kind !== 'conda' && item.kind !== 'uv' && item.kind !== 'store'),
+        },
+        { id: 'store', key: 'env.sectionStore', items: items.filter((item) => item.kind === 'store') },
+      ].filter((section) => section.items.length > 0)
       return h('div', { className: 'dsh-ce-envpick', role: 'dialog', 'aria-label': t('env.select') },
         h('div', { className: 'dsh-ce-envpick-head' },
-          h('span', { className: 'dsh-ce-output-title' }, t('env.select')),
+          h('span', { className: 'dsh-ce-envpick-title' }, t('env.select')),
+          h('span', { className: 'dsh-ce-env-count' }, t('env.count', { count: items.length })),
           h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRefresh }, t('env.refresh')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('diff.close')),
         ),
         h('div', { className: 'dsh-ce-env-list' },
-          items.length === 0
-            ? h('div', { className: 'dsh-ce-tree-msg' }, t('env.none'))
-            : items.map((item) => h('button', {
+          items.length === 0 ? h('div', { className: 'dsh-ce-tree-msg' }, t('env.none')) : null,
+          ...sections.flatMap((section) => [
+            h('div', { key: `sec:${section.id}`, className: 'dsh-ce-env-section' }, t(section.key)),
+            ...section.items.map((item) => h('button', {
               key: item.path,
               type: 'button',
               className: 'dsh-ce-env-row',
@@ -893,18 +925,22 @@ window.__ModuleLoader__.load({
             },
               h('span', { className: 'dsh-ce-env-main' },
                 h('span', { className: 'dsh-ce-menu-check' }, item.selected ? '✓' : ''),
-                h('span', null, `Python ${item.version}`),
-                h('span', { className: 'dsh-ce-env-version' }, kindLabel(item.kind)),
+                h('span', { className: 'dsh-ce-env-name' }, item.label),
+                h('span', { className: 'dsh-ce-env-version' }, `Python ${item.version}`),
+                item.recommended === true ? h('span', { className: 'dsh-ce-env-badge' }, t('env.recommended')) : null,
+                h('span', { className: 'dsh-ce-env-kind' }, kindLabel(item.kind)),
               ),
-              h('span', { className: 'dsh-ce-env-path' }, item.path),
+              h('span', { className: 'dsh-ce-env-path' }, item.detail || item.path),
             )),
+          ]),
         ),
         error !== null && error !== undefined ? h('div', { className: 'dsh-ce-tree-msg dsh-ce-output-bad' }, error) : null,
         busy ? h('div', { className: 'dsh-ce-tree-msg' }, t('env.creating')) : null,
         h('div', { className: 'dsh-ce-envpick-foot' },
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onManual }, t('env.manual')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onCreate, disabled: busy === true }, t('env.create')),
-          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRefresh }, t('env.refresh')),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('span', { className: 'dsh-ce-env-foot-hint' }, t('env.hint')),
         ),
       )
     }
@@ -1144,6 +1180,17 @@ window.__ModuleLoader__.load({
 .dsh-ce-env-main{display:flex;align-items:center;gap:6px;font-size:12px}
 .dsh-ce-env-version{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-env-path{font-size:10.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-envpick-title{font-size:13px;font-weight:600}
+.dsh-ce-env-count{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-env-section{padding:6px 10px 2px;font-size:11px;color:var(--dsw-alias-label-secondary);letter-spacing:.02em}
+.dsh-ce-env-row{padding:4px 10px 6px;gap:2px}
+.dsh-ce-env-name{font-size:12.5px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-env-version{font-size:11px;color:var(--dsw-alias-label-secondary);margin-left:0}
+.dsh-ce-env-kind{font-size:10.5px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;padding:0 4px;margin-left:auto}
+.dsh-ce-env-badge{font-size:10px;color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-brand-primary);border-radius:2px;padding:0 4px}
+.dsh-ce-env-foot-hint{font-size:11px;color:var(--dsw-alias-label-secondary);align-self:center}
+.dsh-ce-menu-grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-menu-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-envpick-foot{display:flex;gap:6px;padding:6px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
 .dsh-ce-output-tabs{display:flex;gap:2px;align-items:center}
 .dsh-ce-output-tab{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;padding:2px 8px;border-radius:5px;cursor:pointer}
@@ -1754,6 +1801,7 @@ window.__ModuleLoader__.load({
           env: options.env ?? stored.env,
           ...(typeof options.program === 'string' ? { program: options.program } : {}),
           ...(typeof options.cwd === 'string' ? { cwd: options.cwd } : {}),
+          ...(typeof options.interpreter === 'string' && options.interpreter !== '' ? { interpreter: options.interpreter } : {}),
         }
         if (mode === 'test') {
           setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null, live: '' })
@@ -1918,6 +1966,7 @@ window.__ModuleLoader__.load({
           args: config.args ?? [],
           env: config.env ?? {},
           cwd: config.cwd,
+          ...(typeof config.interpreter === 'string' && config.interpreter !== '' ? { interpreter: config.interpreter } : {}),
         })
       }, [activeIndex, root, runCurrent])
 
@@ -2447,6 +2496,26 @@ window.__ModuleLoader__.load({
               launchMenu === null
                 ? null
                 : h('ul', { className: 'dsh-ce-menu', role: 'menu', style: { left: launchMenu.left, top: launchMenu.top } },
+                  h('li', { role: 'none' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-ce-menu-row',
+                      title: t('env.hint'),
+                      onClick: () => {
+                        setLaunchMenu(null)
+                        setEnvPicker(true)
+                        void loadEnvs()
+                      },
+                    },
+                      h('span', { className: 'dsh-ce-menu-check' }, '🐍'),
+                      h('span', { className: 'dsh-ce-menu-grow' },
+                        `${t('launch.interpreter')}: ${(() => {
+                          const activeEnv = envs.interpreters.find((item) => item.path === envs.active) ?? envs.interpreters[0]
+                          return activeEnv === undefined ? t('env.none') : `Python ${activeEnv.version}`
+                        })()}`),
+                      h('span', { className: 'dsh-ce-menu-hint' }, t('launch.pickInterpreter')),
+                    ),
+                  ),
                   h('li', { role: 'none' }, h('button', { type: 'button', className: 'dsh-ce-menu-row', onClick: () => { setLaunchMenu(null); void runCurrent('file') } },
                     h('span', { className: 'dsh-ce-menu-check' }),
                     h('span', null, t('launch.plain')),

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
+import { collectCandidates } from '../lib/envs.js'
 
 let failures = 0
 const check = (label, condition, detail = '') => {
@@ -39,7 +40,8 @@ writeFileSync(join(root, '.vscode', 'launch.json'), `{
       "env": { "DEMO_ENV": "42" },
       "console": "integratedTerminal"
     },
-    { "name": "Ignored", "type": "node", "program": "app.js" }
+    { "name": "Ignored", "type": "node", "program": "app.js" },
+    { "name": "Pinned", "type": "python", "program": "\${workspaceFolder}/demo.py", "python": "\${env:DSH_CE_TEST_PYTHON}", "args": [] }
   ]
 }
 `)
@@ -254,8 +256,19 @@ check('quickfix: remaining diagnostics are empty', (fix.json?.diagnostics ?? [])
 
 const launch = await call(`/plugins/dsh-code-editor/launch?root=${encodeURIComponent(root)}&path=demo.py`)
 const launchConfigs = launch.json?.configs ?? []
-check('launch: reads .vscode/launch.json with comments', launch.status === 200 && launch.json?.found === true && launchConfigs.length === 1, JSON.stringify(launchConfigs.map((item) => item.name)))
+check('launch: reads .vscode/launch.json with comments', launch.status === 200 && launch.json?.found === true && launchConfigs.length === 2, JSON.stringify(launchConfigs.map((item) => item.name)))
 check('launch: resolves the workspace folder and args', launchConfigs[0]?.program?.endsWith('demo.py') && launchConfigs[0]?.args?.includes('--flag') && launchConfigs[0]?.env?.DEMO_ENV === '42', JSON.stringify(launchConfigs[0] ?? null))
+
+process.env.DSH_CE_TEST_PYTHON = config.json?.interpreterDetected?.command ?? ''
+const pinned = await call(`/plugins/dsh-code-editor/launch?root=${encodeURIComponent(root)}&path=demo.py`)
+const pinnedConfig = (pinned.json?.configs ?? []).find((item) => item.name === 'Pinned')
+check('launch: resolves ${env:...} in the python field', pinnedConfig?.interpreter === process.env.DSH_CE_TEST_PYTHON && pinnedConfig?.interpreter !== '', JSON.stringify(pinnedConfig?.interpreter))
+
+const pinnedRun = await call('/plugins/dsh-code-editor/run', {
+  method: 'POST',
+  body: { root, path: 'demo.py', interpreter: pinnedConfig?.interpreter },
+})
+check('run: a configuration can pin its own interpreter', pinnedRun.status === 200 && pinnedRun.json?.interpreter === pinnedConfig?.interpreter, JSON.stringify(pinnedRun.json?.interpreter))
 
 const argsRun = await call('/plugins/dsh-code-editor/run', {
   method: 'POST',
@@ -281,6 +294,29 @@ const streamOut = streamEvents.filter((event) => event.type === 'stdout').map((e
 const streamDone = streamEvents.find((event) => event.type === 'done')
 check('stream: outputs stdout chunks before the result', streamOut.includes('hello from python'), `${streamEvents.length} events`)
 check('stream: final event carries the exit code', streamDone !== undefined && streamDone.code === 3, JSON.stringify(streamDone ?? null))
+
+/* ---- environment discovery rules ---------------------------------------------- */
+const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))
+const condaBase = join(fakeHome, 'anaconda3')
+const demoEnv = join(condaBase, 'envs', 'demo')
+const uvDir = join(fakeHome, 'uv', 'python', 'cpython-3.13.4')
+mkdirSync(demoEnv, { recursive: true })
+mkdirSync(uvDir, { recursive: true })
+writeFileSync(join(condaBase, 'python.exe'), '')
+writeFileSync(join(demoEnv, 'python.exe'), '')
+writeFileSync(join(uvDir, 'python.exe'), '')
+mkdirSync(join(fakeHome, '.conda'), { recursive: true })
+writeFileSync(join(fakeHome, '.conda', 'environments.txt'), `${condaBase}\n${demoEnv}\n`)
+const discovered = collectCandidates(root, {
+  home: fakeHome,
+  localAppData: '',
+  appData: fakeHome,
+  drives: [],
+  platform: 'win32',
+})
+check('envs: conda base is discovered from environments.txt', discovered.some((item) => item.path === join(condaBase, 'python.exe') && item.kind === 'conda' && item.scope === 'base'), discovered.map((item) => item.path).join('|').slice(0, 160))
+check('envs: conda env carries its name and prefix', discovered.some((item) => item.path === join(demoEnv, 'python.exe') && item.scope === 'env' && item.label === 'demo' && item.detail === demoEnv))
+check('envs: uv-managed pythons are discovered', discovered.some((item) => item.path === join(uvDir, 'python.exe') && item.kind === 'uv'))
 
 dispose()
 await new Promise((resolve) => server.close(resolve))

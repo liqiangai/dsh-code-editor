@@ -52,8 +52,10 @@ const FILES = {
 const MTIMES = {}
 let selectedInterpreter = 'C:/py1/python.exe'
 const ENVS = [
-  { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312' },
-  { path: 'C:/py2/python.exe', version: '3.11.9', kind: 'venv', scope: 'workspace', label: '.venv' },
+  { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
+  { path: 'C:/py2/python.exe', version: '3.11.9', kind: 'venv', scope: 'workspace', label: '.venv', detail: 'C:/work/.venv', recommended: true },
+  { path: 'D:/software/anaconda3/envs/demo/python.exe', version: '3.10.14', kind: 'conda', scope: 'env', label: 'demo', detail: 'D:/software/anaconda3/envs/demo' },
+  { path: 'C:/Users/x/AppData/Roaming/uv/python/cpython-3.13.4/python.exe', version: '3.13.4', kind: 'uv', scope: 'install', label: 'cpython-3.13.4', detail: 'C:/Users/x/AppData/Roaming/uv/python/cpython-3.13.4' },
 ]
 globalThis.fetch = async (url, options = {}) => {
   const parsed = new URL(url, 'http://127.0.0.1:57573/')
@@ -139,7 +141,7 @@ globalThis.fetch = async (url, options = {}) => {
       found: true,
       path: '.vscode/launch.json',
       error: null,
-      configs: [{ name: 'Demo', program: '/tmp/work/demo.py', args: ['--flag'], env: { DEMO_ENV: '42' }, cwd: '/tmp/work' }],
+      configs: [{ name: 'Demo', program: '/tmp/work/demo.py', args: ['--flag'], env: { DEMO_ENV: '42' }, cwd: '/tmp/work', interpreter: '/tmp/work/venv/python' }],
     }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
@@ -504,8 +506,11 @@ check('status bar shows the interpreter', envButton !== undefined && labelOf(env
 envButton?.props?.onClick?.()
 finalTree = await paint()
 const envRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-env-row')
-check('interpreter picker lists environments', envRows.length === 2, String(envRows.length))
-envRows[1]?.props?.onClick?.()
+check('interpreter picker lists environments', envRows.length === 4, String(envRows.length))
+const sectionTitles = find(finalTree, (element) => element.props?.className === 'dsh-ce-env-section').map((element) => labelOf(element))
+check('picker groups workspace, conda and uv interpreters', sectionTitles.some((title) => title.includes('工作区')) && sectionTitles.some((title) => title.includes('Conda')) && sectionTitles.some((title) => title.includes('uv')), sectionTitles.join('|'))
+const secondRow = envRows.find((row) => row.props.title === 'C:/py2/python.exe')
+secondRow?.props?.onClick?.()
 finalTree = await paint()
 check('picking an environment saves it', calls.some((call) => call.path.endsWith('/config') && call.body?.interpreter === 'C:/py2/python.exe'))
 check('picker closes after picking', find(finalTree, (element) => element.props?.className === 'dsh-ce-envpick').length === 0)
@@ -561,10 +566,12 @@ launchButton?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => (
 finalTree = await paint()
 const launchRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-menu-row')
 check('launch menu lists configurations', launchRows.some((row) => labelOf(row).includes('Demo')), launchRows.map((row) => labelOf(row)).join('|'))
+check('launch menu shows the run interpreter', launchRows.some((row) => labelOf(row).includes('运行解释器') && labelOf(row).includes('Python ')), launchRows.map((row) => labelOf(row)).join('|'))
 const demoRow = launchRows.find((row) => labelOf(row).includes('Demo'))
 demoRow?.props?.onClick?.()
 finalTree = await paint()
 check('running a configuration passes its args and env', calls.some((call) => call.path.endsWith('/run/stream') && call.body?.program === '/tmp/work/demo.py' && call.body?.args?.[0] === '--flag' && call.body?.env?.DEMO_ENV === '42'))
+check('running a configuration can pin its interpreter', calls.some((call) => call.path.endsWith('/run/stream') && call.body?.interpreter === '/tmp/work/venv/python'))
 
 /* ---- quick fix ----------------------------------------------------------------- */
 const problemsButton2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
