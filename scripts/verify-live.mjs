@@ -122,6 +122,32 @@ const streamed = streamEvents.filter((event) => event.type === 'stdout').map((ev
 const streamDone = streamEvents.find((event) => event.type === 'done')
 check('live: streamed run emits chunks then the result', streamed.includes('live python') && streamDone?.code === 2, `${streamEvents.length} events`)
 
+/* quick fix and launch configurations */
+const quickfix = await api('/quickfix', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/fix.py', text: 'import os\nprint("x")\n' }) })
+check('live: ruff quick fix rewrites the buffer', quickfix.status === 200 && quickfix.body?.changed === true && quickfix.body?.text === 'print("x")\n', JSON.stringify(quickfix.body?.text))
+
+const PROJECT = join(DIR, 'project')
+mkdirSync(join(PROJECT, '.vscode'), { recursive: true })
+writeFileSync(join(PROJECT, 'hello.py'), 'import os, sys\nprint(" ".join(sys.argv[1:]))\nprint("V=" + os.environ.get("V", ""))\n', 'utf8')
+writeFileSync(join(PROJECT, '.vscode', 'launch.json'), `{
+  // demo config
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "P", "type": "python", "program": "\${workspaceFolder}/hello.py", "args": ["--x"], "env": { "V": "9" } }
+  ]
+}
+`, 'utf8')
+
+const launch = await api(`/launch?root=${encodeURIComponent(PROJECT)}&path=hello.py`)
+const configuration = (launch.body?.configs ?? [])[0]
+check('live: launch.json configuration read', launch.status === 200 && configuration?.name === 'P' && configuration?.program?.endsWith('hello.py'), JSON.stringify(configuration?.name))
+
+const configuredRun = await api('/run', {
+  method: 'POST',
+  body: JSON.stringify({ root: PROJECT, path: 'hello.py', program: configuration?.program, args: configuration?.args, env: configuration?.env }),
+})
+check('live: configured run passes args and env', configuredRun.status === 200 && String(configuredRun.body?.stdout).includes('--x') && String(configuredRun.body?.stdout).includes('V=9'), JSON.stringify(String(configuredRun.body?.stdout ?? '').trim()))
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

@@ -1,101 +1,190 @@
-﻿# dsh-code-editor
+# dsh-code-editor
 
-鍦?DeepSeek Harness Web 鐨?*鍙充晶鏍?*閲屾墦寮€涓€涓被浼?VS Code 鐨勪唬鐮佺紪杈戝櫒锛氭祻瑙堝綋鍓嶄細璇濈殑宸ヤ綔鍖恒€佸鏍囩鎵撳紑鏂囦欢銆佽娉曢珮浜紪杈戯紝骞剁洿鎺ヤ繚瀛樺洖纾佺洏銆?
-## 鍔熻兘
+在 DeepSeek Harness Web 的**右侧栏**里打开一个类似 VS Code 的代码编辑器：浏览当前会话的工作区、多标签打开文件、语法高亮编辑，并直接保存回磁盘。
 
-- **鍙充晶鏍忔爣绛鹃〉**锛氬湪鍙充晶鏍忕殑寮曞椤甸噷鏂板銆屼唬鐮佺紪杈戝櫒銆嶅崱鐗囷紝鐐瑰嚮鍗虫墦寮€锛涙爣绛鹃〉鍦ㄥ垏鎹細璇?闈㈡澘鏃朵繚鐣欙紙`keepMounted`锛夈€?- **鏂囦欢鏍?*锛氭寜鐩綍鎳掑姞杞斤紝鐩綍浼樺厛鎺掑簭锛岀偣鍑绘枃浠跺悕鎵撳紑锛涘彲鍒锋柊銆?- **澶氭爣绛剧紪杈戝櫒**锛氭爣绛炬樉绀烘枃浠跺悕銆佹湭淇濆瓨鍦嗙偣銆佸叧闂寜閽紱鍏抽棴鏈夋湭淇濆瓨鍐呭鏃朵簩娆＄‘璁ゃ€?- **鏌ョ湅鏂瑰紡涓嬫媺鑿滃崟**锛堢被浼?vs Code 鐨?Reopen Editor With / Markdown 棰勮锛夛細娲诲姩鏍囩涓婄殑 `鈱刞 鎵撳紑鑿滃崟锛屽彲鍦ㄣ€屼唬鐮佺紪杈戝櫒 / Markdown 缂栬緫鍣?/ 鏂囨湰缂栬緫鍣?/ Markdown 棰勮銆嶄箣闂村垏鎹紱Markdown 鏂囦欢鎻愪緵娓叉煋棰勮锛岄潪 Markdown 鏂囦欢鍙彁渚涗袱绉嶇紪杈戞ā寮忋€傞€夋嫨浼氭寜鏂囦欢璁颁綇銆?- **璇硶楂樹寒**锛欽S/TS銆丣SON銆丆SS銆丠TML/XML/SVG銆丮arkdown銆丳ython/Shell/YAML銆丼QL銆丟o/Rust/Java/C銆乨iff 绛夋寜鎵╁睍鍚嶈瘑鍒€?- **缂栬緫浣撻獙**锛氳鍙锋爮銆乀ab/Shift+Tab 缂╄繘銆佸洖杞﹁嚜鍔ㄧ缉杩涖€乣{`/`(` 鍚庤嚜鍔ㄨˉ涓€灞傜缉杩涳紝鐘舵€佹爮鏄剧ず琛屽垪鍙枫€佺紪鐮併€佹崲琛岀銆?- **淇濆瓨**锛歚Ctrl/Cmd+S` 鎴栧伐鍏锋爮鎸夐挳锛涘啓鍏ユ槸鍘熷瓙鐨勶紙涓存椂鏂囦欢 + rename锛夛紝骞剁敤鎵撳紑鏃剁殑 mtime 鍋氬啿绐佹娴嬧€斺€旂鐩樹笂宸茶鏀硅繃灏辨彁绀恒€岄噸鏂板姞杞?/ 寮哄埗淇濆瓨銆嶃€?- **蹇€熸墦寮€**锛歚Ctrl/Cmd+P` 鎸夋枃浠跺悕鎼滅储锛堟湁鐣岀殑鐩綍閬嶅巻锛岃烦杩?`node_modules`銆乣.git` 绛夛級銆?- **宸ヤ綔鍖烘牴鐩綍**锛氶粯璁ゅ綋鍓嶄細璇濈殑 `cwd`锛屽彲鎵嬪姩杈撳叆鍏朵粬缁濆璺緞鍒囨崲銆?- **鏂板缓鏂囦欢**锛氬伐鍏锋爮銆屾柊寤烘枃浠躲€嶏紝杈撳叆鐩稿璺緞鍗冲彲鍒涘缓骞舵墦寮€銆?- **璺熼殢鎵撳紑锛堢被浼?VS Code Agent锛?*锛欻ost 鐩戝惉宸ヤ綔鍖哄彉鍖栧苟閫氳繃 SSE 鎺ㄩ€侊紱澶栭儴/浼氳瘽鏀瑰姩鏂囦欢鏃讹紝缂栬緫鍣ㄨ嚜鍔ㄦ墦寮€鏂版枃浠躲€佸埛鏂版湭淇敼鐨勬爣绛撅紝姝ｅ湪缂栬緫鐨勬爣绛惧垯鏍囪鍐茬獊骞跺彲涓€閿湅宸紓銆?- **宸紓瀹￠槄**锛氱鐩樼増鏈笌鏈湴淇敼鍋氳绾?diff锛? / 鈭?鐫€鑹层€佽鍙凤級锛屽彲鐩存帴銆屼娇鐢ㄧ鐩樼増鏈€嶆垨銆屼繚鐣欐垜鐨勪慨鏀广€嶃€?- **杩愯 Python**锛氬伐鍏锋爮 `鈻?杩愯`锛坄F5`锛夋墽琛屽綋鍓?`.py`锛岃緭鍑?*娴佸紡**杩涘叆闈㈡澘锛岃繍琛屼腑鍙偣銆屽仠姝€嶏紱`馃И 杩愯娴嬭瘯`锛坄Shift+F5`锛夋墦寮€娴嬭瘯鍒楄〃锛屽彲鍗曚釜杩愯鎴栬繍琛屽叏閮ㄣ€?- **Python 鐜閫夋嫨**锛氱姸鎬佹爮鏄剧ず褰撳墠瑙ｉ噴鍣紙`馃悕 3.12.10`锛夛紝鐐瑰嚮寮瑰嚭瑙ｉ噴鍣ㄥ垪琛紙宸ヤ綔鍖?venv / conda / 鍏ㄥ眬 / PATH锛夛紝鍙垏鎹€佹墜杈撹矾寰勬垨涓€閿垱寤?`.venv`銆?- **娴嬭瘯鍙戠幇**锛氱敤 Python `ast` 瑙ｆ瀽褰撳墠鏂囦欢鐨?`test*` 鍑芥暟/鏂规硶锛屽垪鍑哄悕绉颁笌琛屽彿锛沺ytest 鍙敤鏃剁敤 pytest锛屽惁鍒欏洖閫€ `unittest`銆?- **ruff 璇婃柇**锛氬仠姝㈣緭鍏?700ms 鍚庤嚜鍔ㄦ鏌ュ綋鍓嶇紦鍐插尯锛屽伐鍏锋爮銆岄棶棰樸€嶆寜閽樉绀烘暟閲忥紝闈㈡澘鍒楀嚭 `code 路 琛屽彿 路 娑堟伅`锛岀偣鍑昏烦鍒板搴旇锛況uff 鐢辨彃浠惰嚜甯︾殑宸ュ叿鐜鎻愪緵銆?- **鏍煎紡鍖?*锛氬伐鍏锋爮銆屾牸寮忓寲銆嶇敤 `ruff format` 閲嶆帓褰撳墠缂撳啿鍖猴紙涓嶇洿鎺ヨ惤鐩橈紝淇濆瓨鍚庣敓鏁堬級銆?- **璇硶妫€鏌?*锛氭墦寮€/淇濆瓨 `.py` 鍚庣紪璇戞牎楠岋紝鍑洪敊鏃跺湪缂栬緫鍣ㄩ《閮ㄦ樉绀恒€岀 N 琛岋細娑堟伅銆嶃€?- **杈撳嚭闈㈡澘**锛氫笁涓爣绛俱€岃緭鍑?/ 娴嬭瘯 / 闂銆嶏紝鏄剧ず鍛戒护琛屻€侀€€鍑虹爜銆佽€楁椂涓?stderr锛屽け璐ヨ鏍囩孩銆?
-## 瀹夎
+## 功能
+
+- **右侧栏标签页**：在右侧栏的引导页里新增「代码编辑器」卡片，点击即打开；标签页在切换会话/面板时保留（`keepMounted`）。
+- **文件树**：按目录懒加载，目录优先排序，点击文件名打开；可刷新。
+- **多标签编辑器**：标签显示文件名、未保存圆点、关闭按钮；关闭有未保存内容时二次确认。
+- **查看方式下拉菜单**（类似 vs Code 的 Reopen Editor With / Markdown 预览）：活动标签上的 `⌄` 打开菜单，可在「代码编辑器 / Markdown 编辑器 / 文本编辑器 / Markdown 预览」之间切换；Markdown 文件提供渲染预览，非 Markdown 文件只提供两种编辑模式。选择会按文件记住。
+- **语法高亮**：JS/TS、JSON、CSS、HTML/XML/SVG、Markdown、Python/Shell/YAML、SQL、Go/Rust/Java/C、diff 等按扩展名识别。
+- **编辑体验**：行号栏、Tab/Shift+Tab 缩进、回车自动缩进、`{`/`(` 后自动补一层缩进，状态栏显示行列号、编码、换行符。
+- **保存**：`Ctrl/Cmd+S` 或工具栏按钮；写入是原子的（临时文件 + rename），并用打开时的 mtime 做冲突检测——磁盘上已被改过就提示「重新加载 / 强制保存」。
+- **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
+- **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
+- **新建文件**：工具栏「新建文件」，输入相对路径即可创建并打开。
+- **跟随打开（类似 VS Code Agent）**：Host 监听工作区变化并通过 SSE 推送；外部/会话改动文件时，编辑器自动打开新文件、刷新未修改的标签，正在编辑的标签则标记冲突并可一键看差异。
+- **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
+- **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`，输出**流式**进入面板，运行中可点「停止」；`🧪 运行测试`（`Shift+F5`）打开测试列表，可单个运行或运行全部。
+- **Python 环境选择**：状态栏显示当前解释器（`🐍 3.12.10`），点击弹出解释器列表（工作区 venv / conda / 全局 / PATH），可切换、手输路径或一键创建 `.venv`。
+- **测试发现**：用 Python `ast` 解析当前文件的 `test*` 函数/方法，列出名称与行号；pytest 可用时用 pytest，否则回退 `unittest`。
+- **ruff 诊断**：停止输入 700ms 后自动检查当前缓冲区，工具栏「问题」按钮显示数量，面板列出 `code · 行号 · 消息`，点击跳到对应行；ruff 由插件自带的工具环境提供。
+- **快速修复**：有可修复项时「问题」面板出现「修复全部」与每行「修复」，应用 ruff 的安全修复并重新检查（结果进入缓冲区，未保存）。
+- **运行配置**：工具栏「运行配置 ⌄」读取 `.vscode/launch.json` 里的 `python` / `debugpy` 配置（`program`、`args`、`env`、`cwd`，支持 `${workspaceFolder}`/`${file}`/`${env:NAME}`），可一键按配置运行；没有配置时可「编辑运行参数…」保存参数与环境变量（按文件记忆）。
+- **格式化**：工具栏「格式化」用 `ruff format` 重排当前缓冲区（不直接落盘，保存后生效）。
+- **语法检查**：打开/保存 `.py` 后编译校验，出错时在编辑器顶部显示「第 N 行：消息」。
+- **输出面板**：三个标签「输出 / 测试 / 问题」，显示命令行、退出码、耗时与 stderr，失败行标红。
+
+## 安装
 
 ```bash
 git clone https://github.com/liqiangai/dsh-code-editor.git
 ```
 
-鍦?DSH 浼氳瘽閲岃 Agent 瀹夎杩欎釜鏈湴鐩綍锛?
+在 DSH 会话里让 Agent 安装这个本地目录：
+
 ```
-plugin_manager  action: install_bundle  target: <鍏嬮殕鐩綍鐨勭粷瀵硅矾寰?
+plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 ```
 
-瀹夎杩斿洖 `application: applied`锛堟垨 `restart-required` 鏃堕噸鍚?DSH锛夊悗锛屾墦寮€鍙充晶鏍忥紙浼氳瘽鍙充笂瑙掔殑渚ф爮鎸夐挳锛屾垨 `Ctrl/Cmd+Shift+B`锛夆啋 鍦ㄥ紩瀵奸〉鐐广€屼唬鐮佺紪杈戝櫒銆嶃€傚垰瀹夎瀹岀湅涓嶅埌鏃跺厛鍒锋柊椤甸潰銆?
-鍗歌浇锛歚plugin_manager` 鐨?`remove_bundle`锛宍target` 浼?`dsh-code-editor`銆?
-## 浣跨敤
+安装返回 `application: applied`（或 `restart-required` 时重启 DSH）后，打开右侧栏（会话右上角的侧栏按钮，或 `Ctrl/Cmd+Shift+B`）→ 在引导页点「代码编辑器」。刚安装完看不到时先刷新页面。
 
-1. 鍙充晶鏍忓紩瀵奸〉 鈫?銆屼唬鐮佺紪杈戝櫒銆嶃€?2. 鏂囦欢鏍戦粯璁ゆ槸褰撳墠浼氳瘽鐨勫伐浣滅洰褰曪紱椤堕儴鍙垏鎹㈡垚鍏朵粬缁濆璺緞銆?3. 鐐规枃浠舵墦寮€鏍囩锛沗Ctrl/Cmd+S` 淇濆瓨锛宍Ctrl/Cmd+P` 蹇€熸墦寮€銆?4. 娲诲姩鏍囩涓婄殑 `鈱刞 鍒囨崲鏌ョ湅鏂瑰紡锛歁arkdown 缂栬緫鍣?/ 鏂囨湰缂栬緫鍣?/ Markdown 棰勮锛堥瑙堜粎 Markdown 鏂囦欢鎻愪緵锛夈€?5. 鎵撳紑 `.py` 鍚庣偣 `鈻?杩愯` 鎴栨寜 `F5`锛涚偣 `馃И 杩愯娴嬭瘯` 鎴栨寜 `Shift+F5` 鎵撳紑娴嬭瘯鍒楄〃锛屽崟涓繍琛屾垨銆岃繍琛屽叏閮ㄣ€嶃€?6. 鐐圭姸鎬佹爮鐨?`馃悕 鐗堟湰鍙穈 鍒囨崲瑙ｉ噴鍣細鍒楄〃鍚伐浣滃尯 `.venv`/`venv`銆乧onda锛坆ase 涓?envs锛夈€佸叏灞€瀹夎涓?PATH锛涘簳閮ㄥ彲銆岃緭鍏ヨВ閲婂櫒璺緞鈥︺€嶃€屽垱寤?.venv 铏氭嫙鐜銆嶃€屽埛鏂板垪琛ㄣ€嶃€?7. 椤堕儴銆岃窡闅忔墦寮€锛氬紑/鍏炽€嶆帶鍒舵敼鍔ㄨ嚜鍔ㄦ墦寮€锛涘啿绐佹í骞呴噷鐨勩€屾煡鐪嬪樊寮傘€嶈繘鍏ヨ绾у樊寮傝鍥俱€?
-### 杩愯/娴嬭瘯琛屼负
+卸载：`plugin_manager` 的 `remove_bundle`，`target` 传 `dsh-code-editor`。
 
-- 瑙ｉ噴鍣細`/envs` 鎺㈡祴骞剁紦瀛?60 绉掞紱璁剧疆閲屽浐瀹氱殑璺緞浼樺厛锛屽叾娆″伐浣滃尯 venv銆丳ATH銆乣%LOCALAPPDATA%\Programs\Python\Python3*`銆乣C:\Python3*`銆乵iniconda/anaconda锛岃烦杩?Microsoft Store 鐨?`WindowsApps` 鍒悕锛堜細鎷夎捣鍟嗗簵锛夈€?- 鍒涘缓 `.venv`锛氱敤褰撳墠瑙ｉ噴鍣ㄦ墽琛?`python -m venv .venv`锛屽畬鎴愬悗鑷姩鍐欏叆璁剧疆骞跺埛鏂板垪琛ㄣ€?- 杩愯鍓嶈嫢鏍囩鏈夋湭淇濆瓨淇敼浼氬厛淇濆瓨锛屼繚璇佽窇鐨勬槸纾佺洏涓婄殑鍐呭銆?- 娴嬭瘯锛歱ytest 鍙敤鏃剁敤 `python -m pytest -q <file>` / `<file>::<Class>::<test>`锛涘惁鍒?`python -m unittest`锛堝崟娴嬬敤 `module.Class.test`锛夛紱涓よ€呴兘涓嶅彲鐢ㄦ椂缁欏嚭 `pytest-missing` 鎻愮ず銆?- 鍗曟杩愯 120 绉掍笂闄愶紙`/config` 鐨?`timeoutMs`锛夛紝瓒呮椂浼氱粨鏉熷瓙杩涚▼锛涜緭鍑轰笂闄?512 KB銆?- 杈撳嚭涓嶈繘鍏?DSH 缁堢闈㈡澘锛岃€屾槸鍦ㄧ紪杈戝櫒鍐呰緭鍑洪潰鏉挎樉绀猴紱杩欐槸鏈夋剰鐨勫彇鑸嶏紙涓嶅崰鐢?Session 缁堢锛屼篃涓嶅奖鍝?Agent 鐨勭粓绔姸鎬侊級銆?- ruff 涓嶈杩涚郴缁?Python锛氭彃浠跺湪 `~/.dsh/plugin-data/dsh-code-editor/tools/ruff-venv` 缁存姢鐙珛宸ュ叿鐜锛堟帰娴嬮『搴忥細璇?venv 鈫?PATH `ruff` 鈫?`<python> -m ruff`锛夈€傝瘖鏂蛋 stdin锛屾湭淇濆瓨鐨勭紦鍐插尯涔熶細琚鏌ャ€?
-## 浣跨敤鐨?DSH 鎵╁睍鐐?
-| 鍗婅竟 | 鍐呭 |
+## 使用
+
+1. 右侧栏引导页 → 「代码编辑器」。
+2. 文件树默认是当前会话的工作目录；顶部可切换成其他绝对路径。
+3. 点文件打开标签；`Ctrl/Cmd+S` 保存，`Ctrl/Cmd+P` 快速打开。
+4. 活动标签上的 `⌄` 切换查看方式：Markdown 编辑器 / 文本编辑器 / Markdown 预览（预览仅 Markdown 文件提供）。
+5. 打开 `.py` 后点 `▶ 运行` 或按 `F5`；点 `🧪 运行测试` 或按 `Shift+F5` 打开测试列表，单个运行或「运行全部」。
+6. 「运行配置 ⌄」可选用 `.vscode/launch.json` 里的 Python 配置，或「编辑运行参数…」填命令行参数（空格分隔）与环境变量（每行 `KEY=VALUE`），之后 `▶` 会沿用这些参数。
+7. 点状态栏的 `🐍 版本号` 切换解释器：列表含工作区 `.venv`/`venv`、conda（base 与 envs）、全局安装与 PATH；底部可「输入解释器路径…」「创建 .venv 虚拟环境」「刷新列表」。
+8. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
+
+### 运行/测试行为
+
+- 解释器：`/envs` 探测并缓存 60 秒；设置里固定的路径优先，其次工作区 venv、PATH、`%LOCALAPPDATA%\Programs\Python\Python3*`、`C:\Python3*`、miniconda/anaconda，跳过 Microsoft Store 的 `WindowsApps` 别名（会拉起商店）。
+- 创建 `.venv`：用当前解释器执行 `python -m venv .venv`，完成后自动写入设置并刷新列表。
+- 运行前若标签有未保存修改会先保存，保证跑的是磁盘上的内容。
+- 测试：pytest 可用时用 `python -m pytest -q <file>` / `<file>::<Class>::<test>`；否则 `python -m unittest`（单测用 `module.Class.test`）；两者都不可用时给出 `pytest-missing` 提示。
+- 单次运行 120 秒上限（`/config` 的 `timeoutMs`），超时会结束子进程；输出上限 512 KB。
+- 输出不进入 DSH 终端面板，而是在编辑器内输出面板显示；这是有意的取舍（不占用 Session 终端，也不影响 Agent 的终端状态）。
+- ruff 不装进系统 Python：插件在 `~/.dsh/plugin-data/dsh-code-editor/tools/ruff-venv` 维护独立工具环境（探测顺序：该 venv → PATH `ruff` → `<python> -m ruff`）。诊断与修复都走 stdin，未保存的缓冲区也会被检查。
+- 运行配置只读取 `.vscode/launch.json` 中 `type` 为 `python`/`debugpy` 的条目，取 `program`/`args`/`env`/`cwd`；`preLaunchTask`、`justMyCode`、`console` 等调试专用字段不生效。
+
+## 使用的 DSH 扩展点
+
+| 半边 | 内容 |
 | --- | --- |
-| Host | `index.js` + `lib/*`锛歚webServer` 涓婄殑鍚屾簮鏂囦欢鎺ュ彛锛坄/plugins/dsh-code-editor/*`锛夈€丳ython 瀛愯繘绋嬫墽琛屻€丼SE 鏂囦欢鍙樺寲娴?|
-| Client | `client.js`锛歚ctx.sidebarRightTabs.register({ id, kind, title, guide, keepMounted })` 娉ㄥ唽鏍囩绫诲瀷锛宍sidebar.right.pane.tab` / `sidebar.right.pane.tab.title` 閿帶妲戒綅鎸傝浇闈㈡澘涓庢爣绛炬爣棰橈紝`EventSource` 璁㈤槄鍙樺寲娴?|
+| Host | `index.js` + `lib/*`：`webServer` 上的同源文件接口（`/plugins/dsh-code-editor/*`）、Python 子进程执行、SSE 文件变化流 |
+| Client | `client.js`：`ctx.sidebarRightTabs.register({ id, kind, title, guide, keepMounted })` 注册标签类型，`sidebar.right.pane.tab` / `sidebar.right.pane.tab.title` 键控槽位挂载面板与标签标题，`EventSource` 订阅变化流 |
 
-娴忚鍣ㄥ崐涓嶄緷璧栦换浣?`@deepseek-ai/*` 鍖咃紝鍙敤 `react` 涓庢祻瑙堝櫒 API锛屾棤鏋勫缓姝ラ锛涙牱寮忓彧浣跨敤 `--dsw-alias-*` 涓婚鍙橀噺锛屾繁娴呰壊闅忓涓汇€?
-## 鏈満 HTTP 鎺ュ彛
+浏览器半不依赖任何 `@deepseek-ai/*` 包，只用 `react` 与浏览器 API，无构建步骤；样式只使用 `--dsw-alias-*` 主题变量，深浅色随宿主。
 
-鍓嶇紑 `/plugins/dsh-code-editor`锛屽叏閮ㄨ姹傛樉寮忕殑缁濆璺緞 `root`锛岃矾寰勮闄愬埗鍦?root 鍐咃紙鎷掔粷 `..` 绌胯秺涓庣鍙烽摼鎺ラ€冮€革級锛?
-| 鏂规硶 | 璺緞 | 璇存槑 |
+## 本机 HTTP 接口
+
+前缀 `/plugins/dsh-code-editor`，全部要求显式的绝对路径 `root`，路径被限制在 root 内（拒绝 `..` 穿越与符号链接逃逸）：
+
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/info?root=` | 鏍￠獙 root锛岃繑鍥?`defaultRoot`銆佸崟鏂囦欢涓婇檺 |
-| GET | `/tree?root=&path=` | 鍒椾竴灞傜洰褰曪紙鐩綍浼樺厛锛屾渶澶?2000 鏉★級 |
-| GET | `/file?root=&path=` | 璇诲彇鏂囨湰鏂囦欢锛堚墹2 MB锛涗簩杩涘埗/瓒呭ぇ杩斿洖鏄庣‘閿欒鐮侊級 |
-| POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 鍘熷瓙淇濆瓨锛宮time 涓嶅尮閰嶈繑鍥?409 `stale` |
-| GET | `/search?root=&q=` | 鏈夌晫閬嶅巻鐨勫揩閫熸墦寮€锛堟渶澶?8000 涓枃浠讹級 |
-| GET/POST | `/config` | 璇诲彇/鍐欏叆 `{ interpreter, followChanges, timeoutMs }`锛岄檮鎺㈡祴鍒扮殑瑙ｉ噴鍣ㄤ笌鐗堟湰 |
-| GET/POST | `/envs` | GET 鍒楀嚭鎺㈡祴鍒扮殑瑙ｉ噴鍣紙鍚増鏈?绉嶇被/浣滅敤鍩燂級锛汸OST `{ root, name }` 鍒涘缓 `.venv` 骞堕€変腑 |
-| POST | `/run` | `{ root, path, mode: "file"\|"test" }` 鎴?`{ testId }` 鎵ц Python/鍗曚釜娴嬭瘯锛岃繑鍥?`code/stdout/stderr/durationMs/commandLine` |
-| POST | `/run/stream` | NDJSON 娴侊細`{"type":"stdout","text"}`鈥︽渶鍚?`{"type":"done","code",...}`锛涘鎴风鏂紑鍗崇粨鏉熻繘绋?|
-| GET | `/tests?root=&path=` | 鐢?`ast` 鍒楀嚭鏂囦欢鍐呯殑 `test*` 鍑芥暟/鏂规硶锛堝悕绉般€佽鍙凤級 |
-| POST | `/check` | `{ root, path }` 缂栬瘧鏍￠獙锛岃繑鍥?`{ ok, line, message }` |
-| POST | `/lint` | `{ root, path, text }` 鐢?ruff 妫€鏌ョ紦鍐插尯锛岃繑鍥?`{ available, diagnostics, version }` |
-| POST | `/format` | `{ root, path, text }` 鐢?`ruff format` 杩斿洖鏍煎紡鍖栧悗鐨勬枃鏈紙涓嶅啓鐩橈級 |
-| GET | `/watch?root=` | SSE锛歚data: {"path","kind","at"}`锛岃烦杩?`node_modules`/`.git`/`.venv` 绛夛紝120ms 鍘绘姈 + 20s 蹇冭烦 |
+| GET | `/info?root=` | 校验 root，返回 `defaultRoot`、单文件上限 |
+| GET | `/tree?root=&path=` | 列一层目录（目录优先，最多 2000 条） |
+| GET | `/file?root=&path=` | 读取文本文件（≤2 MB；二进制/超大返回明确错误码） |
+| POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 原子保存，mtime 不匹配返回 409 `stale` |
+| GET | `/search?root=&q=` | 有界遍历的快速打开（最多 8000 个文件） |
+| GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
+| GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
+| POST | `/run` | `{ root, path, mode: "file"\|"test" }` 或 `{ testId }` 执行 Python/单个测试；可选 `args`/`env`/`program`/`cwd` 覆盖运行参数，返回 `code/stdout/stderr/durationMs/commandLine` |
+| POST | `/run/stream` | NDJSON 流：`{"type":"stdout","text"}`…最后 `{"type":"done","code",...}`；客户端断开即结束进程 |
+| GET | `/tests?root=&path=` | 用 `ast` 列出文件内的 `test*` 函数/方法（名称、行号） |
+| POST | `/check` | `{ root, path }` 编译校验，返回 `{ ok, line, message }` |
+| POST | `/lint` | `{ root, path, text }` 用 ruff 检查缓冲区，返回 `{ available, diagnostics, version }` |
+| POST | `/quickfix` | `{ root, path, text }` 应用 ruff 安全修复，返回 `{ ok, text, changed, fixedCount, diagnostics }` |
+| POST | `/format` | `{ root, path, text }` 用 `ruff format` 返回格式化后的文本（不写盘） |
+| GET | `/launch?root=&path=` | 解析 `.vscode/launch.json`（JSONC），返回 `python`/`debugpy` 配置的 `program`/`args`/`env`/`cwd` |
+| GET | `/watch?root=` | SSE：`data: {"path","kind","at"}`，跳过 `node_modules`/`.git`/`.venv` 等，120ms 去抖 + 20s 心跳 |
 
-閿欒鐮侊細`outside-root`銆乣not-found`銆乣not-directory`銆乣not-file`銆乣binary`銆乣too-large`銆乣stale`銆乣invalid-root`銆乣read-failed`銆乣write-failed`銆乣invalid-request`銆乣network`銆乣not-python`銆乣busy`銆乣no-interpreter`銆乣pytest-missing`銆乣env-exists`銆乣env-create-failed`銆?甯?`Origin` 澶寸殑璺ㄧ珯 POST 浼氳鎷掔粷锛岀涓夋柟缃戦〉鏃犳硶鍊熻繖涓帴鍙ｆ敼鍐欎綘鐨勬枃浠舵垨鎵ц浠ｇ爜銆?
-## Python Extension Pack 瀵圭収
+错误码：`outside-root`、`not-found`、`not-directory`、`not-file`、`binary`、`too-large`、`stale`、`invalid-root`、`read-failed`、`write-failed`、`invalid-request`、`network`、`not-python`、`busy`、`no-interpreter`、`pytest-missing`、`env-exists`、`env-create-failed`。
+带 `Origin` 头的跨站 POST 会被拒绝，第三方网页无法借这个接口改写你的文件或执行代码。
 
-| VS Code / Python 鎵╁睍鍔熻兘 | 鏈彃浠?| 璇存槑 |
+## Python Extension Pack 对照
+
+| VS Code / Python 扩展功能 | 本插件 | 说明 |
 | --- | --- | --- |
-| Select Interpreter锛堢姸鎬佹爮鍒囨崲锛?| 鉁?| `/envs` 鎺㈡祴 venv/conda/鍏ㄥ眬/PATH锛屽彲鎵嬭緭璺緞 |
-| Create Environment锛坴env锛?| 鉁?| `python -m venv .venv` 鍚庤嚜鍔ㄩ€変腑 |
-| Run Python File | 鉁?| `python -u <file>`锛屽厛淇濆瓨锛岃緭鍑洪潰鏉?|
-| Test Explorer锛坧ytest / unittest锛?| 鉁?| `ast` 鍙戠幇娴嬭瘯锛屽崟娴嬬敤 `file::Class::test` 鎴?`module.Class.test` |
-| Syntax diagnostics | 鈿狅笍 閮ㄥ垎 | 缂栬瘧绾ц娉曟鏌ワ紙`compile`锛? ruff 璇婃柇锛屾病鏈?Pylance 绫诲瀷妫€鏌?|
-| IntelliSense / Pylance | 鉂?| 闇€瑕?LSP 鏈嶅姟涓?Pylance 浜岃繘鍒讹紝鏈Щ妞?|
-| Debug锛坉ebugpy + DAP锛?| 鉂?| 闇€瑕?DAP 浼氳瘽涓庤皟璇?UI锛屾湭绉绘 |
-| Jupyter / 浜や簰绐楀彛 | 鉂?| 鏈Щ妞?|
-| Formatting / Linting锛坮uff锛?| 鉁?| 鎻掍欢鑷甫鐨?ruff 宸ュ叿鐜锛涙鏌ュ綋鍓嶇紦鍐插尯銆佹牸寮忓寲涓嶈惤鐩?|
-| Install packages / requirements | 鉂?| 鏈Щ妞嶏紙閬垮厤鎿呰嚜鏀圭幆澧冿級 |
+| Select Interpreter（状态栏切换） | ✅ | `/envs` 探测 venv/conda/全局/PATH，可手输路径 |
+| Create Environment（venv） | ✅ | `python -m venv .venv` 后自动选中 |
+| Run Python File | ✅ | `python -u <file>`，先保存，输出面板 |
+| Test Explorer（pytest / unittest） | ✅ | `ast` 发现测试，单测用 `file::Class::test` 或 `module.Class.test` |
+| Syntax diagnostics | ⚠️ 部分 | 编译级语法检查（`compile`）+ ruff 诊断，没有 Pylance 类型检查 |
+| IntelliSense / Pylance | ❌ | 需要 LSP 服务与 Pylance 二进制，未移植 |
+| Debug（debugpy + DAP） | ❌ | 需要 DAP 会话与调试 UI，未移植 |
+| Jupyter / 交互窗口 | ❌ | 未移植 |
+| Formatting / Linting（ruff） | ✅ | 插件自带 ruff 工具环境；检查缓冲区、格式化不落盘 |
+| Quick Fix（ruff --fix） | ✅ | 问题面板「修复全部」/ 每行「修复」，只应用 ruff 的安全修复 |
+| Run Configuration（launch.json） | ⚠️ 部分 | 读取 `program`/`args`/`env`/`cwd` 并运行，不附加调试器 |
+| Install packages / requirements | ❌ | 未移植（避免擅自改环境） |
 
-## 璁捐鏉ユ簮锛歏S Code 鐨勫搴斿疄鐜?
-鐢?REA 瀵?*鏈満瀹夎鐨?VS Code** 鍙栦簡璇侊紝鑰屼笉鏄嚟鍗拌薄璁捐锛?
-- `Code.exe`锛圗lectron 43 绯伙紝`sha256:163a7899鈥锛夌殑 fuse 鐘舵€侊細`RunAsNode`銆乣EnableNodeOptionsEnvironmentVariable`銆乣EnableNodeCliInspectArguments` 寮€鍚紝`EnableEmbeddedAsarIntegrityValidation` 涓?`OnlyLoadAppFromAsar` 鍏抽棴鈥斺€旇鏄庡畠鍏佽 `ELECTRON_RUN_AS_NODE` 鏂瑰紡鍔犺浇鍐呴儴鑴氭湰锛屽彲鐢ㄥ悓涓€濂?Electron 杩愯鏃惰瀹冪殑 `resources/app` 浠ｇ爜銆?- 瀹樻柟 Python 鎵╁睍锛坄ms-python.python-2026.10.0`锛宍out/client/extension.js`锛?.3 MB锛夐噷锛岃繍琛屽綋鍓嶆枃浠跺搴斿懡浠?**`python.execInTerminal`**锛堝彟鏈?`-icon` 鍙樹綋锛夛紝瀹炵幇鏄€岃В鏋愯В閲婂櫒 鈫?缁勮 shell 鍛戒护 鈫?鍦ㄧ粓绔?`sendText` 鈫?绛夊緟 500ms 杞銆嶏紱娴嬭瘯璧?VS Code 鐨?`testing` API锛坄tests.createTestController`锛夛紝閰嶇疆椤逛负 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`锛涜В閲婂櫒閫夋嫨璧?`python.setInterpreter` 涓?`python-envs` 鐨勭幆澧冨垪琛ㄣ€?- 鎵撳紑鏂囦欢鐨勮涔夋潵鑷畨瑁呭寘鍐呯殑 `vscode.d.ts`锛歚window.showTextDocument(document, { viewColumn, preserveFocus, preview, selection })`鈥斺€擿preserveFocus` 鍐冲畾銆屽悗鍙版墦寮€銆嶏紝`viewColumn` 鍐冲畾钀界偣銆傛湰鎻掍欢鐓ф瀹炵幇锛氳窡闅忔墦寮€涓嶆姠鐒︾偣锛屽啿绐佹椂淇濈暀鍘熸爣绛惧唴瀹瑰苟鍙姣斻€?
-娌℃湁鐩存帴鐓ф惉鐨勯儴鍒嗭細VS Code 鎶婅繍琛岀粨鏋滄斁杩涢泦鎴愮粓绔紱鏈彃浠舵妸杈撳嚭鏀捐繘缂栬緫鍣ㄥ唴杈撳嚭闈㈡澘锛堜笉鍗犵敤 DSH 鐨?Session 缁堢锛屼篃涓嶅共鎵?Agent 鐨勭粓绔姸鎬侊級銆傛暣浠?VS Code workbench锛?5 MB锛夋病鏈夊仛鍏ㄩ噺閫嗗悜锛屽彧瀵规墿灞曚笌 API 璇箟鍙栬瘉銆?
-## 楠岃瘉
+## 设计来源：VS Code 的对应实现
+
+用 REA 对**本机安装的 VS Code** 取了证，而不是凭印象设计：
+
+- `Code.exe`（Electron 43 系，`sha256:163a7899…`）的 fuse 状态：`RunAsNode`、`EnableNodeOptionsEnvironmentVariable`、`EnableNodeCliInspectArguments` 开启，`EnableEmbeddedAsarIntegrityValidation` 与 `OnlyLoadAppFromAsar` 关闭——说明它允许 `ELECTRON_RUN_AS_NODE` 方式加载内部脚本，可用同一套 Electron 运行时读它的 `resources/app` 代码。
+- 官方 Python 扩展（`ms-python.python-2026.10.0`，`out/client/extension.js`，2.3 MB）里，运行当前文件对应命令 **`python.execInTerminal`**（另有 `-icon` 变体），实现是「解析解释器 → 组装 shell 命令 → 在终端 `sendText` → 等待 500ms 轮询」；测试走 VS Code 的 `testing` API（`tests.createTestController`），配置项为 `python.testing.{pytestEnabled,pytestArgs,pytestPath,unittestEnabled}`；解释器选择走 `python.setInterpreter` 与 `python-envs` 的环境列表。
+- 打开文件的语义来自安装包内的 `vscode.d.ts`：`window.showTextDocument(document, { viewColumn, preserveFocus, preview, selection })`——`preserveFocus` 决定「后台打开」，`viewColumn` 决定落点。本插件照此实现：跟随打开不抢焦点，冲突时保留原标签内容并可对比。
+
+没有直接照搬的部分：VS Code 把运行结果放进集成终端；本插件把输出放进编辑器内输出面板（不占用 DSH 的 Session 终端，也不干扰 Agent 的终端状态）。整份 VS Code workbench（25 MB）没有做全量逆向，只对扩展与 API 语义取证。
+
+可迁移功能的完整盘点（含证据、可行性、工作量与优先级）见 [docs/rea/feature-inventory.md](docs/rea/feature-inventory.md)。
+
+## 验证
 
 ```bash
-node scripts/verify.mjs                     # 46 椤癸細鏂囦欢鎺ュ彛 + 閰嶇疆 + Python 鎵ц/娴?+ 鐜/娴嬭瘯/璇硶/ruff + SSE
-node scripts/test-client.mjs                # 49 椤癸細鏃犲ご娓叉煋锛堟敞鍐?鏍?缂栬緫/楂樹寒/鏌ョ湅鏂瑰紡/杩愯/璺熼殢/宸紓/鐜/娴嬭瘯/璇硶/璇婃柇/鏍煎紡鍖栵級
-node scripts/test-host-entry.mjs            # 7 椤癸細鎸夊姞杞藉櫒鏂瑰紡璺?apply()锛岀‘璁?13 鏉¤矾鐢辨敞鍐屼笌閲婃斁
-node scripts/verify-live.mjs                # 15 椤癸細瀵硅繍琛屼腑鐨勭綉鍏冲仛鐪熷疄璇诲啓銆佹墽琛屻€佺幆澧?娴嬭瘯/璇硶涓庡彉鍖栨祦
-node scripts/verify.mjs http://127.0.0.1:55003   # 闄勫甫鐪熷疄缃戝叧鎺㈡祴
+node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口（0.5.0 起加入）
+node scripts/verify.mjs                     # 52 项：文件接口 + 配置 + 执行/流 + 环境/测试/语法/ruff/quickfix/launch + SSE
+node scripts/test-client.mjs                # 54 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 15 条路由注册与释放
+node scripts/verify-live.mjs                # 22 项：对运行中的网关做真实读写、执行、环境/测试/语法与变化流
+node scripts/verify.mjs http://127.0.0.1:55003   # 附带真实网关探测
 ```
 
-宸插湪杩愯涓殑 DSH 涓婄‘璁わ紙涓嶆槸鍙湅瀹夎缁撴灉锛夛細
+已在运行中的 DSH 上确认（不是只看安装结果）：
 
-- 鍙充晶鏍?body 涓?title 涓や釜閿帶妲戒綅閮藉嚭鐜?`dsh-code-editor` 涓?active锛堟爣绛剧被鍨嬩笌闈㈡澘宸叉寕杞斤級锛?- 鐪熷疄缃戝叧 `/file` 璇诲啓銆佸師瀛愪繚瀛樸€乣409 stale` 鍐茬獊銆佹柊寤烘枃浠躲€佸垪鐩綍銆乣403 outside-root` 绌胯秺鎷掔粷鍏ㄩ儴閫氳繃锛坄scripts/verify-live.mjs`锛夈€?- 鐪熷疄 Python 3.12.10 涓婏細鑴氭湰閫€鍑虹爜 3 涓?stderr 鎹曡幏銆乣python -m venv .venv` 鍒涘缓銆佸崟娴嬪彂鐜颁笌杩愯銆佽娉曢敊璇畾浣嶃€乣pytest-missing` 鎻愮ず銆侀潪 `.py` 鎷掔粷銆丼SE 鏀跺埌鍙樻洿銆?
-**宸茬煡闄愬埗**锛?
-- 缂栬緫闈㈡槸銆岄珮浜眰 + 閫忔槑 textarea銆嶅疄鐜帮紝瓒呴暱鏂囦欢锛?160 KB锛夎嚜鍔ㄩ檷绾т负绾枃鏈珮浜紱涓嶆彁渚涘鍏夋爣銆佹姌鍙犮€佹煡鎵炬浛鎹㈤潰鏉裤€?- 淇濆瓨鍐茬獊鍙瘮杈?mtime锛涘悓涓€鏃堕棿鎴冲唴鐨勫閮ㄤ慨鏀规棤娉曟娴嬨€?- 瑙嗚鍛堢幇锛堥厤鑹层€佽楂樺榻愩€佹繁娴呰壊锛夋湭缁忕湡瀹炴祻瑙堝櫒鎴浘纭鈥斺€旀湰浼氳瘽娌℃湁娴忚鍣ㄦ帶鍒惰兘鍔涖€?- 鏂囦欢鏍戞湰韬笉鑷姩鍒锋柊锛堝彉鍖栦細鍙嶆槧鍒板凡鎵撳紑鏍囩锛岄渶瑕佹椂鍙偣鍒锋柊锛夈€?- 浜岃繘鍒舵枃浠讹紙鍚浘鐗囷級涓嶆彁渚涖€岄瑙堛€嶆煡鐪嬫柟寮忥紱鏌ョ湅鏂瑰紡鑿滃崟鐩墠浠呰鐩?Markdown銆?- Python 鎵ц浣跨敤 Host 鐨?`child_process`锛堜笉鏄?`ctx.subprocess`锛夛紝鍥犳涓嶅彈 DSH 娌欑绛栫暐绾︽潫锛涘彧杩愯鐢ㄦ埛鏄庣‘鐐瑰嚮鐨勬枃浠躲€?- 杩愯杈撳嚭闈㈡澘涓嶆祦寮忚緭鍑猴紝瀹屾垚鍚庝竴娆℃€ф樉绀恒€?- IntelliSense銆佺被鍨嬫鏌ャ€佽皟璇曞櫒銆丣upyter 鍧囨湭绉绘锛堣涓婅〃锛夛紝涓嶈鏈熸湜杈惧埌 Pylance 鐨勪綋楠屻€?- ruff 鍙姤璇婃柇锛屼笉鎻愪緵 quick fix / `--fix` 鑷姩淇锛涙牸寮忓寲杩涘叆缂撳啿鍖哄悗浠嶉渶淇濆瓨銆?
-## 鐩綍
+- 右侧栏 body 与 title 两个键控槽位都出现 `dsh-code-editor` 且 active（标签类型与面板已挂载）；
+- 真实网关 `/file` 读写、原子保存、`409 stale` 冲突、新建文件、列目录、`403 outside-root` 穿越拒绝全部通过（`scripts/verify-live.mjs`）。
+- 真实 Python 3.12.10 上：脚本退出码 3 与 stderr 捕获、`python -m venv .venv` 创建、单测发现与运行、语法错误定位、ruff 诊断/格式化、流式运行、`pytest-missing` 提示、非 `.py` 拒绝、SSE 收到变更。
+- 0.5.0 修复了 `package.json` 带 UTF-8 BOM 导致 `Unexpected token '﻿'` 的加载失败，并新增 `scripts/check-files.mjs` 在提交前拦截 BOM/坏 JSON。
+
+**已知限制**：
+
+- 编辑面是「高亮层 + 透明 textarea」实现，超长文件（>160 KB）自动降级为纯文本高亮；不提供多光标、折叠、查找替换面板。
+- 保存冲突只比较 mtime；同一时间戳内的外部修改无法检测。
+- 视觉呈现（配色、行高对齐、深浅色）未经真实浏览器截图确认——本会话没有浏览器控制能力。
+- 文件树本身不自动刷新（变化会反映到已打开标签，需要时可点刷新）。
+- 二进制文件（含图片）不提供「预览」查看方式；查看方式菜单目前仅覆盖 Markdown。
+- Python 执行使用 Host 的 `child_process`（不是 `ctx.subprocess`），因此不受 DSH 沙箱策略约束；只运行用户明确点击的文件或配置。
+- 输出面板有最大高度，长输出在面板内滚动；文件树不自动展开。
+- IntelliSense、类型检查、调试器、Jupyter 均未移植（见上表），不要期望达到 Pylance 的体验。
+- ruff 只应用安全修复（`--fix`），不做 `--unsafe-fixes`；修复结果进入缓冲区，仍需保存。
+- 运行配置是 `.vscode/launch.json` 的简化版：只取运行所需字段，不执行 `preLaunchTask`，也不启动调试会话。
+
+## 目录
 
 ```
-index.js            Host 鍏ュ彛锛堟敞鍐岃矾鐢憋級
-lib/routes.js       鍚屾簮 HTTP 鎺ュ彛 + SSE 鍙樺寲娴?lib/files.js        鍒楃洰褰?/ 璇绘枃浠?/ 鍘熷瓙淇濆瓨 / 蹇€熸墦寮€
-lib/paths.js        root 鏍￠獙涓庤矾寰勫寘鍚?lib/exec.js         瑙ｉ噴鍣ㄦ帰娴?/ 鍛戒护缁勮 / Python 瀛愯繘绋嬫墽琛?lib/envs.js         Python 鐜鍙戠幇涓?.venv 鍒涘缓
-lib/tests.js        娴嬭瘯鍙戠幇 / 鍗曟祴鎵ц / 璇硶妫€鏌?lib/settings.js     鎻掍欢璁剧疆锛堣В閲婂櫒銆佽窡闅忓紑鍏炽€佽秴鏃讹級
-client.js           娴忚鍣ㄥ崐锛氭爣绛剧被鍨嬨€侀潰鏉裤€佹枃浠舵爲銆佺紪杈戝櫒銆侀珮浜€佹煡鐪嬫柟寮忋€丮arkdown 棰勮銆佽窡闅忔墦寮€銆佸樊寮傘€佽繍琛岃緭鍑恒€佸揩閫熸墦寮€
-cordis.patch.yml    bundle 琛ヤ竵
-scripts/            寮€鍙戞湡楠岃瘉鑴氭湰锛堜笉闅忓寘瀹夎锛?```
+index.js            Host 入口（注册路由）
+lib/routes.js       同源 HTTP 接口 + SSE 变化流
+lib/files.js        列目录 / 读文件 / 原子保存 / 快速打开
+lib/paths.js        root 校验与路径包含
+lib/exec.js         解释器探测 / 命令组装 / Python 子进程执行（含流式与取消）
+lib/envs.js         Python 环境发现与 .venv 创建
+lib/tests.js        测试发现 / 单测执行 / 语法检查
+lib/ruff.js         ruff 探测 / 诊断 / 格式化 / 安全修复
+lib/launch.js       .vscode/launch.json（JSONC）解析
+lib/settings.js     插件设置（解释器、跟随开关、超时）
+client.js           浏览器半：标签类型、面板、文件树、编辑器、高亮、查看方式、Markdown 预览、跟随打开、差异、运行输出、问题面板、运行配置、快速打开
+cordis.patch.yml    bundle 补丁
+scripts/            开发期验证脚本（不随包安装；check-files.mjs 拦截 BOM/坏 JSON）
+```
 
-## 璁稿彲
+## 变更
 
-MIT銆備笌 Microsoft VS Code 鏃犻毝灞炲叧绯伙紱銆岀被浼?VS Code銆嶄粎鎸囦氦浜掑舰鎬併€?
+- **0.5.0**：修复 `package.json` 的 UTF-8 BOM 导致插件加载失败（`Unexpected token '﻿'`）；新增 ruff 快速修复、`.vscode/launch.json` 运行配置（参数/环境变量/程序/工作目录）、`scripts/check-files.mjs` 仓库卫生检查。
+- **0.4.0**：运行输出流式化 + 停止、ruff 诊断（问题面板/跳转）、ruff 格式化、自带 ruff 工具环境。
+- **0.3.0**：Python 解释器选择与 `.venv` 创建、测试发现与单测、语法检查。
+- **0.2.0**：跟随打开 + 差异审阅、运行/测试。
+- **0.1.0**：右侧栏编辑器首个版本。
+
+## 许可
+
+MIT。与 Microsoft VS Code 无隶属关系；「类似 VS Code」仅指交互形态。

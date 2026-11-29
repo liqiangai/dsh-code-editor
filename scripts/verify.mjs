@@ -25,6 +25,25 @@ writeFileSync(join(root, 'test_sample.py'), 'def test_ok():\n    assert 1 + 1 ==
 writeFileSync(join(root, 'test_unittest.py'), 'import unittest\n\nclass Sample(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n\nif __name__ == "__main__":\n    unittest.main()\n')
 writeFileSync(join(root, 'watch_me.txt'), 'one\n')
 writeFileSync(join(root, 'broken.py'), 'def f(:\n    pass\n')
+mkdirSync(join(root, '.vscode'))
+writeFileSync(join(root, '.vscode', 'launch.json'), `{
+  // demo configuration for the reader
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Demo",
+      "type": "python",
+      "request": "launch",
+      "program": "\${workspaceFolder}/demo.py",
+      "args": ["--flag"],
+      "env": { "DEMO_ENV": "42" },
+      "console": "integratedTerminal"
+    },
+    { "name": "Ignored", "type": "node", "program": "app.js" }
+  ]
+}
+`)
+writeFileSync(join(root, 'args.py'), 'import os, sys\nprint(" ".join(sys.argv[1:]))\nprint("DEMO_ENV=" + os.environ.get("DEMO_ENV", ""))\n')
 
 /* keep plugin settings out of the real profile */
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-ce-home-'))
@@ -225,6 +244,30 @@ const format = await call('/plugins/dsh-code-editor/format', {
   body: { root, path: 'fmt_me.py', text: 'x=1\n' },
 })
 check('format: ruff reformats the buffer', format.status === 200 && format.json?.ok === true && format.json?.text === 'x = 1\n', JSON.stringify(format.json?.text))
+
+const fix = await call('/plugins/dsh-code-editor/quickfix', {
+  method: 'POST',
+  body: { root, path: 'fix_me.py', text: 'import os\nprint("x")\n' },
+})
+check('quickfix: ruff removes the unused import', fix.status === 200 && fix.json?.available === true && fix.json?.changed === true && fix.json?.text === 'print("x")\n', JSON.stringify(fix.json?.text))
+check('quickfix: remaining diagnostics are empty', (fix.json?.diagnostics ?? []).length === 0)
+
+const launch = await call(`/plugins/dsh-code-editor/launch?root=${encodeURIComponent(root)}&path=demo.py`)
+const launchConfigs = launch.json?.configs ?? []
+check('launch: reads .vscode/launch.json with comments', launch.status === 200 && launch.json?.found === true && launchConfigs.length === 1, JSON.stringify(launchConfigs.map((item) => item.name)))
+check('launch: resolves the workspace folder and args', launchConfigs[0]?.program?.endsWith('demo.py') && launchConfigs[0]?.args?.includes('--flag') && launchConfigs[0]?.env?.DEMO_ENV === '42', JSON.stringify(launchConfigs[0] ?? null))
+
+const argsRun = await call('/plugins/dsh-code-editor/run', {
+  method: 'POST',
+  body: { root, path: 'args.py', args: ['hello', 'world'], env: { DEMO_ENV: 'on' } },
+})
+check('run: passes args and env to the program', argsRun.status === 200 && String(argsRun.json?.stdout).includes('hello world') && String(argsRun.json?.stdout).includes('DEMO_ENV=on'), JSON.stringify(String(argsRun.json?.stdout ?? '').trim()))
+
+const escapeProgram = await call('/plugins/dsh-code-editor/run', {
+  method: 'POST',
+  body: { root, path: 'demo.py', program: 'C:/Windows/win.ini' },
+})
+check('run: refuses a program outside the root', escapeProgram.status === 403 && escapeProgram.json?.error === 'outside-root', String(escapeProgram.status))
 
 /* ---- streaming run ------------------------------------------------------------- */
 const streamResponse = await fetch(`${origin}/plugins/dsh-code-editor/run/stream`, {

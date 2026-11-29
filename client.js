@@ -124,6 +124,18 @@ window.__ModuleLoader__.load({
       'format.done': '已格式化（记得保存）',
       'format.same': '无需格式化',
       'format.unavailable': '未安装 ruff，无法格式化',
+      'fix.label': '修复',
+      'fix.all': '修复全部',
+      'fix.done': '已应用 {count} 处修复（记得保存）',
+      'fix.none': '没有可自动修复的问题',
+      'launch.label': '运行配置',
+      'launch.plain': '直接运行（当前文件）',
+      'launch.none': '未找到 .vscode/launch.json 中的 Python 配置',
+      'launch.edit': '编辑运行参数…',
+      'launch.argsPrompt': '命令行参数（空格分隔）',
+      'launch.envPrompt': '环境变量（每行 KEY=VALUE）',
+      'launch.saved': '运行参数已保存',
+      'launch.from': '来自 {file}',
       'run.cancel': '停止',
       'run.cancelled': '已停止',
       'check.failed': '语法错误',
@@ -245,6 +257,18 @@ window.__ModuleLoader__.load({
       'format.done': 'Formatted (remember to save)',
       'format.same': 'Already formatted',
       'format.unavailable': 'ruff is not installed; cannot format',
+      'fix.label': 'Fix',
+      'fix.all': 'Fix all',
+      'fix.done': 'Applied {count} fix(es); remember to save',
+      'fix.none': 'Nothing ruff can fix automatically',
+      'launch.label': 'Run configuration',
+      'launch.plain': 'Run the current file',
+      'launch.none': 'No Python configuration in .vscode/launch.json',
+      'launch.edit': 'Edit run parameters…',
+      'launch.argsPrompt': 'Command-line arguments (space separated)',
+      'launch.envPrompt': 'Environment variables (one KEY=VALUE per line)',
+      'launch.saved': 'Run parameters saved',
+      'launch.from': 'From {file}',
       'run.cancel': 'Stop',
       'run.cancelled': 'Stopped',
       'check.failed': 'Syntax error',
@@ -547,6 +571,43 @@ window.__ModuleLoader__.load({
     function writeStored(sessionId, value) {
       try {
         window.localStorage.setItem(storageKey(sessionId), JSON.stringify(value))
+      } catch (error) {
+        /* storage is best effort */
+      }
+    }
+
+    const RUN_KEY = 'dsh-code-editor.v1.run'
+
+    function runKey(root, path) {
+      return `${root}\u0000${path}`
+    }
+
+    function readRunStore() {
+      try {
+        const raw = window.localStorage.getItem(RUN_KEY)
+        const parsed = raw === null ? {} : JSON.parse(raw)
+        return parsed !== null && typeof parsed === 'object' ? parsed : {}
+      } catch (error) {
+        return {}
+      }
+    }
+
+    function readRunParams(root, path) {
+      const value = readRunStore()[runKey(root, path)]
+      if (value === null || typeof value !== 'object') return { args: [], env: {} }
+      return {
+        args: Array.isArray(value.args) ? value.args.filter((item) => typeof item === 'string') : [],
+        env: value.env !== null && typeof value.env === 'object' && !Array.isArray(value.env)
+          ? Object.fromEntries(Object.entries(value.env).filter(([, item]) => typeof item === 'string'))
+          : {},
+      }
+    }
+
+    function writeRunParams(root, path, params) {
+      try {
+        const store = readRunStore()
+        store[runKey(root, path)] = { args: params.args ?? [], env: params.env ?? {} }
+        window.localStorage.setItem(RUN_KEY, JSON.stringify(store))
       } catch (error) {
         /* storage is best effort */
       }
@@ -872,7 +933,7 @@ window.__ModuleLoader__.load({
     /* Run output                                                          */
     /* ------------------------------------------------------------------ */
 
-    function ProblemList({ problems, onJump }) {
+    function ProblemList({ problems, onJump, onFix }) {
       if (problems.available === false) {
         return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, t('problems.unavailable')))
       }
@@ -880,23 +941,37 @@ window.__ModuleLoader__.load({
       if (items.length === 0) {
         return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, problems.error ?? t('problems.empty')))
       }
+      const fixable = items.filter((item) => item.fixable === true).length
       return h('div', { className: 'dsh-ce-tests' },
-        ...items.map((item, index) => h('button', {
+        fixable > 0
+          ? h('div', { className: 'dsh-ce-tests-head' },
+            h('span', null, `${items.length} ${t('problems.tab')}`),
+            h('span', { className: 'dsh-ce-output-spacer' }),
+            h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onFix }, `${t('fix.all')} (${fixable})`),
+          )
+          : null,
+        ...items.map((item, index) => h('div', {
           key: `${item.code ?? 'x'}:${index}`,
-          type: 'button',
           className: 'dsh-ce-problem-row',
           title: item.message,
-          onClick: () => onJump(item.line, item.column),
         },
-          h('span', { className: 'dsh-ce-problem-line' }, item.line ?? ''),
-          h('span', { className: 'dsh-ce-problem-code' }, item.code ?? ''),
-          h('span', { className: 'dsh-ce-problem-msg' }, item.message),
-          item.fixable === true ? h('span', { className: 'dsh-ce-problem-fix' }, 'fix') : null,
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-problem-jump',
+            onClick: () => onJump(item.line, item.column),
+          },
+            h('span', { className: 'dsh-ce-problem-line' }, item.line ?? ''),
+            h('span', { className: 'dsh-ce-problem-code' }, item.code ?? ''),
+            h('span', { className: 'dsh-ce-problem-msg' }, item.message),
+          ),
+          item.fixable === true
+            ? h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-problem-fixbutton', onClick: onFix }, t('fix.label'))
+            : null,
         )),
       )
     }
 
-    function OutputPanel({ output, tests, problems, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onClose, onRunAgain }) {
+    function OutputPanel({ output, tests, problems, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onFix, onClose, onRunAgain }) {
       const { result, error, running, mode, path, live } = output
       const problemCount = (problems?.items ?? []).length
       const body = running
@@ -944,7 +1019,7 @@ window.__ModuleLoader__.load({
         activeTab === 'tests'
           ? h(TestList, { tests: tests ?? { items: [] }, onRun: onRunTest, onRunAll, running })
           : activeTab === 'problems'
-            ? h(ProblemList, { problems: problems ?? { items: [] }, onJump })
+            ? h(ProblemList, { problems: problems ?? { items: [] }, onJump, onFix })
             : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
       )
     }
@@ -1083,8 +1158,10 @@ window.__ModuleLoader__.load({
 .dsh-ce-test-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .dsh-ce-test-line{color:var(--dsw-alias-label-secondary);font-size:10.5px}
 .dsh-ce-syntax{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11.5px;color:var(--dsw-alias-state-error-primary);background:rgba(248,81,73,.12);border-bottom:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
-.dsh-ce-problem-row{display:flex;align-items:baseline;gap:8px;width:100%;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;padding:3px 10px;cursor:pointer}
+.dsh-ce-problem-row{display:flex;align-items:center;gap:6px;width:100%;padding:1px 6px 1px 0}
 .dsh-ce-problem-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-problem-jump{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;padding:2px 4px 2px 10px;cursor:pointer}
+.dsh-ce-problem-fixbutton{flex:none;font-size:10.5px;padding:1px 6px}
 .dsh-ce-problem-line{width:32px;flex:none;text-align:right;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
 .dsh-ce-problem-code{flex:none;min-width:44px;color:var(--dsw-alias-state-warn-primary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
 .dsh-ce-problem-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1382,6 +1459,8 @@ window.__ModuleLoader__.load({
       const [envError, setEnvError] = useState(null)
       const [tests, setTests] = useState({ path: '', items: [], loading: false, error: null })
       const [outputTab, setOutputTab] = useState('output')
+      const [launchMenu, setLaunchMenu] = useState(null)
+      const [launchData, setLaunchData] = useState({ configs: [], found: false, error: null, file: '' })
       const runAbortRef = useRef(null)
       const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
@@ -1609,11 +1688,18 @@ window.__ModuleLoader__.load({
         await saveActive(true)
       }, [saveActive, updateActive])
 
-      const runCurrent = useCallback(async (mode) => {
+      const runCurrent = useCallback(async (mode, options = {}) => {
         const target = tabsRef.current[activeIndex]
         if (!target || !/\.py$/i.test(target.path)) return
         if (target.dirty) await saveActive(false)
         setOutputTab('output')
+        const stored = readRunParams(root, target.path)
+        const extra = {
+          args: Array.isArray(options.args) ? options.args : stored.args,
+          env: options.env ?? stored.env,
+          ...(typeof options.program === 'string' ? { program: options.program } : {}),
+          ...(typeof options.cwd === 'string' ? { cwd: options.cwd } : {}),
+        }
         if (mode === 'test') {
           setOutput({ open: true, running: true, mode, path: target.path, result: null, error: null, live: '' })
           try {
@@ -1633,7 +1719,7 @@ window.__ModuleLoader__.load({
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-            body: JSON.stringify({ root, path: target.path }),
+            body: JSON.stringify({ root, path: target.path, ...extra }),
             signal: controller.signal,
           })
           if (!response.ok || response.body === null) throw new Error(`HTTP ${response.status}`)
@@ -1741,6 +1827,108 @@ window.__ModuleLoader__.load({
         setOutputTab('problems')
         if (/\.py$/i.test(target.path)) void lintTab(target.path, target.text)
       }, [activeIndex, lintTab])
+
+      const loadLaunch = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || !/\.py$/i.test(target.path)) return
+        try {
+          const result = await callApi('launch', { params: { root, path: target.path } })
+          setLaunchData({
+            configs: Array.isArray(result.configs) ? result.configs : [],
+            found: result.found === true,
+            error: result.error ?? null,
+            file: result.path ?? '',
+          })
+        } catch (error) {
+          setLaunchData({ configs: [], found: false, error: errorText(error.code, error.message), file: '' })
+        }
+      }, [activeIndex, root])
+
+      const openLaunchMenu = useCallback((element) => {
+        try {
+          const rect = element.getBoundingClientRect()
+          setLaunchMenu({ left: Math.max(8, Math.min(rect.left, (window.innerWidth || 1200) - 260)), top: rect.bottom + 4 })
+        } catch {
+          setLaunchMenu({ left: 12, top: 64 })
+        }
+        void loadLaunch()
+      }, [loadLaunch])
+
+      const runWithConfig = useCallback((config) => {
+        const target = tabsRef.current[activeIndex]
+        setLaunchMenu(null)
+        if (target) writeRunParams(root, target.path, { args: config.args ?? [], env: config.env ?? {} })
+        void runCurrent('file', {
+          program: config.program,
+          args: config.args ?? [],
+          env: config.env ?? {},
+          cwd: config.cwd,
+        })
+      }, [activeIndex, root, runCurrent])
+
+      const editRunParams = useCallback(() => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        const current = readRunParams(root, target.path)
+        const argsText = window.prompt(t('launch.argsPrompt'), current.args.join(' '))
+        if (argsText === null) return
+        const envText = window.prompt(t('launch.envPrompt'), Object.entries(current.env).map(([key, value]) => `${key}=${value}`).join('\n'))
+        if (envText === null) return
+        const args = argsText.trim() === '' ? [] : argsText.trim().split(/\s+/)
+        const env = {}
+        for (const line of envText.split('\n')) {
+          const at = line.indexOf('=')
+          if (at > 0) env[line.slice(0, at).trim()] = line.slice(at + 1).trim()
+        }
+        writeRunParams(root, target.path, { args, env })
+        setLaunchMenu(null)
+        flash(t('launch.saved'))
+        void runCurrent('file', { args, env })
+      }, [activeIndex, flash, root, runCurrent])
+
+      const fixProblems = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target || !/\.py$/i.test(target.path)) return
+        try {
+          const result = await callApi('quickfix', { method: 'POST', body: { root, path: target.path, text: target.text } })
+          if (result.available === false) {
+            flash(t('format.unavailable'))
+            return
+          }
+          if (result.ok === false) {
+            flash(result.error ?? t('error.generic'))
+            return
+          }
+          if (result.changed === true) {
+            updateActive({ text: result.text, dirty: result.text !== target.savedText })
+            patchTab(target.path, { problems: { items: result.diagnostics ?? [], available: true, error: null } })
+            flash(t('fix.done', { count: result.fixedCount ?? 0 }))
+          } else {
+            flash(t('fix.none'))
+          }
+        } catch (error) {
+          flash(errorText(error.code, error.message))
+        }
+      }, [activeIndex, flash, patchTab, root, updateActive])
+
+      useEffect(() => {
+        if (launchMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function'
+            && (target.closest('.dsh-ce-menu') !== null || target.closest('.dsh-ce-launch') !== null)) return
+          setLaunchMenu(null)
+        }
+        const onEscape = (event) => {
+          if (event.key === 'Escape') setLaunchMenu(null)
+        }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onEscape)
+        }
+      }, [launchMenu])
 
       const jumpTo = useCallback((line, column) => {
         const target = tabsRef.current[activeIndex]
@@ -2082,6 +2270,13 @@ window.__ModuleLoader__.load({
           }, `▶ ${t('run.label')}`),
           h('button', {
             type: 'button',
+            className: 'dsh-ce-btn dsh-ce-launch',
+            disabled: active === null || !/\.py$/i.test(active.path),
+            title: '.vscode/launch.json',
+            onClick: (event) => openLaunchMenu(event.currentTarget),
+          }, `${t('launch.label')} ⌄`),
+          h('button', {
+            type: 'button',
             className: 'dsh-ce-btn',
             disabled: active === null || !/\.py$/i.test(active.path),
             title: t('run.testHint'),
@@ -2193,6 +2388,34 @@ window.__ModuleLoader__.load({
                       h('span', null, t(mode.key)),
                     ),
                   ))),
+              launchMenu === null
+                ? null
+                : h('ul', { className: 'dsh-ce-menu', role: 'menu', style: { left: launchMenu.left, top: launchMenu.top } },
+                  h('li', { role: 'none' }, h('button', { type: 'button', className: 'dsh-ce-menu-row', onClick: () => { setLaunchMenu(null); void runCurrent('file') } },
+                    h('span', { className: 'dsh-ce-menu-check' }),
+                    h('span', null, t('launch.plain')),
+                  )),
+                  ...launchData.configs.map((config, index) => h('li', { key: `cfg:${index}`, role: 'none' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-ce-menu-row',
+                      title: `${config.program} ${(config.args ?? []).join(' ')}`,
+                      onClick: () => runWithConfig(config),
+                    },
+                      h('span', { className: 'dsh-ce-menu-check' }),
+                      h('span', null, config.name),
+                    ),
+                  )),
+                  launchData.error !== null
+                    ? h('li', { role: 'none' }, h('span', { className: 'dsh-ce-tree-msg' }, launchData.error))
+                    : launchData.found === false
+                      ? h('li', { role: 'none' }, h('span', { className: 'dsh-ce-tree-msg' }, t('launch.none')))
+                      : null,
+                  h('li', { role: 'none' }, h('button', { type: 'button', className: 'dsh-ce-menu-row', onClick: editRunParams },
+                    h('span', { className: 'dsh-ce-menu-check' }),
+                    h('span', null, t('launch.edit')),
+                  )),
+                ),
               output.open
                 ? h(OutputPanel, {
                   output,
@@ -2204,6 +2427,7 @@ window.__ModuleLoader__.load({
                   onRunAll: () => void runCurrent('test'),
                   onCancel: cancelRun,
                   onJump: jumpTo,
+                  onFix: () => void fixProblems(),
                   onClose: () => setOutput((current) => ({ ...current, open: false })),
                   onRunAgain: () => void runCurrent(output.mode),
                 })

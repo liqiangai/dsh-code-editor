@@ -130,6 +130,19 @@ globalThis.fetch = async (url, options = {}) => {
     const payload = { available: true, ok: true, text: 'print("first")\n', changed: true }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
+  if (path.endsWith('/quickfix')) {
+    const payload = { available: true, ok: true, text: 'print("fixed")\n', changed: true, fixedCount: 1, diagnostics: [] }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/launch')) {
+    const payload = {
+      found: true,
+      path: '.vscode/launch.json',
+      error: null,
+      configs: [{ name: 'Demo', program: '/tmp/work/demo.py', args: ['--flag'], env: { DEMO_ENV: '42' }, cwd: '/tmp/work' }],
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
   if (path.endsWith('/config')) {
     if (options.method === 'POST' && body?.interpreter) selectedInterpreter = body.interpreter
     const payload = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, interpreterDetected: { command: selectedInterpreter, version: '3.12.0' } }
@@ -533,6 +546,29 @@ const formatButton = find(finalTree, (element) => element.props?.className === '
 formatButton?.props?.onClick?.()
 finalTree = await paint()
 check('format applies the formatted buffer', find(finalTree, (element) => element.type === 'textarea' && element.props.value === 'print("first")\n').length === 1, labelOf(finalTree).slice(0, 80))
+
+/* ---- run configuration menu ---------------------------------------------------- */
+const launchButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn dsh-ce-launch')[0]
+check('toolbar offers a run configuration menu', launchButton !== undefined)
+launchButton?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+finalTree = await paint()
+const launchRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-menu-row')
+check('launch menu lists configurations', launchRows.some((row) => labelOf(row).includes('Demo')), launchRows.map((row) => labelOf(row)).join('|'))
+const demoRow = launchRows.find((row) => labelOf(row).includes('Demo'))
+demoRow?.props?.onClick?.()
+finalTree = await paint()
+check('running a configuration passes its args and env', calls.some((call) => call.path.endsWith('/run/stream') && call.body?.program === '/tmp/work/demo.py' && call.body?.args?.[0] === '--flag' && call.body?.env?.DEMO_ENV === '42'))
+
+/* ---- quick fix ----------------------------------------------------------------- */
+const problemsButton2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
+problemsButton2?.props?.onClick?.()
+finalTree = await paint()
+console.log('DEBUG rows', find(finalTree, (element) => element.props?.className === 'dsh-ce-problem-row').length, 'label', labelOf(finalTree).slice(0, 200))
+const fixButton = find(finalTree, (element) => typeof element.props?.className === 'string' && element.props.className.includes('dsh-ce-problem-fixbutton'))[0]
+check('fixable diagnostics offer a fix action', fixButton !== undefined && labelOf(fixButton).includes('修复'), labelOf(fixButton ?? {}))
+fixButton?.props?.onClick?.()
+finalTree = await paint()
+check('quick fix rewrites the buffer', find(finalTree, (element) => element.type === 'textarea' && element.props.value === 'print("fixed")\n').length === 1, labelOf(finalTree).slice(0, 80))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1
