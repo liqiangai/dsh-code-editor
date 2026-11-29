@@ -18,6 +18,7 @@
 - **差异审阅**：磁盘版本与本地修改做行级 diff（+ / − 着色、行号），可直接「使用磁盘版本」或「保留我的修改」。
 - **运行 Python**：工具栏 `▶ 运行`（`F5`）执行当前 `.py`，输出**流式**进入面板，运行中可点「停止」；`🧪 运行测试`（`Shift+F5`）打开测试列表，可单个运行或运行全部。
 - **Python 环境选择**：状态栏 `🐍 3.12.10` 打开「选择 Python 环境」，按来源分组：工作区环境（推荐）/ Conda 环境 / uv 管理的 Python / 全局安装 / Microsoft Store，每项显示名称、版本、路径与来源标记；可切换、手输路径或一键创建 `.venv`。Conda 环境从 `~/.conda/environments.txt`、`CONDA_PREFIX` 与各磁盘的 anaconda/miniconda 安装目录发现，uv 从 `%APPDATA%\uv\python` 发现。**运行/测试始终使用这里选中的解释器**；在「运行配置」菜单顶部也能直接切换。
+- **选中环境一眼可见**：状态栏常驻 `🐍 环境名 版本`（虚拟环境/conda/uv 用不同颜色的图标，悬停显示完整路径），「运行配置」菜单顶部同一枚 chip，输出面板标题栏显示**本次实际使用的解释器**（含 `launch.json` 里 `python` 固定的情况）；切换后弹出「已选用：xxx（Python x.y.z）」提示。
 - **测试发现**：用 Python `ast` 解析当前文件的 `test*` 函数/方法，列出名称与行号；pytest 可用时用 pytest，否则回退 `unittest`。
 - **ruff 诊断**：停止输入 700ms 后自动检查当前缓冲区，工具栏「问题」按钮显示数量，面板列出 `code · 行号 · 消息`，点击跳到对应行；ruff 由插件自带的工具环境提供。
 - **快速修复**：有可修复项时「问题」面板出现「修复全部」与每行「修复」，应用 ruff 的安全修复并重新检查（结果进入缓冲区，未保存）。
@@ -152,7 +153,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
 node scripts/verify.mjs                     # 57 项：文件接口 + 配置 + 执行/流 + 环境发现/测试/语法/ruff/quickfix/launch + SSE
-node scripts/test-client.mjs                # 61 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境分组/测试/语法/诊断/格式化/运行配置/修复）
+node scripts/test-client.mjs                # 63 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境分组/测试/语法/诊断/格式化/运行配置/修复）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 15 条路由注册与释放
 node scripts/verify-live.mjs                # 22 项：对运行中的网关做真实读写、执行、环境/测试/语法与变化流
 node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
@@ -198,6 +199,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.6.1**：选中的解释器在状态栏（`🐍 环境名 版本`，按来源着色）、运行配置菜单顶部与输出面板标题栏（显示本次实际使用的解释器）三处可见，切换时给出提示。
 - **0.6.0**：解释器发现覆盖 Conda（`environments.txt`/`CONDA_PREFIX`/各磁盘 anaconda·miniconda）与 uv 管理的 Python；环境选择面板按来源分组并显示路径/版本/推荐标记；「运行配置」菜单顶部可直接切换运行解释器；launch.json 的 python 字段可给单个配置固定解释器。
 - **0.5.1**：VS Code 风格排版与几何（字体、标签栏、状态栏、文件树、输入框、菜单、滚动条），并加 CSS 回归检查。
 - **0.5.0**：修复 `package.json` 的 UTF-8 BOM 导致插件加载失败（`Unexpected token '﻿'`）；新增 ruff 快速修复、`.vscode/launch.json` 运行配置（参数/环境变量/程序/工作目录）、`scripts/check-files.mjs` 仓库卫生检查。

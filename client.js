@@ -113,6 +113,9 @@ window.__ModuleLoader__.load({
       'env.creating': '正在创建 .venv…',
       'env.created': '已创建并选用：{path}',
       'env.selected': '已选用：{path}',
+      'env.selectedNamed': '已选用：{label}（Python {version}）',
+      'env.statusTitle': '{label} · Python {version}\n{path}\n点击切换 Python 环境',
+      'env.current': '当前',
       'env.hint': '点击切换 Python 解释器',
       'env.kind.venv': '虚拟环境',
       'env.kind.conda': 'conda',
@@ -255,6 +258,9 @@ window.__ModuleLoader__.load({
       'env.creating': 'Creating .venv…',
       'env.created': 'Created and selected: {path}',
       'env.selected': 'Selected: {path}',
+      'env.selectedNamed': 'Selected: {label} (Python {version})',
+      'env.statusTitle': '{label} · Python {version}\n{path}\nClick to switch the Python environment',
+      'env.current': 'current',
       'env.hint': 'Click to switch the Python interpreter',
       'env.kind.venv': 'Venv',
       'env.kind.conda': 'conda',
@@ -890,6 +896,31 @@ window.__ModuleLoader__.load({
       return label === key ? t('env.kind.global') : label
     }
 
+    /** The interpreter entry for a path (or the active one), with a readable fallback. */
+    function envInfoFor(envs, path, version) {
+      const items = envs?.interpreters ?? []
+      const explicit = typeof path === 'string' && path !== ''
+      const wanted = explicit ? path : envs?.active ?? null
+      const found = items.find((item) => item.path === wanted) ?? null
+      if (found !== null) return found
+      if (!explicit) return items[0] ?? null
+      if (typeof wanted !== 'string' || wanted === '') return null
+      return {
+        path: wanted,
+        label: fileName(wanted),
+        version: typeof version === 'string' ? version : '',
+        kind: 'global',
+        detail: wanted,
+      }
+    }
+
+    /** `🐍 base 3.12.7` — the compact chip shown in the status bar and output header. */
+    function envChip(env) {
+      if (env === null || env === undefined) return t('env.none')
+      const name = typeof env.label === 'string' && env.label !== '' ? env.label : fileName(env.path)
+      return env.version === '' ? `🐍 ${name}` : `🐍 ${name} ${env.version}`
+    }
+
     function EnvPicker({ envs, busy, error, onPick, onManual, onCreate, onRefresh, onClose }) {
       const items = envs.interpreters ?? []
       const sections = [
@@ -1007,7 +1038,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OutputPanel({ output, tests, problems, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onFix, onClose, onRunAgain }) {
+    function OutputPanel({ output, tests, problems, runtime, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onFix, onClose, onRunAgain }) {
       const { result, error, running, mode, path, live } = output
       const problemCount = (problems?.items ?? []).length
       const body = running
@@ -1033,6 +1064,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'problems' ? 'true' : undefined, onClick: () => onTab('problems') }, `${t('problems.tab')}${problemCount > 0 ? ` ${problemCount}` : ''}`),
           ),
           h('span', null, fileName(path)),
+          runtime === null || runtime === undefined
+            ? null
+            : h('span', { className: 'dsh-ce-runtime', title: `${runtime.path}${runtime.version === '' ? '' : `\nPython ${runtime.version}`}` }, envChip(runtime)),
           running ? h('span', null, t('run.running')) : null,
           result === null || result === undefined || running
             ? null
@@ -1246,6 +1280,14 @@ window.__ModuleLoader__.load({
 .dsh-ce-hl,.dsh-ce-input{padding:10px 16px}
 .dsh-ce-status{height:22px;padding:0 8px;gap:12px;font-size:12px;font-family:var(--ce-ui);background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1)}
 .dsh-ce-status-env{height:22px;padding:0 4px;border-radius:2px;font-size:12px}
+.dsh-ce-status-env{display:flex;align-items:center;gap:4px;border:1px solid transparent}
+.dsh-ce-status-env:hover{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}
+.dsh-ce-status-env[data-kind='conda'] .dsh-ce-status-env-chip{color:var(--dsw-alias-state-success-primary)}
+.dsh-ce-status-env[data-kind='venv'] .dsh-ce-status-env-chip{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-status-env[data-kind='uv'] .dsh-ce-status-env-chip{color:var(--dsw-alias-state-warn-primary)}
+.dsh-ce-status-env-name{font-weight:600;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-status-env-version{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-runtime{font-size:11px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;padding:0 5px;white-space:nowrap}
 .dsh-ce-status-item{white-space:nowrap}
 .dsh-ce-status-path{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-menu{border-radius:4px;padding:4px 0;min-width:200px;box-shadow:0 2px 8px rgba(0,0,0,.32)}
@@ -2071,9 +2113,12 @@ window.__ModuleLoader__.load({
       const pickEnv = useCallback(async (path) => {
         try {
           await callApi('config', { method: 'POST', body: { interpreter: path } })
-          await loadEnvs()
+          const next = await loadEnvs()
           setEnvPicker(false)
-          flash(t('env.selected', { path: fileName(path) }))
+          const chosen = next?.interpreters?.find((item) => item.path === path) ?? null
+          flash(chosen === null
+            ? t('env.selected', { path: fileName(path) })
+            : t('env.selectedNamed', { label: chosen.label, version: chosen.version }))
         } catch (error) {
           setEnvError(errorText(error.code, error.message))
         }
@@ -2508,11 +2553,11 @@ window.__ModuleLoader__.load({
                       },
                     },
                       h('span', { className: 'dsh-ce-menu-check' }, '🐍'),
-                      h('span', { className: 'dsh-ce-menu-grow' },
-                        `${t('launch.interpreter')}: ${(() => {
-                          const activeEnv = envs.interpreters.find((item) => item.path === envs.active) ?? envs.interpreters[0]
-                          return activeEnv === undefined ? t('env.none') : `Python ${activeEnv.version}`
-                        })()}`),
+                      (() => {
+                        const env = envInfoFor(envs, envs.active)
+                        return h('span', { className: 'dsh-ce-menu-grow', title: env?.path ?? '' },
+                          `${t('launch.interpreter')}: ${envChip(env)}`)
+                      })(),
                       h('span', { className: 'dsh-ce-menu-hint' }, t('launch.pickInterpreter')),
                     ),
                   ),
@@ -2546,6 +2591,7 @@ window.__ModuleLoader__.load({
                   output,
                   tests,
                   problems: active?.problems ?? { items: [], available: true, error: null },
+                  runtime: envInfoFor(envs, output.result?.interpreter ?? output.interpreter ?? envs.active, output.result?.interpreterVersion),
                   activeTab: outputTab,
                   onTab: setOutputTab,
                   onRunTest: (id) => void runTest(id),
@@ -2581,14 +2627,24 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'dsh-ce-status' },
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-status-env',
-            title: t('env.hint'),
-            onClick: () => { setEnvPicker((current) => !current); void loadEnvs() },
-          }, envs.interpreters.length === 0
-            ? t('env.none')
-            : `🐍 ${(envs.interpreters.find((item) => item.path === envs.active) ?? envs.interpreters[0]).version}`),
+          (() => {
+            const env = envInfoFor(envs, envs.active)
+            return h('button', {
+              type: 'button',
+              className: 'dsh-ce-status-env',
+              'data-kind': env?.kind ?? 'none',
+              title: env === null
+                ? t('env.hint')
+                : t('env.statusTitle', { label: env.label, version: env.version, path: env.path }),
+              onClick: () => { setEnvPicker((current) => !current); void loadEnvs() },
+            }, env === null
+              ? t('env.none')
+              : [
+                h('span', { className: 'dsh-ce-status-env-chip' }, '🐍'),
+                h('span', { className: 'dsh-ce-status-env-name' }, env.label),
+                env.version === '' ? null : h('span', { className: 'dsh-ce-status-env-version' }, env.version),
+              ])
+          })(),
           h('span', { className: 'dsh-ce-status-path', title: active === null ? '' : active.path },
             active === null ? t('panel.empty') : active.path),
           active !== null && active.dirty ? h('span', { className: 'dsh-ce-status-item dsh-ce-status-dirty' }, `● ${t('status.dirty')}`) : null,

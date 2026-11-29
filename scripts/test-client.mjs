@@ -79,7 +79,7 @@ globalThis.fetch = async (url, options = {}) => {
     const lines = [
       JSON.stringify({ type: 'start', commandLine: 'python script.py' }),
       JSON.stringify({ type: 'stdout', text: 'hello run from script.py\n' }),
-      JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py' }),
+      JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py', interpreter: '/tmp/work/venv/python', interpreterVersion: '3.10.0' }),
     ].join('\n') + '\n'
     return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
   }
@@ -514,6 +514,11 @@ secondRow?.props?.onClick?.()
 finalTree = await paint()
 check('picking an environment saves it', calls.some((call) => call.path.endsWith('/config') && call.body?.interpreter === 'C:/py2/python.exe'))
 check('picker closes after picking', find(finalTree, (element) => element.props?.className === 'dsh-ce-envpick').length === 0)
+const statusEnv = find(finalTree, (element) => {
+  const className = element.props?.className
+  return typeof className === 'string' && className.includes('dsh-ce-status-env')
+})[0]
+check('status bar shows the selected environment label and version', labelOf(statusEnv).includes('.venv') && labelOf(statusEnv).includes('3.11.9'), labelOf(statusEnv))
 
 /* ---- test list and single test run ---------------------------------------------- */
 const testsButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行测试'))[0]
@@ -570,8 +575,11 @@ check('launch menu shows the run interpreter', launchRows.some((row) => labelOf(
 const demoRow = launchRows.find((row) => labelOf(row).includes('Demo'))
 demoRow?.props?.onClick?.()
 finalTree = await paint()
+finalTree = await paint()
 check('running a configuration passes its args and env', calls.some((call) => call.path.endsWith('/run/stream') && call.body?.program === '/tmp/work/demo.py' && call.body?.args?.[0] === '--flag' && call.body?.env?.DEMO_ENV === '42'))
 check('running a configuration can pin its interpreter', calls.some((call) => call.path.endsWith('/run/stream') && call.body?.interpreter === '/tmp/work/venv/python'))
+const runtimeChip = find(finalTree, (element) => element.props?.className === 'dsh-ce-runtime')[0]
+check('output header shows the interpreter used by the run', runtimeChip !== undefined && labelOf(runtimeChip).includes('python'), labelOf(runtimeChip ?? {}))
 
 /* ---- quick fix ----------------------------------------------------------------- */
 const problemsButton2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
