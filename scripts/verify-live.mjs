@@ -180,6 +180,13 @@ check('live: delete removes a folder recursively', deletedDir.status === 200 && 
 const traversalDelete = await api('/delete', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '../outside.txt' }) })
 check('live: delete refuses traversal', traversalDelete.status === 400 && traversalDelete.body?.error === 'invalid-request', `${traversalDelete.status} ${traversalDelete.body?.error}`)
 
+/* tests/run-all through the running plugin (plain test_* runs via the built-in fallback) */
+writeFileSync(join(DIR, 'test_live.py'), 'def test_live():\n    assert 1 + 1 == 2\n', 'utf8')
+const runAllLive = await api('/tests/run-all', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/test_live.py' }) })
+check('live: tests/run-all runs a plain test_* function', runAllLive.status === 200
+  && (runAllLive.body?.results ?? []).length === 1 && runAllLive.body.results[0].passed === true,
+  JSON.stringify(runAllLive.body?.summary))
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

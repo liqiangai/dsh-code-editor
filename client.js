@@ -240,8 +240,34 @@ window.__ModuleLoader__.load({
       'find.wholeWord': '整词匹配',
       'find.regex': '正则匹配',
       'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
+      'tab.menuLabel': '标签操作',
+      'tab.close': '关闭',
+      'tab.closeOthers': '关闭其他',
+      'tab.closeRight': '关闭右侧标签页',
+      'tab.closeSaved': '关闭已保存',
+      'tab.closeAll': '全部关闭',
+      'tab.copyPath': '复制路径',
+      'tab.copyRelative': '复制相对路径',
+      'tab.copyBreadcrumb': '复制痕迹导航路径',
+      'tab.reopen': '重新打开编辑器的方式…',
+      'tab.addToChat': '复制为聊天引用',
+      'tab.copyDone': '已复制{label}',
+      'tab.copyFailed': '无法访问剪贴板，请手动复制路径',
+      'tab.closingDirty': '有 {count} 个未保存的标签，仍要关闭吗？',
       'find.invalidRegex': '正则表达式无效',
       'find.literalReplace': '替换文本按字面插入，不展开 $1 捕获组',
+      'dialog.ok': '确定',
+      'dialog.cancel': '取消',
+      'tests.emptyHint': '只识别 `test_*` 函数与 `unittest.TestCase` 的 `test_*` 方法；非 .py 文件不解析。普通 `test_*` 函数需要 pytest；只有 `unittest.TestCase` 的方法在没装 pytest 时可回退到 unittest。',
+      'tests.exampleLabel': '示例（放进当前 .py 文件即可被发现）：',
+      'tests.example': 'def test_add(): assert add(1, 2) == 3',
+      'tests.pytestMissing': '当前解释器没有 pytest，普通 test_* 函数需要 pytest；安装：{python} -m pip install pytest',
+      'tests.noneRan': 'runner 没有执行任何测试',
+      'tests.summary': '通过 {passed}/{total}，失败 {failed}',
+      'tests.runAllLine': '运行全部：{total} 个测试',
+      'tests.errorShort': '错误',
+      'tests.discoveryFailed': '测试发现失败：{message}',
+      'tests.fallbackRunner': '内置回退运行器（未安装 pytest）',
     }
 
     const EN = {
@@ -461,8 +487,34 @@ window.__ModuleLoader__.load({
       'find.wholeWord': 'Match whole word',
       'find.regex': 'Use regular expression',
       'find.tooMany': 'More than {count} matches; replace-all was refused',
+      'tab.menuLabel': 'Tab actions',
+      'tab.close': 'Close',
+      'tab.closeOthers': 'Close others',
+      'tab.closeRight': 'Close tabs to the right',
+      'tab.closeSaved': 'Close saved',
+      'tab.closeAll': 'Close all',
+      'tab.copyPath': 'Copy path',
+      'tab.copyRelative': 'Copy relative path',
+      'tab.copyBreadcrumb': 'Copy breadcrumb path',
+      'tab.reopen': 'Reopen editor with…',
+      'tab.addToChat': 'Copy as chat reference',
+      'tab.copyDone': 'Copied {label}',
+      'tab.copyFailed': 'Clipboard unavailable; copy the path manually',
+      'tab.closingDirty': '{count} tab(s) have unsaved changes. Close anyway?',
       'find.invalidRegex': 'Invalid regular expression',
       'find.literalReplace': 'Replacement text is inserted literally; $1 capture groups are not expanded',
+      'dialog.ok': 'OK',
+      'dialog.cancel': 'Cancel',
+      'tests.emptyHint': 'Only `test_*` functions and `unittest.TestCase` `test_*` methods are discovered; non-.py files are not parsed. Plain `test_*` functions need pytest; only `unittest.TestCase` methods can fall back to unittest when pytest is missing.',
+      'tests.exampleLabel': 'Example (add it to the current .py file):',
+      'tests.example': 'def test_add(): assert add(1, 2) == 3',
+      'tests.pytestMissing': 'The current interpreter has no pytest; plain test_* functions need pytest. Install it with: {python} -m pip install pytest',
+      'tests.noneRan': 'The runner did not execute any tests',
+      'tests.summary': '{passed}/{total} passed, {failed} failed',
+      'tests.runAllLine': 'Run all: {total} test(s)',
+      'tests.errorShort': 'error',
+      'tests.discoveryFailed': 'Test discovery failed: {message}',
+      'tests.fallbackRunner': 'Built-in fallback runner (pytest is not installed)',
     }
 
     let boundTranslate = null
@@ -712,7 +764,7 @@ window.__ModuleLoader__.load({
 
     function fileName(path) {
       const text = String(path ?? '')
-      return text.slice(text.lastIndexOf('/') + 1) || text
+      return text.slice(Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\')) + 1) || text
     }
 
     function dirName(path) {
@@ -1205,19 +1257,54 @@ window.__ModuleLoader__.load({
 
     function TestList({ tests, onRun, onRunAll, running }) {
       const items = tests.items ?? []
+      const summary = tests.summary ?? null
       if (tests.loading === true) return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, t('tests.loading')))
-      if (items.length === 0) return h('div', { className: 'dsh-ce-tests' }, h('div', { className: 'dsh-ce-tree-msg' }, tests.error ?? t('tests.empty')))
+      if (items.length === 0) {
+        return h('div', { className: 'dsh-ce-tests' },
+          h('div', { className: 'dsh-ce-tests-empty' },
+            h('div', { className: 'dsh-ce-tree-msg' }, tests.error ?? t('tests.empty')),
+            h('div', { className: 'dsh-ce-tests-hint' }, t('tests.emptyHint')),
+            h('div', { className: 'dsh-ce-tests-example-label' }, t('tests.exampleLabel')),
+            h('pre', { className: 'dsh-ce-tests-example' }, t('tests.example')),
+          ),
+        )
+      }
+      const summaryText = summary === null
+        ? ''
+        : summary.error === 'pytest-missing'
+          ? t('tests.pytestMissing', { python: tests.interpreter ?? 'python' })
+          : summary.error === 'no-tests-run' || summary.error === 'discovery-failed'
+            ? summary.error === 'discovery-failed'
+              ? t('tests.discoveryFailed', { message: summary.message ?? '' })
+              : t('tests.noneRan')
+            : t('tests.summary', { passed: summary.passed ?? 0, failed: summary.failed ?? 0, total: summary.total ?? items.length })
       return h('div', { className: 'dsh-ce-tests' },
         h('div', { className: 'dsh-ce-tests-head' },
           h('span', null, `${items.length} ${t('tests.tab')}`),
+          summaryText === '' ? null : h('span', { className: 'dsh-ce-tests-summary', 'data-error': summary?.error ? 'true' : undefined }, summaryText),
+          summary?.runner === 'fallback'
+            ? h('span', { className: 'dsh-ce-tests-runner', title: t('tests.fallbackRunner') }, t('tests.fallbackRunner'))
+            : null,
           h('span', { className: 'dsh-ce-output-spacer' }),
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: running === true, onClick: onRunAll }, t('tests.all')),
         ),
-        ...items.map((item) => h('div', { key: item.id, className: 'dsh-ce-test-row' },
+        ...items.map((item) => h('div', {
+          key: item.id,
+          className: 'dsh-ce-test-row',
+          title: typeof item.message === 'string' && item.message !== '' ? item.message : item.id,
+        },
           h('span', { className: 'dsh-ce-test-state', 'data-state': item.status ?? 'idle' },
-            item.status === 'pass' ? '✓' : item.status === 'fail' ? '✗' : item.status === 'running' ? '●' : '○'),
+            item.status === 'pass' ? '✓' : item.status === 'fail' ? '✗' : item.status === 'error' ? '!' : item.status === 'running' ? '●' : '○'),
           h('span', { className: 'dsh-ce-test-name', title: item.id, onClick: () => onRun(item.id) }, item.name),
           h('span', { className: 'dsh-ce-test-line' }, item.line ? `:${item.line}` : ''),
+          item.runner === 'fallback'
+            ? h('span', { className: 'dsh-ce-test-runner', title: t('tests.fallbackRunner') }, 'fallback')
+            : null,
+          item.code !== null && item.code !== undefined
+            ? h('span', { className: 'dsh-ce-test-code' }, `exit ${item.code}`)
+            : item.error
+              ? h('span', { className: 'dsh-ce-test-code', title: item.error }, item.error === 'pytest-missing' ? 'pytest-missing' : t('tests.errorShort'))
+              : null,
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: running === true, onClick: () => onRun(item.id) }, t('tests.run')),
         )),
       )
@@ -1277,10 +1364,10 @@ window.__ModuleLoader__.load({
             : [
               result?.commandLine ? `$ ${result.commandLine}` : '',
               result?.note ? `# ${result.note}` : '',
-              result?.error === 'pytest-missing' ? (result.message ?? '') : '',
+              result?.error ? (result.message ?? '') : '',
               result?.stdout ?? '',
               result?.stderr ?? '',
-              result !== null && result !== undefined && result.stdout === undefined && result.stderr === undefined && result.error !== 'pytest-missing' ? (live ?? '') : '',
+              result !== null && result !== undefined && result.stdout === undefined && result.stderr === undefined && !result?.error ? (live ?? '') : '',
             ].filter((part) => typeof part === 'string' && part !== '').join('\n') || t('run.empty')
       const failed = result !== null && result !== undefined && result.error !== 'pytest-missing' && (result.passed === false || (result.code !== 0 && result.code !== null))
       return h('div', { className: 'dsh-ce-output' },
@@ -1295,16 +1382,21 @@ window.__ModuleLoader__.load({
             ? null
             : h('span', { className: 'dsh-ce-runtime', title: `${runtime.path}${runtime.version === '' ? '' : `\nPython ${runtime.version}`}` }, envChip(runtime)),
           running ? h('span', null, t('run.running')) : null,
+          result?.runner === 'fallback'
+            ? h('span', { className: 'dsh-ce-output-runner', title: t('tests.fallbackRunner') }, 'fallback')
+            : null,
           result === null || result === undefined || running
             ? null
             : h('span', { className: failed ? 'dsh-ce-output-bad' : 'dsh-ce-output-ok' },
               result.error === 'pytest-missing'
                 ? 'pytest'
-                : result.cancelled === true
-                  ? t('run.cancelled')
-                  : result.code === null || result.timedOut === true
-                    ? t('run.timeout')
-                    : t('run.exit', { code: result.code })),
+                : result.error === 'no-tests-run'
+                  ? t('tests.noneRan')
+                  : result.cancelled === true
+                    ? t('run.cancelled')
+                    : result.code === null || result.timedOut === true
+                      ? t('run.timeout')
+                      : t('run.exit', { code: result.code })),
           result === null || result === undefined || running ? null : h('span', null, t('run.duration', { ms: result.durationMs })),
           h('span', { className: 'dsh-ce-output-spacer' }),
           running
@@ -1359,8 +1451,15 @@ window.__ModuleLoader__.load({
 .dsh-ce-gutter{flex:none;width:auto;min-width:38px;padding:10px 8px 10px 6px;text-align:right;color:var(--dsw-alias-label-secondary);opacity:.75;user-select:none;overflow:hidden;border-right:1px solid var(--dsw-alias-border-l1);white-space:pre}
 .dsh-ce-gutter-inner{will-change:transform}
 .dsh-ce-scroll{position:relative;flex:1;min-width:0;min-height:0}
-.dsh-ce-hl{position:absolute;inset:0;margin:0;padding:10px 14px;overflow:hidden;white-space:pre;pointer-events:none;color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit}
-.dsh-ce-input{position:absolute;inset:0;margin:0;padding:10px 14px;border:0;outline:none;resize:none;background:transparent;color:transparent;caret-color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit;white-space:pre;overflow:auto;box-sizing:border-box}
+.dsh-ce-hl{position:absolute;inset:0;margin:0;padding:10px 14px;overflow:hidden;white-space:pre;pointer-events:none;color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit;font-variant-ligatures:none;letter-spacing:0;word-spacing:0;text-align:left;text-rendering:optimizeSpeed;overflow-anchor:none}
+/* The highlight layer must inherit the exact same metrics as the textarea: the UA
+   code{font-family:monospace} rule used to override the editor font and shift glyphs. */
+.dsh-ce-hl code{font:inherit;font-size:inherit;line-height:inherit;letter-spacing:inherit;word-spacing:inherit;white-space:pre;tab-size:inherit;text-align:left}
+.dsh-ce-input{position:absolute;inset:0;margin:0;padding:10px 14px;border:0;outline:none;resize:none;background:transparent;color:transparent;caret-color:var(--dsw-alias-label-primary);font:inherit;line-height:inherit;tab-size:inherit;white-space:pre;overflow:auto;box-sizing:border-box;font-variant-ligatures:none;letter-spacing:0;word-spacing:0;text-align:left;text-rendering:optimizeSpeed;overflow-anchor:none;scrollbar-width:none}
+/* A classic Windows scrollbar reserves layout width and makes the viewports differ;
+   the textarea still scrolls by wheel/trackpad, it just draws no bar of its own. */
+.dsh-ce-input::-webkit-scrollbar{width:0;height:0}
+.dsh-ce-hl,.dsh-ce-input{box-sizing:border-box}
 .dsh-ce-input::selection{background:rgba(64,120,255,.28);color:transparent}
 .dsh-ce-full{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dsw-alias-label-secondary);font-size:12.5px;padding:24px;text-align:center}
 .dsh-ce-status{display:flex;align-items:center;gap:12px;padding:3px 10px;flex:none;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;white-space:nowrap}
@@ -1467,6 +1566,12 @@ window.__ModuleLoader__.load({
 .dsh-ce-test-state{width:12px;flex:none;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-test-state[data-state='pass']{color:var(--dsw-alias-state-success-primary)}
 .dsh-ce-test-state[data-state='fail']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-test-state[data-state='error']{color:var(--dsw-alias-state-warn-primary)}
+.dsh-ce-tests-summary{font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-tests-summary[data-error='true']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-tests-runner{font-size:10px;color:var(--dsw-alias-state-warn-primary);border:1px solid var(--dsw-alias-state-warn-primary);border-radius:3px;padding:0 3px;flex:none}
+.dsh-ce-output-runner{font-size:10.5px;color:var(--dsw-alias-state-warn-primary);border:1px solid var(--dsw-alias-state-warn-primary);border-radius:3px;padding:0 4px;flex:none}
+.dsh-ce-test-code{font-size:10px;font-family:var(--ce-mono);color:var(--dsw-alias-state-error-primary);flex:none}
 .dsh-ce-test-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .dsh-ce-test-line{color:var(--dsw-alias-label-secondary);font-size:10.5px}
 .dsh-ce-syntax{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11.5px;color:var(--dsw-alias-state-error-primary);background:rgba(248,81,73,.12);border-bottom:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
@@ -1524,6 +1629,9 @@ window.__ModuleLoader__.load({
 .dsh-ce-menu{border-radius:4px;padding:4px 0;min-width:200px;box-shadow:0 2px 8px rgba(0,0,0,.32)}
 .dsh-ce-menu-row{height:24px;padding:0 10px;border-radius:0;font-size:13px;font-family:var(--ce-ui)}
 .dsh-ce-menu-check{width:14px}
+.dsh-ce-tab-menu{min-width:236px;max-width:300px}
+.dsh-ce-menu-shortcut{margin-left:auto;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:10.5px;font-family:var(--ce-ui)}
+.dsh-ce-menu-sep{height:1px;margin:3px 0;background:var(--dsw-alias-border-l1)}
 .dsh-ce-quick,.dsh-ce-envpick{border-radius:4px}
 .dsh-ce-quick-input{height:28px;font-size:13px;padding:0 10px}
 .dsh-ce-quick-row{height:24px;align-items:center}
@@ -1596,6 +1704,21 @@ window.__ModuleLoader__.load({
 .dsh-ce-search-hint{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-bad{padding:6px 10px;font-size:11px;color:var(--dsw-alias-state-error-primary)}
 .dsh-ce-search-foot{border-top:1px solid var(--dsw-alias-border-l1);padding:3px 10px;font-size:10.5px;color:var(--dsw-alias-label-secondary);flex:none}
+
+/* --- in-panel dialog (Electron renderers do not support the prompt() API) --- */
+.dsh-ce-dialog-mask{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.34)}
+.dsh-ce-dialog{width:min(360px,calc(100% - 24px));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;box-shadow:0 12px 32px rgba(0,0,0,.3)}
+.dsh-ce-dialog-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-dialog-message{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);word-break:break-word}
+.dsh-ce-dialog-input{height:28px;box-sizing:border-box;width:100%;font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:2px;padding:0 8px}
+.dsh-ce-dialog-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary)}
+.dsh-ce-dialog-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:2px}
+
+/* --- test list empty state ---------------------------------------------- */
+.dsh-ce-tests-empty{display:flex;flex-direction:column;gap:6px;padding:10px 12px}
+.dsh-ce-tests-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-tests-example-label{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-tests-example{margin:0;padding:6px 8px;font-family:var(--ce-mono);font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:3px;white-space:pre-wrap;word-break:break-word}
 `
 
     /* ------------------------------------------------------------------ */
@@ -1652,12 +1775,14 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, reloadToken }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
       const [opError, setOpError] = useState('')
       const rootRef = useRef('')
+      const previousRootRef = useRef(null)
+      const skipReloadTokenRef = useRef(null)
 
       const loadLevel = useCallback(async (relative) => {
         if (!root) return
@@ -1677,12 +1802,37 @@ window.__ModuleLoader__.load({
         }
       }, [root])
 
+      // A different root starts from scratch: collapse everything and list the root.
       useEffect(() => {
+        const changed = previousRootRef.current !== null && previousRootRef.current !== root
+        previousRootRef.current = root
+        // Switching roots often bumps reloadToken in the same commit; skip that reload
+        // (the root listing below already covers it), but keep later refreshes working.
+        if (changed) skipReloadTokenRef.current = reloadToken
         rootRef.current = root
         setLevels({})
         setExpanded(new Set(['']))
         if (root) void loadLevel('')
-      }, [root, loadLevel, reloadToken])
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [root, loadLevel])
+
+      // A refresh keeps the expansion state and re-lists every open folder, so files
+      // an agent wrote inside an already-expanded directory show up without collapsing
+      // the tree. `reloadToken` is bumped by the toolbar, commands and the SSE stream.
+      useEffect(() => {
+        if (reloadToken === 0 || root === '') return undefined
+        if (skipReloadTokenRef.current === reloadToken) return undefined
+        let alive = true
+        void (async () => {
+          const dirs = [...new Set(['', ...expanded])]
+          for (const dir of dirs) {
+            if (!alive || rootRef.current !== root) return
+            await loadLevel(dir)
+          }
+        })()
+        return () => { alive = false }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [reloadToken])
 
       const toggle = useCallback((relative) => {
         const willExpand = !expanded.has(relative)
@@ -1717,13 +1867,20 @@ window.__ModuleLoader__.load({
       }, [onOperationError])
 
       const createEntry = useCallback(async (dirRel, kind) => {
-        const answer = window.prompt(kind === 'dir' ? t('tree.newFolderPrompt') : t('tree.newFilePrompt'), '')
+        const isFolder = kind === 'dir'
+        const answer = typeof askText === 'function'
+          ? await askText({
+            title: isFolder ? t('tree.newFolder') : t('tree.newFile'),
+            message: isFolder ? t('tree.newFolderPrompt') : t('tree.newFilePrompt'),
+            placeholder: isFolder ? t('tree.newFolderPrompt') : t('tree.newFilePrompt'),
+          })
+          : null
         if (typeof answer !== 'string') return
         const name = answer.replace(/\\/g, '/').replace(/^\/+/, '').trim()
         if (name === '') return
         const fullPath = joinPath(dirRel, name)
         try {
-          if (kind === 'dir') {
+          if (isFolder) {
             await callApi('mkdir', { method: 'POST', body: { root, path: fullPath } })
             setExpanded((current) => {
               const next = new Set(current)
@@ -1740,11 +1897,18 @@ window.__ModuleLoader__.load({
         } catch (apiError) {
           reportOperationError(apiError)
         }
-      }, [onOpen, refreshLevels, root])
+      }, [askText, onOpen, refreshLevels, root])
 
       const renameEntry = useCallback(async (entryPath) => {
         const currentName = fileName(entryPath)
-        const answer = window.prompt(t('tree.renamePrompt'), currentName)
+        const answer = typeof askText === 'function'
+          ? await askText({
+            title: t('tree.rename'),
+            message: t('tree.renamePrompt'),
+            initial: currentName,
+            placeholder: currentName,
+          })
+          : null
         if (typeof answer !== 'string') return
         // Rename edits the basename only (VS Code's F2 in the Explorer); moving a
         // file to another folder is not exposed here.
@@ -1786,17 +1950,23 @@ window.__ModuleLoader__.load({
         } catch (apiError) {
           reportOperationError(apiError)
         }
-      }, [onOperationError, onRenamed, refreshLevels, root])
+      }, [askText, onOperationError, onRenamed, refreshLevels, root])
 
       const deleteEntry = useCallback(async (entryPath) => {
-        if (window.confirm(t('tree.deleteConfirm', { path: entryPath })) !== true) return
+        const confirmed = typeof askConfirm === 'function'
+          ? await askConfirm({ title: t('tree.delete'), message: t('tree.deleteConfirm', { path: entryPath }) })
+          : false
+        if (confirmed !== true) return
         const attempt = (recursive) => callApi('delete', { method: 'POST', body: { root, path: entryPath, recursive } })
         try {
           try {
             await attempt(false)
           } catch (apiError) {
             if (apiError?.code !== 'not-empty') throw apiError
-            if (window.confirm(t('tree.deleteRecursive', { path: entryPath })) !== true) return
+            const recurse = typeof askConfirm === 'function'
+              ? await askConfirm({ title: t('tree.delete'), message: t('tree.deleteRecursive', { path: entryPath }) })
+              : false
+            if (recurse !== true) return
             await attempt(true)
           }
           setLevels((current) => {
@@ -1820,7 +1990,7 @@ window.__ModuleLoader__.load({
         } catch (apiError) {
           reportOperationError(apiError)
         }
-      }, [onDeleted, refreshLevels, root])
+      }, [askConfirm, onDeleted, refreshLevels, root])
 
       const rows = []
       const walk = (relative, depth) => {
@@ -1895,12 +2065,18 @@ window.__ModuleLoader__.load({
         : h('span', { key: index }, token.text))
     }
 
-    function CodeEditor({ text, language, onChange, onScrollState, textareaRef }) {
-      const preRef = useRef(null)
+    function CodeEditor({ text, language, onChange, onScrollState, textareaRef, preRef: injectedPreRef }) {
+      const internalPreRef = useRef(null)
       const gutterRef = useRef(null)
+      // Tests can inject a pre ref to observe the scroll bridge without a real DOM.
+      const preRef = injectedPreRef !== null && typeof injectedPreRef === 'object' ? injectedPreRef : internalPreRef
+      const scrollStateRef = useRef(onScrollState)
+      scrollStateRef.current = onScrollState
       const lineCount = useMemo(() => text.split('\n').length, [text])
       const highlighted = useMemo(() => highlightNodes(text, language), [text, language])
 
+      // `sync` must stay stable across renders: it used to depend on the inline
+      // onScrollState callback, which would make the effect below run on every render.
       const sync = useCallback(() => {
         const area = textareaRef.current
         const pre = preRef.current
@@ -1909,8 +2085,17 @@ window.__ModuleLoader__.load({
         pre.scrollTop = area.scrollTop
         pre.scrollLeft = area.scrollLeft
         if (gutter) gutter.style.transform = `translateY(${-area.scrollTop}px)`
-        if (typeof onScrollState === 'function') onScrollState({ scrollTop: area.scrollTop })
-      }, [onScrollState, textareaRef])
+        const notify = scrollStateRef.current
+        if (typeof notify === 'function') notify({ scrollTop: area.scrollTop })
+      }, [preRef, textareaRef])
+
+      // Text/language changes can leave the highlight layer at a stale scroll offset
+      // (a fresh tab resets the textarea's scrollTop to 0). Resync after every such
+      // render instead of waiting for the next scroll event; a clamped pre scrollTop
+      // simply follows the textarea's smaller value.
+      useEffect(() => {
+        sync()
+      }, [text, language, sync])
 
       const numbers = useMemo(() => {
         const rows = []
@@ -1966,8 +2151,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-ce-gutter-inner', ref: gutterRef }, numbers),
         ),
         h('div', { className: 'dsh-ce-scroll' },
-          h('pre', { className: 'dsh-ce-hl', ref: preRef, 'aria-hidden': true },
-            h('code', null, ...highlighted)),
+          h('pre', { className: 'dsh-ce-hl', ref: preRef, 'aria-hidden': true }, ...highlighted),
           h('textarea', {
             ref: textareaRef,
             className: 'dsh-ce-input',
@@ -2048,6 +2232,7 @@ window.__ModuleLoader__.load({
       const [findFocus, setFindFocus] = useState('query')
       const [findAt, setFindAt] = useState(0)
       const [searchOpen, setSearchOpen] = useState(false)
+      const [dialog, setDialog] = useState(null)
       const runAbortRef = useRef(null)
       const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
@@ -2056,6 +2241,10 @@ window.__ModuleLoader__.load({
       const commandInputRef = useRef(null)
       const findInputRef = useRef(null)
       const findReplaceRef = useRef(null)
+      const dialogInputRef = useRef(null)
+      const dialogWaiterRef = useRef(null)
+      const dialogSeqRef = useRef(0)
+      const watchReloadTimer = useRef(0)
       const textareaRef = useRef(null)
       const rootRef = useRef(null)
       const tabsRef = useRef([])
@@ -2115,17 +2304,76 @@ window.__ModuleLoader__.load({
         writeStored(sessionId, { root, tabs: tabs.map((tab) => tab.path), active: activeIndex, modes })
       }, [root, tabs, activeIndex, sessionId])
 
-      const closeTab = useCallback((index) => {
+      /* ---- in-panel dialog API ------------------------------------------ */
+
+      const settleDialog = useCallback((value) => {
+        const waiter = dialogWaiterRef.current
+        dialogWaiterRef.current = null
+        setDialog(null)
+        if (waiter !== null && typeof waiter.resolve === 'function') waiter.resolve(value)
+      }, [])
+
+      const openDialog = useCallback((next) => {
+        const previous = dialogWaiterRef.current
+        dialogWaiterRef.current = null
+        // A second dialog replaces the first one; resolve the old promise as cancelled.
+        if (previous !== null && typeof previous.resolve === 'function') {
+          previous.resolve(previous.kind === 'confirm' ? false : null)
+        }
+        dialogSeqRef.current += 1
+        const initial = typeof next.initial === 'string' ? next.initial : ''
+        const kind = next.kind === 'confirm' ? 'confirm' : 'input'
+        let resolveDialog = null
+        const promise = new Promise((resolve) => { resolveDialog = resolve })
+        dialogWaiterRef.current = { resolve: resolveDialog, kind }
+        setDialog({
+          id: dialogSeqRef.current,
+          kind,
+          title: typeof next.title === 'string' ? next.title : '',
+          message: typeof next.message === 'string' ? next.message : '',
+          initial,
+          value: initial,
+          placeholder: typeof next.placeholder === 'string' ? next.placeholder : '',
+          confirmLabel: typeof next.confirmLabel === 'string' ? next.confirmLabel : undefined,
+          resolve: resolveDialog,
+        })
+        return promise
+      }, [])
+
+      const askText = useCallback((options = {}) => openDialog({ ...options, kind: 'input' }), [openDialog])
+      const askConfirm = useCallback((options = {}) => openDialog({ ...options, kind: 'confirm' }), [openDialog])
+      const dialogKind = dialog === null ? null : dialog.kind
+      const dialogId = dialog === null ? null : dialog.id
+      const changeDialogValue = useCallback((value) => {
+        setDialog((current) => (current === null ? current : { ...current, value }))
+      }, [])
+      const confirmDialog = useCallback((value) => settleDialog(value), [settleDialog])
+      const cancelDialog = useCallback(() => settleDialog(dialogKind === 'confirm' ? false : null), [dialogKind, settleDialog])
+
+      // Focus the input of a freshly opened dialog.
+      useEffect(() => {
+        if (dialogId === null) return undefined
+        const timer = window.setTimeout(() => {
+          const input = dialogInputRef.current
+          if (input && typeof input.focus === 'function') input.focus()
+        }, 0)
+        return () => window.clearTimeout(timer)
+      }, [dialogId])
+
+      const closeTab = useCallback(async (index) => {
         const target = tabsRef.current[index]
         if (!target) return
-        if (target.dirty && !window.confirm(t('panel.closeDirty'))) return
+        if (target.dirty) {
+          const confirmed = await askConfirm({ title: t('panel.close'), message: t('panel.closeDirty') })
+          if (confirmed !== true) return
+        }
         setTabs((current) => current.filter((_, at) => at !== index))
         setActiveIndex((current) => {
           if (current > index) return current - 1
           if (current === index) return Math.max(0, Math.min(current, tabsRef.current.length - 2))
           return current
         })
-      }, [])
+      }, [askConfirm])
 
       // A rename keeps the open buffers, only their path/title follow the new name.
       const renameTabsForPath = useCallback((from, to) => {
@@ -2182,6 +2430,66 @@ window.__ModuleLoader__.load({
         setModeMenu(null)
       }, [activeIndex])
 
+      // Tab context menu: the same actions a VS Code tab offers, minus sharing.
+      const [tabMenu, setTabMenu] = useState(null)
+
+      const openTabMenu = useCallback((event, index) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+        const width = 236
+        const height = 330
+        const x = Number(event?.clientX) || 24
+        const y = Number(event?.clientY) || 52
+        const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - width - 8))
+        const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - height - 8))
+        setTabMenu({ index, left, top })
+      }, [])
+
+      const flashTimer = useRef(0)
+      const flash = useCallback((message) => {
+        setToast(message)
+        window.clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
+      }, [])
+
+      const copyToClipboard = useCallback(async (text, label) => {
+        try {
+          if (navigator !== undefined && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text)
+            flash(t('tab.copyDone', { label }))
+            return true
+          }
+        } catch {
+          /* fall through to the failure toast */
+        }
+        flash(t('tab.copyFailed'))
+        return false
+      }, [flash])
+
+      // Close a set of tab indexes together; unsaved tabs ask once for the whole set.
+      const closeTabSet = useCallback(async (indices, titleKey) => {
+        const unique = [...new Set(indices)].filter((at) => typeof at === 'number' && at >= 0 && at < tabsRef.current.length)
+        if (unique.length === 0) return
+        const dirty = unique.filter((at) => tabsRef.current[at]?.dirty === true).length
+        if (dirty > 0) {
+          const confirmed = await askConfirm({ title: t(titleKey), message: t('tab.closingDirty', { count: dirty }) })
+          if (confirmed !== true) return
+        }
+        const activePath = tabsRef.current[activeIndex]?.path
+        const doomed = new Set(unique)
+        const next = tabsRef.current.filter((_, at) => !doomed.has(at))
+        setTabs(next)
+        const kept = next.findIndex((tab) => tab.path === activePath)
+        setActiveIndex(kept >= 0 ? kept : Math.max(0, Math.min(activeIndex, next.length - 1)))
+      }, [activeIndex, askConfirm])
+
+      const absolutePathOf = useCallback((relative) => {
+        const base = String(root ?? '')
+        if (base === '') return relative
+        const separator = base.includes('\\') ? '\\' : '/'
+        return `${base.replace(/[\\/]+$/, '')}${separator}${relative.split('/').join(separator)}`
+      }, [root])
+
       const openModeMenu = useCallback((element) => {
         try {
           const rect = element.getBoundingClientRect()
@@ -2212,12 +2520,23 @@ window.__ModuleLoader__.load({
         }
       }, [modeMenu])
 
-      const flashTimer = useRef(0)
-      const flash = useCallback((message) => {
-        setToast(message)
-        window.clearTimeout(flashTimer.current)
-        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
-      }, [])
+      useEffect(() => {
+        if (tabMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('.dsh-ce-tab-menu') !== null) return
+          setTabMenu(null)
+        }
+        const onEscape = (event) => {
+          if (event.key === 'Escape') setTabMenu(null)
+        }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onEscape)
+        }
+      }, [tabMenu])
 
       const saveActive = useCallback(async (force = false) => {
         const target = tabsRef.current[activeIndex]
@@ -2528,14 +2847,24 @@ window.__ModuleLoader__.load({
         })
       }, [activeIndex, root, runCurrent])
 
-      const editRunParams = useCallback(() => {
+      const editRunParams = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
         if (!target) return
         const current = readRunParams(root, target.path)
-        const argsText = window.prompt(t('launch.argsPrompt'), current.args.join(' '))
-        if (argsText === null) return
-        const envText = window.prompt(t('launch.envPrompt'), Object.entries(current.env).map(([key, value]) => `${key}=${value}`).join('\n'))
-        if (envText === null) return
+        const argsText = await askText({
+          title: t('launch.label'),
+          message: t('launch.argsPrompt'),
+          initial: current.args.join(' '),
+          placeholder: t('launch.argsPrompt'),
+        })
+        if (typeof argsText !== 'string') return
+        const envText = await askText({
+          title: t('launch.label'),
+          message: t('launch.envPrompt'),
+          initial: Object.entries(current.env).map(([key, value]) => `${key}=${value}`).join('\n'),
+          placeholder: t('launch.envPrompt'),
+        })
+        if (typeof envText !== 'string') return
         const args = argsText.trim() === '' ? [] : argsText.trim().split(/\s+/)
         const env = {}
         for (const line of envText.split('\n')) {
@@ -2546,7 +2875,7 @@ window.__ModuleLoader__.load({
         setLaunchMenu(null)
         flash(t('launch.saved'))
         void runCurrent('file', { args, env })
-      }, [activeIndex, flash, root, runCurrent])
+      }, [activeIndex, askText, flash, root, runCurrent])
 
       const fixProblems = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
@@ -2695,10 +3024,10 @@ window.__ModuleLoader__.load({
         }
       }, [flash, root])
 
-      const manualEnv = useCallback(() => {
-        const value = window.prompt(t('env.manualPrompt'), envs.active ?? '')
+      const manualEnv = useCallback(async () => {
+        const value = await askText({ title: t('env.label'), message: t('env.manualPrompt'), initial: envs.active ?? '', placeholder: t('env.manualPrompt') })
         if (typeof value === 'string' && value.trim() !== '') void pickEnv(value.trim())
-      }, [envs.active, pickEnv])
+      }, [askText, envs.active, pickEnv])
 
       const loadTests = useCallback(async (path) => {
         if (!/\.py$/i.test(path)) {
@@ -2713,6 +3042,8 @@ window.__ModuleLoader__.load({
             items: (result.tests ?? []).map((item) => ({ ...item, status: 'idle' })),
             loading: false,
             error: result.error ?? null,
+            interpreter: typeof result.interpreter === 'string' ? result.interpreter : '',
+            summary: null,
           })
         } catch (error) {
           setTests({ path, items: [], loading: false, error: errorText(error.code, error.message) })
@@ -2738,19 +3069,97 @@ window.__ModuleLoader__.load({
         setOutputTab('tests')
         try {
           const result = await callApi('run', { method: 'POST', body: { root, path: target.path, testId: id } })
+          const errored = typeof result?.error === 'string' && result.error !== ''
+          const status = result?.passed === true && !errored ? 'pass' : errored ? 'error' : 'fail'
           setOutput({ open: true, running: false, mode: 'test', path: target.path, result, error: null })
           setTests((current) => ({
             ...current,
-            items: current.items.map((item) => (item.id === id ? { ...item, status: result.passed ? 'pass' : 'fail' } : item)),
+            items: current.items.map((item) => (item.id === id
+              ? { ...item, status, code: result?.code ?? null, error: result?.error ?? null, message: result?.message ?? null, runner: result?.runner ?? null }
+              : item)),
           }))
+          if (result?.error === 'pytest-missing') flash(t('tests.pytestMissing', { python: envs.active ?? 'python' }))
+          else if (result?.error === 'no-tests-run') flash(t('tests.noneRan'))
         } catch (error) {
           setOutput({ open: true, running: false, mode: 'test', path: target.path, result: null, error: errorText(error.code, error.message) })
           setTests((current) => ({
             ...current,
-            items: current.items.map((item) => (item.id === id ? { ...item, status: 'fail' } : item)),
+            items: current.items.map((item) => (item.id === id ? { ...item, status: 'error' } : item)),
           }))
         }
-      }, [activeIndex, root])
+      }, [activeIndex, envs.active, flash, root])
+
+      // "Run all" goes through /tests/run-all so every row gets its own verdict and a
+      // run that executed nothing can never be displayed as a pass.
+      const runAllTests = useCallback(async () => {
+        const target = tabsRef.current[activeIndex]
+        if (!target) return
+        setTests((current) => ({
+          ...current,
+          summary: null,
+          items: current.items.map((item) => ({ ...item, status: 'running' })),
+        }))
+        setOutput({ open: true, running: true, mode: 'test', path: target.path, result: null, error: null })
+        setOutputTab('tests')
+        try {
+          const payload = await callApi('tests/run-all', { method: 'POST', body: { root, path: target.path } })
+          const results = Array.isArray(payload?.results) ? payload.results : []
+          const summary = payload?.summary ?? { total: results.length, passed: 0, failed: results.length, error: null }
+          const byId = new Map(results.map((row) => [row.id, row]))
+          setTests((current) => ({
+            ...current,
+            summary,
+            interpreter: typeof payload?.interpreter === 'string' ? payload.interpreter : current.interpreter,
+            items: current.items.map((item) => {
+              const row = byId.get(item.id)
+              if (row === undefined) return { ...item, status: 'error', code: null, error: summary.error ?? null }
+              return {
+                ...item,
+                status: row.passed === true ? 'pass' : (typeof row.error === 'string' && row.error !== '' ? 'error' : 'fail'),
+                code: row.code ?? null,
+                error: row.error ?? null,
+                message: row.message ?? null,
+                runner: row.runner ?? null,
+                durationMs: row.durationMs ?? 0,
+              }
+            }),
+          }))
+          const total = summary.total ?? results.length
+          const passed = summary.passed ?? 0
+          const failed = summary.failed ?? 0
+          const errorCode = summary.error ?? null
+          const runner = summary.runner ?? (results.length > 0 && results.every((row) => row.runner === results[0].runner) ? results[0].runner : null)
+          const summaryText = errorCode === 'pytest-missing'
+            ? t('tests.pytestMissing', { python: envs.active ?? 'python' })
+            : errorCode === 'no-tests-run'
+              ? t('tests.noneRan')
+              : errorCode === 'discovery-failed'
+                ? t('tests.discoveryFailed', { message: summary.message ?? '' })
+                : t('tests.summary', { passed, failed, total })
+          const ok = errorCode === null && failed === 0 && total > 0
+          setOutput({
+            open: true,
+            running: false,
+            mode: 'test',
+            path: target.path,
+            result: {
+              commandLine: `$ ${t('tests.runAllLine', { total })}`,
+              note: runner === 'fallback' ? `${summaryText}\n# ${t('tests.fallbackRunner')}` : summaryText,
+              runner,
+              passed: ok,
+              code: ok ? 0 : 1,
+              durationMs: results.reduce((sum, row) => sum + (Number(row.durationMs) || 0), 0),
+              stdout: results.map((row) => `[${row.passed === true ? 'PASS' : 'FAIL'}] ${row.id}${typeof row.code === 'number' ? ` (exit ${row.code})` : ''}${typeof row.error === 'string' && row.error !== '' ? ` — ${row.error}` : ''}`).join('\n'),
+              stderr: results.filter((row) => row.passed !== true).map((row) => `${row.id}\n${String(row.stderr ?? '').slice(-2000)}`).join('\n'),
+            },
+            error: null,
+          })
+          flash(summaryText)
+        } catch (error) {
+          setOutput({ open: true, running: false, mode: 'test', path: target.path, result: null, error: errorText(error.code, error.message) })
+          setTests((current) => ({ ...current, items: current.items.map((item) => ({ ...item, status: 'error' })) }))
+        }
+      }, [activeIndex, envs.active, flash, root])
 
       // Symbol outline: /symbols parses the live buffer, so unsaved edits show too.
       const loadOutline = useCallback(async (path, text) => {
@@ -2820,9 +3229,14 @@ window.__ModuleLoader__.load({
           } catch {
             /* ignore malformed frames */
           }
+          // Any change may also be a new/removed file or folder: re-list the tree
+          // (keeping the expansion state) once the burst settles.
+          window.clearTimeout(watchReloadTimer.current)
+          watchReloadTimer.current = window.setTimeout(() => setReloadToken((token) => token + 1), 300)
         }
         source.onerror = () => setWatchState('error')
         return () => {
+          window.clearTimeout(watchReloadTimer.current)
           source.close()
           setWatchState('idle')
         }
@@ -2878,7 +3292,7 @@ window.__ModuleLoader__.load({
         const match = result.matches[position]
         setFindAt(position)
         const at = offsetToPosition(target.text, match.start)
-        setCursor(at)
+        setCursor({ line: at.line, col: at.column })
         if (target.mode !== MODE_CODE) updateActive({ mode: MODE_CODE })
         window.setTimeout(() => {
           const area = textareaRef.current
@@ -3005,6 +3419,9 @@ window.__ModuleLoader__.load({
 
       const handlePanelKeyDown = useCallback((event) => {
         if (!event || typeof event.key !== 'string') return
+        // While a dialog is open the dialog owns the keyboard (Enter/Esc handled there),
+        // so F5/F12/Ctrl+S and friends must not fire behind it.
+        if (dialog !== null) return
         const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
         const source = event.target !== null && typeof event.target === 'object' ? event.target : null
         const position = source !== null && typeof source.selectionStart === 'number' ? source.selectionStart : null
@@ -3064,7 +3481,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive])
+      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -3125,8 +3542,8 @@ window.__ModuleLoader__.load({
       }, [rootDraft])
 
       const createFile = useCallback(async () => {
-        const name = window.prompt(t('panel.newFileName'))
-        if (name === null) return
+        const name = await askText({ title: t('cmd.newFile'), message: t('panel.newFileName'), placeholder: t('panel.newFileName') })
+        if (typeof name !== 'string') return
         const path = name.replace(/\\/g, '/').replace(/^\/+/, '').trim()
         if (path === '') return
         setStatus({ kind: 'saving', message: t('panel.saving') })
@@ -3140,12 +3557,12 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
         }
-      }, [root])
+      }, [askText, root])
 
       const createFolder = useCallback(async () => {
         if (root === '') return
-        const name = window.prompt(t('panel.newFolderName'))
-        if (name === null) return
+        const name = await askText({ title: t('tree.newFolder'), message: t('panel.newFolderName'), placeholder: t('panel.newFolderName') })
+        if (typeof name !== 'string') return
         const path = name.replace(/\\/g, '/').replace(/^\/+/, '').trim()
         if (path === '') return
         try {
@@ -3155,7 +3572,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
         }
-      }, [flash, root])
+      }, [askText, flash, root])
 
       // Every command reuses an existing handler; tab-only commands are disabled
       // (not hidden) while no file is open.
@@ -3185,6 +3602,20 @@ window.__ModuleLoader__.load({
       const language = active ? languageOf(active.path) : 'text'
       const dirtyCount = tabs.filter((tab) => tab.dirty).length
 
+      // Rows for the tab context menu; hints only show for shortcuts we actually bind.
+      const tabMenuItem = (key, label, hint, onClick, disabled = false) => h('li', { key, role: 'none' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-menu-row',
+          role: 'menuitem',
+          disabled,
+          onClick,
+        },
+          h('span', null, label),
+          hint === '' ? null : h('span', { className: 'dsh-ce-menu-shortcut' }, hint),
+        ),
+      )
+
       return h('div', { className: 'dsh-ce-root', ref: rootRef, onKeyDown: handlePanelKeyDown },
         h('style', { 'data-dsh-ce-style': 'panel' }, CSS),
         h('div', { className: 'dsh-ce-head' },
@@ -3207,6 +3638,21 @@ window.__ModuleLoader__.load({
             onClick: () => { if (cwd !== '') { setRootDraft(cwd); setRoot(cwd); setTabs([]); setActiveIndex(0) } },
           }, t('panel.reset')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-quickopen',
+            disabled: root === '',
+            title: t('quick.title'),
+            onClick: () => setQuickOpen(true),
+          }, t('quick.title')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-search-toggle',
+            disabled: root === '',
+            title: t('search.hint'),
+            'aria-pressed': searchOpen,
+            onClick: () => setSearchOpen(true),
+          }, t('search.label')),
           h('button', {
             type: 'button',
             className: 'dsh-ce-btn dsh-ce-head-newfile',
@@ -3266,13 +3712,6 @@ window.__ModuleLoader__.load({
           }, `🧪 ${t('run.test')}`),
           h('button', {
             type: 'button',
-            className: 'dsh-ce-btn dsh-ce-search-toggle',
-            title: t('search.hint'),
-            'aria-pressed': searchOpen,
-            onClick: () => setSearchOpen((current) => !current),
-          }, t('search.label')),
-          h('button', {
-            type: 'button',
             className: 'dsh-ce-btn',
             title: t('follow.hint'),
             'aria-pressed': follow,
@@ -3289,6 +3728,8 @@ window.__ModuleLoader__.load({
               onRenamed: renameTabsForPath,
               onDeleted: closeTabsForPath,
               onOperationError: (message) => flash(message),
+              askText,
+              askConfirm,
               reloadToken,
             }),
           h('div', { className: 'dsh-ce-main' },
@@ -3303,6 +3744,7 @@ window.__ModuleLoader__.load({
                   title: tab.path,
                   onClick: () => setActiveIndex(index),
                   onAuxClick: (event) => { if (event.button === 1) closeTab(index) },
+                  onContextMenu: (event) => openTabMenu(event, index),
                 },
                   tab.dirty ? h('span', { className: 'dsh-ce-dot', 'aria-hidden': true }) : null,
                   h(FileGlyph, { kind: fileIconPath(tab.path) }),
@@ -3405,6 +3847,63 @@ window.__ModuleLoader__.load({
                         onScrollState: () => updateCursor(),
                       }),
                 ),
+              tabMenu === null || tabs[tabMenu.index] === undefined
+                ? null
+                : (() => {
+                  const index = tabMenu.index
+                  const target = tabs[index]
+                  const closeMenu = () => setTabMenu(null)
+                  return h('ul', {
+                    className: 'dsh-ce-menu dsh-ce-tab-menu',
+                    role: 'menu',
+                    'aria-label': t('tab.menuLabel'),
+                    style: { left: tabMenu.left, top: tabMenu.top },
+                  },
+                    tabMenuItem('close', t('tab.close'), 'Ctrl+F4', () => { closeMenu(); void closeTab(index) }),
+                    tabMenuItem('closeOthers', t('tab.closeOthers'), '', () => {
+                      const others = tabs.map((_, at) => at).filter((at) => at !== index)
+                      closeMenu()
+                      void closeTabSet(others, 'tab.closeOthers')
+                    }, tabs.length < 2),
+                    tabMenuItem('closeRight', t('tab.closeRight'), '', () => {
+                      const right = tabs.map((_, at) => at).filter((at) => at > index)
+                      closeMenu()
+                      void closeTabSet(right, 'tab.closeRight')
+                    }, index >= tabs.length - 1),
+                    tabMenuItem('closeSaved', t('tab.closeSaved'), '', () => {
+                      const saved = tabs.map((_, at) => at).filter((at) => tabs[at].dirty !== true)
+                      closeMenu()
+                      void closeTabSet(saved, 'tab.closeSaved')
+                    }, tabs.every((tab) => tab.dirty === true)),
+                    tabMenuItem('closeAll', t('tab.closeAll'), '', () => {
+                      closeMenu()
+                      void closeTabSet(tabs.map((_, at) => at), 'tab.closeAll')
+                    }),
+                    h('li', { key: 'sep-copy', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                    tabMenuItem('copyPath', t('tab.copyPath'), '', () => {
+                      closeMenu()
+                      void copyToClipboard(absolutePathOf(target.path), t('tab.copyPath'))
+                    }),
+                    tabMenuItem('copyRelative', t('tab.copyRelative'), '', () => {
+                      closeMenu()
+                      void copyToClipboard(target.path, t('tab.copyRelative'))
+                    }),
+                    tabMenuItem('copyBreadcrumb', t('tab.copyBreadcrumb'), '', () => {
+                      closeMenu()
+                      void copyToClipboard(target.path.split('/').join(' > '), t('tab.copyBreadcrumb'))
+                    }),
+                    h('li', { key: 'sep-reopen', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                    tabMenuItem('reopen', t('tab.reopen'), '', () => {
+                      setActiveIndex(index)
+                      setTabMenu(null)
+                      setModeMenu({ left: tabMenu.left, top: tabMenu.top })
+                    }),
+                    tabMenuItem('addToChat', t('tab.addToChat'), '', () => {
+                      closeMenu()
+                      void copyToClipboard(`@${target.path}`, t('tab.addToChat'))
+                    }),
+                  )
+                })(),
               modeMenu === null || active === null
                 ? null
                 : h('ul', { className: 'dsh-ce-menu', role: 'menu', style: { left: modeMenu.left, top: modeMenu.top } },
@@ -3486,7 +3985,7 @@ window.__ModuleLoader__.load({
                   activeTab: outputTab,
                   onTab: setOutputTab,
                   onRunTest: (id) => void runTest(id),
-                  onRunAll: () => void runCurrent('test'),
+                  onRunAll: () => void runAllTests(),
                   onCancel: cancelRun,
                   onJump: jumpTo,
                   onFix: () => void fixProblems(),
@@ -3556,6 +4055,15 @@ window.__ModuleLoader__.load({
           active === null ? null : h('span', { className: 'dsh-ce-status-item' }, t(modeKey(active.mode, active.path))),
           dirtyCount > 0 ? h('span', { className: 'dsh-ce-status-item' }, t('status.tabs', { count: tabs.length })) : null,
         ),
+        dialog !== null
+          ? h(DialogHost, {
+            dialog,
+            inputRef: dialogInputRef,
+            onChange: changeDialogValue,
+            onConfirm: confirmDialog,
+            onCancel: cancelDialog,
+          })
+          : null,
       )
     }
 
@@ -3971,6 +4479,69 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ */
+    /* In-panel dialog                                                     */
+    /* ------------------------------------------------------------------ */
+    //
+    // Electron renderers do not implement the prompt() API; it returns null and logs
+    // "not supported". The blocking confirm() API is likewise avoided. Every tree/header
+    // create, rename, delete confirmation, interpreter path and run-parameter
+    // prompt goes through this component instead.
+
+    function DialogHost({ dialog, inputRef, onChange, onConfirm, onCancel }) {
+      if (dialog === null || dialog === undefined) return null
+      const isInput = dialog.kind === 'input'
+      const value = typeof dialog.value === 'string' ? dialog.value : ''
+      const submit = () => onConfirm(isInput ? value : true)
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onCancel()
+          return
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          submit()
+        }
+      }
+      return h('div', {
+        className: 'dsh-ce-dialog-mask',
+        role: 'presentation',
+        onMouseDown: (event) => {
+          if (event.target === event.currentTarget) onCancel()
+        },
+      },
+        h('div', {
+          className: 'dsh-ce-dialog',
+          role: 'dialog',
+          'aria-modal': true,
+          'aria-label': dialog.title,
+          'data-kind': dialog.kind,
+          onKeyDown,
+        },
+          h('div', { className: 'dsh-ce-dialog-title' }, dialog.title),
+          dialog.message !== undefined && dialog.message !== '' ? h('div', { className: 'dsh-ce-dialog-message' }, dialog.message) : null,
+          isInput
+            ? h('input', {
+              ref: inputRef,
+              className: 'dsh-ce-dialog-input',
+              'data-autofocus': 'true',
+              value,
+              spellCheck: false,
+              placeholder: dialog.placeholder ?? '',
+              'aria-label': dialog.title,
+              onChange: (event) => onChange(event.target.value),
+              onKeyDown,
+            })
+            : null,
+          h('div', { className: 'dsh-ce-dialog-actions' },
+            h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-dialog-cancel', onClick: onCancel }, t('dialog.cancel')),
+            h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-btn-primary dsh-ce-dialog-confirm', onClick: submit }, dialog.confirmLabel ?? t('dialog.ok')),
+          ),
+        ),
+      )
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Guard                                                               */
     /* ------------------------------------------------------------------ */
 
@@ -4041,6 +4612,8 @@ window.__ModuleLoader__.load({
       }, EditorTitle)), 'dsh-code-editor: tab title')
     }
 
-    return { inject: ['slots', 'locale', 'sidebarRightTabs'], apply }
+    // `__test` exposes the alignment-critical CSS and component to the headless
+    // harness; the loader ignores unknown fields.
+    return { inject: ['slots', 'locale', 'sidebarRightTabs'], apply, __test: { CodeEditor, CSS } }
   },
 })

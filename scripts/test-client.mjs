@@ -20,24 +20,41 @@ globalThis.window.localStorage = {
   setItem: (key, value) => { localStorage.set(key, String(value)) },
   removeItem: (key) => { localStorage.delete(key) },
 }
+// The client must not depend on window.prompt (unsupported in Electron renderers)
+// or blocking window.confirm; it uses its own in-panel dialog. The harness answers
+// those dialogs by driving the real dialog UI (see answerDialogs below).
 const promptAnswers = []
 const promptCalls = []
 const confirmAnswers = []
 const confirmCalls = []
-globalThis.window.confirm = (message) => {
-  confirmCalls.push(message)
-  return confirmAnswers.length > 0 ? confirmAnswers.shift() : true
-}
-globalThis.window.prompt = (message, initial) => {
-  promptCalls.push({ message, initial })
-  return promptAnswers.length > 0 ? promptAnswers.shift() : null
-}
+let autoDialog = true
 const nativeSetTimeout = globalThis.setTimeout
 const nativeClearTimeout = globalThis.clearTimeout
 globalThis.window.setTimeout = (fn, ms) => nativeSetTimeout(fn, ms)
 globalThis.window.clearTimeout = (id) => nativeClearTimeout(id)
-globalThis.window.addEventListener = () => {}
-globalThis.window.removeEventListener = () => {}
+// Real (inert) listener registration so tests can drive menu-dismiss handlers that
+// the panel installs on `window` (Escape / outside mousedown).
+const windowListeners = new Map()
+globalThis.window.addEventListener = (type, fn) => {
+  const list = windowListeners.get(type) ?? []
+  list.push(fn)
+  windowListeners.set(type, list)
+}
+globalThis.window.removeEventListener = (type, fn) => {
+  const list = windowListeners.get(type) ?? []
+  windowListeners.set(type, list.filter((item) => item !== fn))
+}
+const dispatchWindowEvent = (type, event) => {
+  for (const fn of [...(windowListeners.get(type) ?? [])]) fn(event)
+}
+// Clipboard stub: Node exposes navigator without a clipboard, so the copy actions
+// would only report failure. The QA tab-menu tests install this fake.
+const copiedTexts = []
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  writable: true,
+  value: { clipboard: { writeText: async (text) => { copiedTexts.push(text) } } },
+})
 
 const calls = []
 const TREE = {
@@ -52,6 +69,9 @@ const TREE = {
       { name: 'module.py', path: 'module.py', kind: 'file' },
       { name: 'caller.py', path: 'caller.py', kind: 'file' },
       { name: 'find.txt', path: 'find.txt', kind: 'file' },
+      { name: 'pytest_missing.py', path: 'pytest_missing.py', kind: 'file' },
+      { name: 'fallback_tests.py', path: 'fallback_tests.py', kind: 'file' },
+      { name: 'zero_tests.py', path: 'zero_tests.py', kind: 'file' },
       { name: 'regex.txt', path: 'regex.txt', kind: 'file' },
       { name: 'many_matches.txt', path: 'many_matches.txt', kind: 'file' },
       { name: 'rename_me.txt', path: 'rename_me.txt', kind: 'file' },
@@ -74,6 +94,9 @@ const FILES = {
   'module.py': 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n',
   'caller.py': 'helper()\n',
   'find.txt': 'alpha one\nbeta alpha two\nALPHA three\n',
+  'pytest_missing.py': 'def test_alpha():\n    assert True\n',
+  'fallback_tests.py': 'def test_pass_fn():\n    assert True\n\ndef test_fail_fn():\n    assert False\n',
+  'zero_tests.py': 'import unittest\n\n\nclass Beta(unittest.TestCase):\n    def test_beta(self):\n        self.assertTrue(True)\n',
   'regex.txt': 'abc123\nabcXYZ\n',
   'many_matches.txt': 'ab '.repeat(10001),
   'rename_me.txt': 'rename me\n',
@@ -83,6 +106,10 @@ const FILES = {
 }
 const MTIMES = {}
 let selectedInterpreter = 'C:/py1/python.exe'
+// Host /envs reports both `selected` (the stored setting) and `active` (the detected
+// fallback); they differ when the stored interpreter is not auto-discovered. The stub
+// mirrors that split so the client-side behaviour can be asserted.
+let envsActiveFallback = null
 let formatBehaviour = 'change'
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
@@ -98,13 +125,27 @@ globalThis.fetch = async (url, options = {}) => {
   const body = options.body ? JSON.parse(options.body) : null
   calls.push({ path, root: params.get('root'), file: params.get('path'), body })
   if (path.endsWith('/tree')) {
+    // A deliberately invalid root mirrors the Host's 400 invalid-root response.
+    if (params.get('root') === '/bad/root') {
+      const failure = { error: 'invalid-root', message: 'Choose an existing absolute directory.' }
+      return { ok: false, status: 400, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
     const listing = TREE[params.get('path') ?? ''] ?? { entries: [] }
     return { ok: true, status: 200, json: async () => listing, text: async () => JSON.stringify(listing) }
   }
   if (path.endsWith('/file')) {
     if (options.method === 'POST' && body !== null && typeof body.path === 'string') {
+      const existed = Object.prototype.hasOwnProperty.call(FILES, body.path)
       FILES[body.path] = body.text
       MTIMES[body.path] = (MTIMES[body.path] ?? 1000) + 1
+      if (body.create === true && !existed) {
+        // Keep the fake tree in sync so a refresh actually shows the new file.
+        const parent = body.path.includes('/') ? body.path.slice(0, body.path.lastIndexOf('/')) : ''
+        const name = body.path.slice(body.path.lastIndexOf('/') + 1)
+        if (TREE[parent] !== undefined && !TREE[parent].entries.some((entry) => entry.path === body.path)) {
+          TREE[parent].entries = [...TREE[parent].entries, { name, path: body.path, kind: 'file' }]
+        }
+      }
       const saved = { path: body.path, mtimeMs: MTIMES[body.path], size: String(body.text).length }
       return { ok: true, status: 200, json: async () => saved, text: async () => JSON.stringify(saved) }
     }
@@ -116,20 +157,30 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok, status: ok ? 200 : 404, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/run/stream')) {
+    // Echo the selected interpreter the way the Host reports the real one, so the
+    // output header can be compared with the status bar and the run menu.
+    const streamInterpreter = typeof body?.interpreter === 'string' && body.interpreter !== '' ? body.interpreter : selectedInterpreter
+    const streamVersion = ENVS.find((item) => item.path === streamInterpreter)?.version ?? '3.10.0'
     const lines = [
       JSON.stringify({ type: 'start', commandLine: 'python script.py' }),
       JSON.stringify({ type: 'stdout', text: 'hello run from script.py\n' }),
-      JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py', interpreter: '/tmp/work/venv/python', interpreterVersion: '3.10.0' }),
+      JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py', interpreter: streamInterpreter, interpreterVersion: streamVersion }),
     ].join('\n') + '\n'
     return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
   }
   if (path.endsWith('/run')) {
+    const pytestMissing = body?.path === 'pytest_missing.py'
+    const fallbackSingle = body?.path === 'fallback_tests.py'
+    const fallbackFailed = fallbackSingle && body?.testId === 'test_fail_fn'
     const payload = {
-      code: 0,
-      passed: true,
-      stdout: body?.testId ? '1 passed\n' : `hello run from ${body?.path}\n`,
+      code: pytestMissing ? null : fallbackFailed ? 1 : 0,
+      passed: !pytestMissing && !fallbackFailed,
+      error: pytestMissing ? 'pytest-missing' : null,
+      runner: fallbackSingle ? 'fallback' : null,
+      message: pytestMissing ? 'pytest is not installed; pip install pytest' : fallbackFailed ? 'False is not true' : null,
+      stdout: pytestMissing ? '' : fallbackSingle ? `FALLBACK_${fallbackFailed ? 'FAIL' : 'PASS'} ${body.testId ?? ''}\n` : body?.testId ? '1 passed\n' : `hello run from ${body?.path}\n`,
       stderr: '',
-      durationMs: 12,
+      durationMs: pytestMissing ? 0 : 12,
       commandLine: `python ${body?.path}${body?.testId ? `::${body.testId}` : ''}`,
       interpreter: 'python',
       testId: body?.testId ?? null,
@@ -143,13 +194,56 @@ globalThis.fetch = async (url, options = {}) => {
     }
     const payload = {
       interpreters: ENVS.map((item) => ({ ...item, selected: item.path === selectedInterpreter })),
-      active: selectedInterpreter,
+      active: envsActiveFallback ?? selectedInterpreter,
+      selected: selectedInterpreter,
       workspaceEnvs: ENVS.filter((item) => item.scope === 'workspace').map((item) => item.path),
     }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
+  if (path.endsWith('/tests/run-all')) {
+    const target = typeof body?.path === 'string' ? body.path : ''
+    let results = []
+    let summary = { total: 0, passed: 0, failed: 0, error: null }
+    if (target === 'script.py') {
+      results = [{ id: 'test_ok', passed: true, code: 0, error: null, durationMs: 7, stdout: '1 passed', stderr: '' }]
+      summary = { total: 1, passed: 1, failed: 0, error: null }
+    } else if (target === 'pytest_missing.py') {
+      results = [{ id: 'test_alpha', passed: false, code: null, error: 'pytest-missing', message: 'pytest is not installed; pip install pytest', durationMs: 0, stdout: '', stderr: '' }]
+      summary = { total: 1, passed: 0, failed: 1, error: 'pytest-missing' }
+    } else if (target === 'zero_tests.py') {
+      results = [{ id: 'test_beta', passed: false, code: 0, error: 'no-tests-run', message: 'unittest ran 0 tests', durationMs: 3, stdout: '', stderr: '' }]
+      summary = { total: 1, passed: 0, failed: 1, error: 'no-tests-run' }
+    } else if (target === 'fallback_tests.py') {
+      results = [
+        { id: 'test_pass_fn', name: 'test_pass_fn', passed: true, code: 0, error: null, runner: 'fallback', durationMs: 5, stdout: 'FALLBACK_PASS test_pass_fn', stderr: '' },
+        { id: 'test_fail_fn', name: 'test_fail_fn', passed: false, code: 1, error: null, runner: 'fallback', message: 'False is not true', durationMs: 6, stdout: 'FALLBACK_FAIL test_fail_fn: False is not true', stderr: '' },
+      ]
+      summary = { total: 2, passed: 1, failed: 1, error: null, runner: 'fallback' }
+    } else if (target !== '') {
+      // Host contract (lib/routes.js): zero runs report no-tests-run, never a pass.
+      results = []
+      summary = { total: 0, passed: 0, failed: 0, error: 'no-tests-run' }
+    }
+    const payload = { root: params.get('root') ?? '', path: target, interpreter: selectedInterpreter, results, summary }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
   if (path.endsWith('/tests')) {
-    const payload = { tests: [{ id: 'test_ok', name: 'test_ok', kind: 'function', line: 1 }], error: null }
+    // Only the script.py fixture has a discovered test; every other file is empty,
+    // which is what the explanatory empty state is for.
+    const target = params.get('path') ?? ''
+    const items = target === 'script.py'
+      ? [{ id: 'test_ok', name: 'test_ok', kind: 'function', line: 1 }]
+      : target === 'pytest_missing.py'
+        ? [{ id: 'test_alpha', name: 'test_alpha', kind: 'function', line: 1 }]
+        : target === 'zero_tests.py'
+          ? [{ id: 'test_beta', name: 'test_beta', kind: 'function', line: 2 }]
+          : target === 'fallback_tests.py'
+            ? [
+              { id: 'test_pass_fn', name: 'test_pass_fn', kind: 'function', line: 1 },
+              { id: 'test_fail_fn', name: 'test_fail_fn', kind: 'function', line: 4 },
+            ]
+            : []
+    const payload = { tests: items, error: null }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/check')) {
@@ -456,9 +550,18 @@ async function settle() {
 }
 
 /* ---- load the bundle --------------------------------------------------------- */
-const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+// The canonical target is the shipped client. CE_CLIENT_SOURCE lets a QA run point
+// the same harness at a diagnostic copy (see docs/qa/report-0.9.0.md) without
+// touching the frozen artifact.
+const source = readFileSync(
+  process.env.CE_CLIENT_SOURCE ?? new URL('../client.js', import.meta.url),
+  'utf8',
+)
 new Function('window', 'document', 'URL', 'fetch', source)(globalThis, globalThis.document, globalThis.URL, globalThis.fetch)
 check('loader entry registered', registry !== null && registry.id === 'dsh-code-editor')
+check('client never calls window.prompt or window.confirm',
+  !source.includes('window.prompt') && !source.includes('window.confirm'),
+  [source.includes('window.prompt') ? 'window.prompt' : '', source.includes('window.confirm') ? 'window.confirm' : ''].join(',') || '')
 
 const clientModule = registry.factory((name) => {
   if (name === 'react') return React
@@ -592,8 +695,8 @@ const gutters = find(fourth, (element) => element.props?.className === 'dsh-ce-g
 check('line-number gutter rendered', gutters.length === 1 && String(gutters[0]?.props?.children ?? '').split('\n').length >= 2, String(gutters[0]?.props?.children ?? '').replace(/\n/g, '|'))
 check('tab chip shows the file name', find(fourth, (element) => element.props?.className === 'dsh-ce-tab').length === 1)
 
-/* ---- view-mode menu (opened with the tab chevron) ---------------------------- */
-const paint = async () => {
+/* ---- render helpers: paint and drive the in-panel dialog -------------------- */
+const paintRaw = async () => {
   let tree = render(React.createElement(Panel, props))
   await settle()
   for (let round = 0; round < 3; round += 1) {
@@ -602,6 +705,39 @@ const paint = async () => {
   }
   return tree
 }
+const dialogNode = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+const dialogInputNode = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-dialog-input'))[0]
+const dialogButtonNode = (tree, name) => find(tree, (element) => classIncludes(element, name))[0]
+
+// Answer whatever in-panel dialog is showing, using the queued answers so the
+// pre-0.8.1 tests (which queued prompt/confirm values) keep working unchanged.
+async function answerDialogs(tree) {
+  if (!autoDialog) return tree
+  let current = tree
+  for (let round = 0; round < 8; round += 1) {
+    const dialog = dialogNode(current)
+    if (dialog === undefined) return current
+    if (dialog.props['data-kind'] === 'confirm') {
+      confirmCalls.push(labelOf(dialog))
+      const answer = confirmAnswers.length > 0 ? confirmAnswers.shift() : true
+      dialogButtonNode(current, answer ? 'dsh-ce-dialog-confirm' : 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+    } else {
+      const input = dialogInputNode(current)
+      promptCalls.push({ message: labelOf(dialog), initial: input?.props?.value })
+      const answer = promptAnswers.length > 0 ? promptAnswers.shift() : null
+      if (typeof answer !== 'string') {
+        dialogButtonNode(current, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+      } else {
+        input?.props?.onChange?.({ target: { value: answer } })
+        current = await paintRaw()
+        dialogButtonNode(current, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
+      }
+    }
+    current = await paintRaw()
+  }
+  return current
+}
+const paint = async () => answerDialogs(await paintRaw())
 const fakeEvent = () => ({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({ left: 24, bottom: 32 }) } })
 const clickModeButton = (tree) => {
   const button = find(tree, (element) => element.props?.className === 'dsh-ce-tab-mode')[0]
@@ -1630,6 +1766,913 @@ headerAfter = await paint()
 const headerCreate = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).pop()
 check('header: new file posts a create to /file from the toolbar', calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length === createBeforeHeader + 1
   && headerCreate?.body?.path === 'header_created.txt', JSON.stringify(headerCreate?.body ?? null))
+
+/* ---- task-8: in-panel dialogs replace window.prompt / window.confirm -------- */
+autoDialog = false
+let dTree = await paintRaw()
+
+// A. A tree "new file" opens the input dialog; Enter submits it.
+const createCount = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length
+const createsBeforeDialog = createCount()
+actionButton(dTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+check('dialog: the tree new-file action opens an input dialog', dialogNode(dTree) !== undefined && dialogNode(dTree).props['data-kind'] === 'input', String(dialogNode(dTree)?.props?.['data-kind']))
+check('dialog: the dialog names the action and asks for a file name',
+  labelOf(dialogNode(dTree)).includes('新建文件') && labelOf(dialogNode(dTree)).includes('文件名'), labelOf(dialogNode(dTree)))
+check('dialog: the input is marked for autofocus and starts empty',
+  dialogInputNode(dTree)?.props?.['data-autofocus'] === 'true' && dialogInputNode(dTree)?.props?.value === '',
+  `${dialogInputNode(dTree)?.props?.['data-autofocus']} / ${JSON.stringify(dialogInputNode(dTree)?.props?.value)}`)
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'notes.txt' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+dTree = await paintRaw()
+const dialogCreate = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).pop()
+check('dialog: Enter submits the new-file dialog and posts /file',
+  createCount() === createsBeforeDialog + 1 && dialogCreate?.body?.path === 'docs_from_header/notes.txt',
+  JSON.stringify(dialogCreate?.body ?? null))
+check('dialog: the dialog closes after submitting', dialogNode(dTree) === undefined)
+
+// B. Esc cancels the dialog and never touches the host.
+actionButton(dTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+dTree = await paintRaw()
+check('dialog: Esc cancels the new-file dialog without a host call', dialogNode(dTree) === undefined && createCount() === createsBeforeDialog + 1, String(createCount()))
+
+// C. The Cancel button and a mask click cancel too.
+actionButton(dTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+dialogButtonNode(dTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+dTree = await paintRaw()
+check('dialog: the Cancel button closes the dialog without a host call', dialogNode(dTree) === undefined && createCount() === createsBeforeDialog + 1)
+actionButton(dTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+const dialogMask = find(dTree, (element) => classIncludes(element, 'dsh-ce-dialog-mask'))[0]
+dialogMask?.props?.onMouseDown?.({ target: dialogMask.props, currentTarget: dialogMask.props })
+dTree = await paintRaw()
+check('dialog: clicking the backdrop cancels the dialog', dialogNode(dTree) === undefined && createCount() === createsBeforeDialog + 1)
+
+// D. New folder through the dialog.
+const mkdirCount = () => calls.filter((call) => call.path.endsWith('/mkdir')).length
+const mkdirsBeforeDialog = mkdirCount()
+actionButton(dTree, 'docs_from_header', 'new-folder')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'nested' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+const dialogMkdir = calls.filter((call) => call.path.endsWith('/mkdir')).pop()
+check('dialog: the new-folder dialog posts /mkdir', mkdirCount() === mkdirsBeforeDialog + 1
+  && dialogMkdir?.body?.path === 'docs_from_header/nested', JSON.stringify(dialogMkdir?.body ?? null))
+
+// E. Rename through the dialog, prefilled with the basename only.
+if (nodeByTitle(dTree, 'docs_from_header')?.props?.['aria-expanded'] !== true) {
+  nodeByTitle(dTree, 'docs_from_header')?.props?.onClick?.()
+  dTree = await paintRaw()
+}
+const renameCount = () => calls.filter((call) => call.path.endsWith('/rename')).length
+const renamesBeforeDialog = renameCount()
+actionButton(dTree, 'docs_from_header/notes.txt', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+check('dialog: the rename dialog is prefilled with the basename',
+  dialogInputNode(dTree)?.props?.value === 'notes.txt', JSON.stringify(dialogInputNode(dTree)?.props?.value))
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'notes2.txt' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+const dialogRename = calls.filter((call) => call.path.endsWith('/rename')).pop()
+check('dialog: the rename dialog posts dirname + the new basename', renameCount() === renamesBeforeDialog + 1
+  && dialogRename?.body?.from === 'docs_from_header/notes.txt' && dialogRename?.body?.to === 'docs_from_header/notes2.txt',
+  JSON.stringify(dialogRename?.body ?? null))
+
+// F. Delete opens a confirm dialog; cancel keeps the file, confirm deletes it.
+const deleteCount = () => calls.filter((call) => call.path.endsWith('/delete')).length
+const deletesBeforeDialog = deleteCount()
+actionButton(dTree, 'docs_from_header/notes2.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+check('dialog: delete opens a confirm dialog that names the path',
+  dialogNode(dTree)?.props?.['data-kind'] === 'confirm' && labelOf(dialogNode(dTree)).includes('notes2.txt'), labelOf(dialogNode(dTree)))
+dialogButtonNode(dTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+dTree = await paintRaw()
+check('dialog: cancelling the delete confirm never calls /delete',
+  deleteCount() === deletesBeforeDialog && nodeByTitle(dTree, 'docs_from_header/notes2.txt') !== undefined, String(deleteCount()))
+actionButton(dTree, 'docs_from_header/notes2.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+dialogButtonNode(dTree, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
+dTree = await paintRaw()
+dTree = await paintRaw()
+check('dialog: confirming the delete posts /delete and removes the row',
+  deleteCount() === deletesBeforeDialog + 1 && nodeByTitle(dTree, 'docs_from_header/notes2.txt') === undefined, String(deleteCount()))
+
+// G. Panel shortcuts stay inert while a dialog is open.
+actionButton(dTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+dTree = await paintRaw()
+const qaStreamsBeforeDialog = calls.filter((call) => call.path.endsWith('/run/stream')).length
+const qaSavesBeforeDialog = calls.filter((call) => call.path.endsWith('/file') && call.body?.create !== true).length
+dispatchKey(dTree, { key: 'F5', preventDefault() {} })
+dispatchKey(dTree, { key: 's', ctrlKey: true, preventDefault() {} })
+dTree = await paintRaw()
+check('dialog: F5/Ctrl+S do not fire behind an open dialog',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === qaStreamsBeforeDialog
+  && calls.filter((call) => call.path.endsWith('/file') && call.body?.create !== true).length === qaSavesBeforeDialog
+  && dialogNode(dTree) !== undefined)
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+dTree = await paintRaw()
+
+// H. The interpreter path dialog replaces the old prompt.
+find(dTree, (element) => classIncludes(element, 'dsh-ce-status-env'))[0]?.props?.onClick?.()
+dTree = await paintRaw()
+dTree = await paintRaw()
+const manualEnvButton = find(dTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).includes('输入解释器路径'))[0]
+manualEnvButton?.props?.onClick?.()
+dTree = await paintRaw()
+check('dialog: the manual interpreter action opens an input dialog', dialogNode(dTree) !== undefined && dialogNode(dTree).props['data-kind'] === 'input', labelOf(dialogNode(dTree)))
+const configsBeforeDialog = calls.filter((call) => call.path.endsWith('/config') && typeof call.body?.interpreter === 'string').length
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'C:/manual/python.exe' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+dTree = await paintRaw()
+const dialogConfig = calls.filter((call) => call.path.endsWith('/config') && typeof call.body?.interpreter === 'string').pop()
+check('dialog: the manual interpreter flows through the dialog to /config',
+  calls.filter((call) => call.path.endsWith('/config') && typeof call.body?.interpreter === 'string').length === configsBeforeDialog + 1
+  && dialogConfig?.body?.interpreter === 'C:/manual/python.exe', JSON.stringify(dialogConfig?.body ?? null))
+
+// I. Both run-parameter prompts go through dialogs.
+find(dTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py')[0]?.props?.onClick?.()
+dTree = await paintRaw()
+find(dTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+dTree = await paintRaw()
+find(dTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('编辑运行参数'))[0]?.props?.onClick?.()
+dTree = await paintRaw()
+check('dialog: run parameters open the args dialog first', dialogNode(dTree) !== undefined && labelOf(dialogNode(dTree)).includes('命令行参数'), labelOf(dialogNode(dTree)))
+check('dialog: the args dialog is prefilled from the stored run parameters', String(dialogInputNode(dTree)?.props?.value ?? '').includes('--flag'), JSON.stringify(dialogInputNode(dTree)?.props?.value))
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: '--x 1' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+dTree = await paintRaw()
+check('dialog: the env dialog follows the args dialog', dialogNode(dTree) !== undefined && labelOf(dialogNode(dTree)).includes('环境变量'), labelOf(dialogNode(dTree)))
+dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'K=V' } })
+dTree = await paintRaw()
+dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+dTree = await paintRaw()
+dTree = await paintRaw()
+const dialogRun = calls.filter((call) => call.path.endsWith('/run/stream')).pop()
+check('dialog: both run-parameter dialogs feed the run request',
+  Array.isArray(dialogRun?.body?.args) && dialogRun.body.args.includes('--x') && dialogRun?.body?.env?.K === 'V',
+  JSON.stringify({ args: dialogRun?.body?.args, env: dialogRun?.body?.env }))
+
+/* ---- task-8: refresh / SSE keep the tree current ---------------------------- */
+// Build an expanded folder with a child file, then refresh and make sure the
+// expansion survives while the folder is re-listed.
+let refreshTree = await paintRaw()
+actionButton(refreshTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+refreshTree = await paintRaw()
+dialogInputNode(refreshTree)?.props?.onChange?.({ target: { value: 'keep.txt' } })
+refreshTree = await paintRaw()
+dialogInputNode(refreshTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+refreshTree = await paintRaw()
+refreshTree = await paintRaw()
+// Expand docs_from_header so keep.txt becomes visible.
+if (nodeByTitle(refreshTree, 'docs_from_header')?.props?.['aria-expanded'] !== true) {
+  nodeByTitle(refreshTree, 'docs_from_header')?.props?.onClick?.()
+  refreshTree = await paintRaw()
+}
+check('refresh: a created file is visible in the expanded folder', nodeByTitle(refreshTree, 'docs_from_header/keep.txt') !== undefined,
+  find(refreshTree, (element) => classIncludes(element, 'dsh-ce-node')).map((element) => element.props.title).join(','))
+autoDialog = true
+const treeCallsFor = (dir) => calls.filter((call) => call.path.endsWith('/tree') && call.file === dir).length
+const docsTreeCallsBefore = treeCallsFor('docs_from_header')
+find(refreshTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '刷新')[0]?.props?.onClick?.()
+refreshTree = await paint()
+refreshTree = await paint()
+check('refresh: the toolbar refresh re-lists an expanded folder', treeCallsFor('docs_from_header') > docsTreeCallsBefore,
+  `${docsTreeCallsBefore} -> ${treeCallsFor('docs_from_header')}`)
+check('refresh: the expansion state survives a refresh',
+  nodeByTitle(refreshTree, 'docs_from_header')?.props?.['aria-expanded'] === true
+  && nodeByTitle(refreshTree, 'docs_from_header/keep.txt') !== undefined,
+  `${nodeByTitle(refreshTree, 'docs_from_header')?.props?.['aria-expanded']} / ${nodeByTitle(refreshTree, 'docs_from_header/keep.txt') !== undefined}`)
+
+// A change-stream frame also re-lists the tree after its 300 ms debounce.
+const treeCallsBeforeSse = calls.filter((call) => call.path.endsWith('/tree')).length
+const lastWatch = eventSources[eventSources.length - 1]
+lastWatch?.onmessage?.({ data: JSON.stringify({ path: 'README.md', kind: 'change' }) })
+await new Promise((resolve) => nativeSetTimeout(resolve, 420))
+refreshTree = await paint()
+check('sse: a change frame re-lists the tree after the debounce',
+  calls.filter((call) => call.path.endsWith('/tree')).length > treeCallsBeforeSse,
+  `${treeCallsBeforeSse} -> ${calls.filter((call) => call.path.endsWith('/tree')).length}`)
+check('sse: the expansion state survives the change-driven reload',
+  nodeByTitle(refreshTree, 'docs_from_header')?.props?.['aria-expanded'] === true,
+  String(nodeByTitle(refreshTree, 'docs_from_header')?.props?.['aria-expanded']))
+
+/* ---- task-8: visible header entries for search and quick open --------------- */
+const headerSearch = find(refreshTree, (element) => classIncludes(element, 'dsh-ce-search-toggle'))[0]
+check('header: the toolbar has a search button next to refresh', headerSearch !== undefined && headerSearch.props.disabled !== true, labelOf(headerSearch ?? {}))
+headerSearch?.props?.onClick?.()
+refreshTree = await paint()
+check('header: clicking search opens the workspace search panel', find(refreshTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1)
+find(refreshTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+refreshTree = await paint()
+const headerQuick = find(refreshTree, (element) => classIncludes(element, 'dsh-ce-head-quickopen'))[0]
+check('header: the toolbar has a quick-open button', headerQuick !== undefined && labelOf(headerQuick).includes('快速打开'), labelOf(headerQuick ?? {}))
+headerQuick?.props?.onClick?.()
+refreshTree = await paint()
+check('header: clicking quick open opens the quick-open overlay', find(refreshTree, (element) => classIncludes(element, 'dsh-ce-quick')).length === 1)
+find(refreshTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+refreshTree = await paint()
+check('header: Esc closes the quick-open overlay', find(refreshTree, (element) => classIncludes(element, 'dsh-ce-quick')).length === 0)
+
+/* ---- task-8: explanatory empty state for the tests panel -------------------- */
+let emptyTestsTree = await paint()
+const moduleTab = find(emptyTestsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]
+if (moduleTab !== undefined) moduleTab.props.onClick?.()
+else nodeByTitle(emptyTestsTree, 'module.py')?.props?.onClick?.()
+emptyTestsTree = await paint()
+find(emptyTestsTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).includes('运行测试'))[0]?.props?.onClick?.()
+emptyTestsTree = await paint()
+emptyTestsTree = await paint()
+check('tests: the empty state explains what is discovered',
+  labelOf(emptyTestsTree).includes('只识别') && labelOf(emptyTestsTree).includes('unittest'), labelOf(emptyTestsTree).slice(-320))
+check('tests: the empty state shows a copyable example',
+  labelOf(emptyTestsTree).includes('def test_add(): assert add(1, 2) == 3'), labelOf(emptyTestsTree).slice(-260))
+check('tests: a Python file without tests keeps the explanatory empty state',
+  find(emptyTestsTree, (element) => classIncludes(element, 'dsh-ce-tests-example')).length === 1)
+
+/* ---- task-11: run-all shows per-test verdicts and honest failures ------------ */
+let verdictTree = await paint()
+const openTestFile = async (tree, title) => {
+  const tab = find(tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+  if (tab !== undefined) tab.props.onClick?.()
+  else nodeByTitle(tree, title)?.props?.onClick?.()
+  return paint()
+}
+const openTestsPanel = async (tree) => {
+  find(tree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).includes('运行测试'))[0]?.props?.onClick?.()
+  await paint()
+  return paint()
+}
+const runAllNow = async (tree) => {
+  find(tree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '运行全部')[0]?.props?.onClick?.()
+  await paint()
+  return paint()
+}
+const testStates = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-test-state')).map((element) => element.props['data-state'])
+
+verdictTree = await openTestFile(verdictTree, 'script.py')
+verdictTree = await openTestsPanel(verdictTree)
+const qaRunAllCallsBefore = calls.filter((call) => call.path.endsWith('/tests/run-all')).length
+verdictTree = await runAllNow(verdictTree)
+const runAllCall = calls.filter((call) => call.path.endsWith('/tests/run-all')).pop()
+check('run all: posts /tests/run-all for the active file',
+  calls.filter((call) => call.path.endsWith('/tests/run-all')).length === qaRunAllCallsBefore + 1 && runAllCall?.body?.path === 'script.py',
+  JSON.stringify(runAllCall?.body ?? null))
+check('run all: the passing row is marked pass', testStates(verdictTree).join(',') === 'pass', testStates(verdictTree).join(','))
+check('run all: the summary line reports passed/total', labelOf(verdictTree).includes('通过 1/1'), labelOf(verdictTree).slice(-260))
+
+// pytest-missing: an error row (never a pass) plus the install hint.
+verdictTree = await openTestFile(verdictTree, 'pytest_missing.py')
+verdictTree = await openTestsPanel(verdictTree)
+verdictTree = await runAllNow(verdictTree)
+check('run all: pytest-missing marks the row as error', testStates(verdictTree).join(',') === 'error', testStates(verdictTree).join(','))
+check('run all: pytest-missing explains the install command',
+  labelOf(verdictTree).includes('没有 pytest') && labelOf(verdictTree).includes('pip install pytest'), labelOf(verdictTree).slice(-320))
+check('run all: pytest-missing never shows a pass state', testStates(verdictTree).every((state) => state !== 'pass'), testStates(verdictTree).join(','))
+check('run all: the failed row carries its verdict text', labelOf(verdictTree).includes('pytest-missing'), labelOf(verdictTree).slice(-260))
+
+// no-tests-run: also an error, with an explicit "nothing ran" message.
+verdictTree = await openTestFile(verdictTree, 'zero_tests.py')
+verdictTree = await openTestsPanel(verdictTree)
+verdictTree = await runAllNow(verdictTree)
+check('run all: no-tests-run marks the row as error', testStates(verdictTree).join(',') === 'error', testStates(verdictTree).join(','))
+check('run all: no-tests-run says the runner executed nothing', labelOf(verdictTree).includes('runner 没有执行任何测试'), labelOf(verdictTree).slice(-320))
+
+// A single run that cannot execute tests is an error row too.
+verdictTree = await openTestFile(verdictTree, 'pytest_missing.py')
+verdictTree = await openTestsPanel(verdictTree)
+const singleRunRow = find(verdictTree, (element) => classIncludes(element, 'dsh-ce-test-row'))[0]
+find(singleRunRow ?? {}, (element) => classIncludes(element, 'dsh-ce-btn'))[0]?.props?.onClick?.()
+verdictTree = await paint()
+verdictTree = await paint()
+check('single run: pytest-missing marks the row as error instead of pass', testStates(verdictTree).join(',') === 'error', testStates(verdictTree).join(','))
+
+/* ---- task-12: highlight-layer alignment hardening --------------------------- */
+const alignmentInternals = clientModule.__test ?? {}
+const alignmentCss = typeof alignmentInternals.CSS === 'string' ? alignmentInternals.CSS : ''
+check('align: the highlight code element cannot override the editor font',
+  /\.dsh-ce-hl code\{font:inherit/.test(alignmentCss), (alignmentCss.match(/\.dsh-ce-hl code\{[^}]*\}/) ?? ['missing'])[0])
+check('align: both layers disable ligatures and scroll anchoring',
+  /\.dsh-ce-hl\{[^}]*font-variant-ligatures:none/.test(alignmentCss)
+  && /\.dsh-ce-hl\{[^}]*overflow-anchor:none/.test(alignmentCss)
+  && /\.dsh-ce-input\{[^}]*font-variant-ligatures:none/.test(alignmentCss)
+  && /\.dsh-ce-input\{[^}]*overflow-anchor:none/.test(alignmentCss))
+check('align: the textarea hides its own scrollbar so both viewports match',
+  /\.dsh-ce-input\{[^}]*scrollbar-width:none/.test(alignmentCss)
+  && /\.dsh-ce-input::-webkit-scrollbar\{width:0;height:0\}/.test(alignmentCss))
+check('align: both layers share border-box sizing',
+  alignmentCss.includes('.dsh-ce-hl,.dsh-ce-input{box-sizing:border-box}'))
+
+const AlignmentEditor = alignmentInternals.CodeEditor
+check('align: the alignment-critical component is exposed to the harness', typeof AlignmentEditor === 'function')
+if (typeof AlignmentEditor === 'function') {
+  const areaFake = { scrollTop: 120, scrollLeft: 5, style: {} }
+  const preFake = { current: { scrollTop: 0, scrollLeft: 0, style: {} } }
+  const editorProps = (text) => ({
+    text,
+    language: 'js',
+    onChange: () => {},
+    onScrollState: () => {},
+    textareaRef: { current: areaFake },
+    preRef: preFake,
+  })
+  let alignTree = render(React.createElement(AlignmentEditor, editorProps('const alpha = 1\nconst beta = 2\nconst gamma = 3\n')))
+  await settle()
+  check('align: the highlight layer mirrors the textarea scroll offset',
+    preFake.current.scrollTop === 120 && preFake.current.scrollLeft === 5,
+    JSON.stringify({ top: preFake.current.scrollTop, left: preFake.current.scrollLeft }))
+  const preElement = find(alignTree, (element) => element.type === 'pre')[0]
+  check('align: the highlight layer renders into <pre> without a <code> wrapper',
+    preElement !== undefined && find(preElement, (element) => element.type === 'code').length === 0)
+  check('align: the <pre> directly holds the highlight spans',
+    preElement !== undefined
+    && find(preElement, (element) => element.type === 'span' && typeof element.props?.className === 'string' && element.props.className.startsWith('dsh-ce-')).length >= 1)
+  areaFake.scrollTop = 0
+  alignTree = render(React.createElement(AlignmentEditor, editorProps('const only = 1\n')))
+  await settle()
+  check('align: a tab switch resyncs the highlight layer to the new scrollTop',
+    preFake.current.scrollTop === 0 && preFake.current.scrollLeft === 5,
+    JSON.stringify({ top: preFake.current.scrollTop, left: preFake.current.scrollLeft }))
+  areaFake.scrollLeft = 0
+  render(React.createElement(AlignmentEditor, editorProps('const changed = 2\n')))
+  await settle()
+  check('align: a text change resyncs scrollLeft as well', preFake.current.scrollLeft === 0, String(preFake.current.scrollLeft))
+}
+
+/* ==========================================================================
+ * task-9 / 0.9.0 independent adversarial regression pass (tester3)
+ *
+ * Covers: in-panel dialog cancellation + shortcut isolation, refresh/SSE
+ * expansion retention, toolbar-button vs shortcut equivalence, interpreter
+ * consistency across the three surfaces, the tab context menu, empty run-all
+ * honesty, root switching and the alignment CSS/structure contract.
+ * ========================================================================== */
+promptAnswers.length = 0
+confirmAnswers.length = 0
+autoDialog = false
+let qaTree = await paintRaw()
+
+const qaTabs = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-tab'))
+const qaTitles = (tree) => qaTabs(tree).map((element) => element.props.title)
+const qaOpenPath = async (path) => {
+  const tab = qaTabs(qaTree).find((element) => element.props.title === path)
+  if (tab !== undefined) tab.props.onClick?.()
+  else nodeByTitle(qaTree, path)?.props?.onClick?.()
+  qaTree = await paintRaw()
+}
+const qaButton = (tree, label) => find(tree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === label)[0]
+const qaTreeCalls = (dir) => calls.filter((call) => call.path.endsWith('/tree') && (call.file ?? '') === dir).length
+
+/* ---- A. in-panel dialogs: cancel paths, shortcut isolation, reopen state ---- */
+check('dialog: client.js contains zero window.prompt / window.confirm calls',
+  (source.match(/window\.prompt/g) ?? []).length === 0 && (source.match(/window\.confirm/g) ?? []).length === 0,
+  `${(source.match(/window\.prompt/g) ?? []).length}/${(source.match(/window\.confirm/g) ?? []).length}`)
+
+const deletesBeforeConfirmEsc = calls.filter((call) => call.path.endsWith('/delete')).length
+actionButton(qaTree, 'README.md', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+qaTree = await paintRaw()
+const qaDeleteDialog = dialogNode(qaTree)
+check('dialog: the delete confirmation is an in-panel confirm dialog',
+  qaDeleteDialog !== undefined && qaDeleteDialog.props['data-kind'] === 'confirm', labelOf(qaDeleteDialog ?? {}))
+qaDeleteDialog?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paintRaw()
+check('dialog: Esc cancels the delete confirmation without a host call',
+  dialogNode(qaTree) === undefined
+  && calls.filter((call) => call.path.endsWith('/delete')).length === deletesBeforeConfirmEsc
+  && nodeByTitle(qaTree, 'README.md') !== undefined,
+  String(calls.filter((call) => call.path.endsWith('/delete')).length))
+
+await qaOpenPath('pytest_missing.py')
+const qaDlgStreams = calls.filter((call) => call.path.endsWith('/run/stream')).length
+const qaDlgSaves = calls.filter((call) => call.path.endsWith('/file') && call.body?.create !== true).length
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-head-newfile'))[0]?.props?.onClick?.()
+qaTree = await paintRaw()
+for (const event of [
+  { key: 'F5', preventDefault() {} },
+  { key: 'F12', target: { selectionStart: 0 }, preventDefault() {} },
+  { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} },
+  { key: 'p', ctrlKey: true, preventDefault() {} },
+  { key: 's', ctrlKey: true, preventDefault() {} },
+]) dispatchKey(qaTree, event)
+qaTree = await paintRaw()
+check('dialog: F5/F12/Ctrl+Shift+F/Ctrl+P/Ctrl+S stay inert behind an open dialog',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === qaDlgStreams
+  && calls.filter((call) => call.path.endsWith('/file') && call.body?.create !== true).length === qaDlgSaves
+  && find(qaTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 0
+  && find(qaTree, (element) => classIncludes(element, 'dsh-ce-quick')).length === 0
+  && dialogNode(qaTree) !== undefined,
+  `${calls.filter((call) => call.path.endsWith('/run/stream')).length - qaDlgStreams} runs`)
+dialogInputNode(qaTree)?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paintRaw()
+dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('dialog: shortcuts work again after the dialog is cancelled',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === qaDlgStreams + 1,
+  `${qaDlgStreams} -> ${calls.filter((call) => call.path.endsWith('/run/stream')).length}`)
+
+const createsBeforeEmptyName = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-head-newfile'))[0]?.props?.onClick?.()
+qaTree = await paintRaw()
+dialogInputNode(qaTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+qaTree = await paintRaw()
+check('dialog: Enter on an empty name closes the dialog without creating anything',
+  dialogNode(qaTree) === undefined
+  && calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length === createsBeforeEmptyName,
+  String(calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length))
+
+const renamesBeforeReopen = calls.filter((call) => call.path.endsWith('/rename')).length
+actionButton(qaTree, 'README.md', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+qaTree = await paintRaw()
+const firstRenamePrefill = dialogInputNode(qaTree)?.props?.value
+dialogButtonNode(qaTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+qaTree = await paintRaw()
+actionButton(qaTree, 'README.md', 'rename')?.props?.onClick?.({ stopPropagation() {} })
+qaTree = await paintRaw()
+const secondRenamePrefill = dialogInputNode(qaTree)?.props?.value
+dialogButtonNode(qaTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+qaTree = await paintRaw()
+check('dialog: reopening a cancelled rename starts from the current basename again',
+  firstRenamePrefill === 'README.md' && secondRenamePrefill === 'README.md'
+  && calls.filter((call) => call.path.endsWith('/rename')).length === renamesBeforeReopen,
+  `${JSON.stringify(firstRenamePrefill)}/${JSON.stringify(secondRenamePrefill)}`)
+
+/* ---- B. refresh + SSE keep every expansion level and re-list subfolders ----- */
+autoDialog = true
+promptAnswers.push('deep')
+actionButton(qaTree, 'docs_from_header', 'new-folder')?.props?.onClick?.({ stopPropagation() {} })
+qaTree = await paint()
+qaTree = await paint()
+check('refresh: a nested folder created from the tree is expanded and listed',
+  nodeByTitle(qaTree, 'docs_from_header')?.props?.['aria-expanded'] === true
+  && nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.['aria-expanded'] === true,
+  find(qaTree, (element) => classIncludes(element, 'dsh-ce-node')).map((element) => element.props.title).filter((title) => title.startsWith('docs_from_header')).join(','))
+
+const beforeRefreshAll = {
+  root: qaTreeCalls(''),
+  parent: qaTreeCalls('docs_from_header'),
+  deep: qaTreeCalls('docs_from_header/deep'),
+}
+qaButton(qaTree, '刷新')?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+check('refresh: every expanded folder is re-listed (root, parent, nested)',
+  qaTreeCalls('') > beforeRefreshAll.root
+  && qaTreeCalls('docs_from_header') > beforeRefreshAll.parent
+  && qaTreeCalls('docs_from_header/deep') > beforeRefreshAll.deep,
+  `${beforeRefreshAll.root}/${beforeRefreshAll.parent}/${beforeRefreshAll.deep} -> ${qaTreeCalls('')}/${qaTreeCalls('docs_from_header')}/${qaTreeCalls('docs_from_header/deep')}`)
+check('refresh: every expansion level survives the reload',
+  nodeByTitle(qaTree, 'docs_from_header')?.props?.['aria-expanded'] === true
+  && nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.['aria-expanded'] === true,
+  `${nodeByTitle(qaTree, 'docs_from_header')?.props?.['aria-expanded']}/${nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.['aria-expanded']}`)
+
+nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.onClick?.()
+qaTree = await paint()
+const beforeCollapsedRefresh = {
+  parent: qaTreeCalls('docs_from_header'),
+  deep: qaTreeCalls('docs_from_header/deep'),
+}
+qaButton(qaTree, '刷新')?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+check('refresh: a collapsed folder is not re-listed while its parent is',
+  qaTreeCalls('docs_from_header') > beforeCollapsedRefresh.parent
+  && qaTreeCalls('docs_from_header/deep') === beforeCollapsedRefresh.deep,
+  `${beforeCollapsedRefresh.parent}/${beforeCollapsedRefresh.deep} -> ${qaTreeCalls('docs_from_header')}/${qaTreeCalls('docs_from_header/deep')}`)
+
+nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.onClick?.()
+qaTree = await paint()
+TREE['docs_from_header'].entries = [...TREE['docs_from_header'].entries, { name: 'agent.txt', path: 'docs_from_header/agent.txt', kind: 'file' }]
+FILES['docs_from_header/agent.txt'] = 'agent wrote this\n'
+const beforeSse = {
+  root: qaTreeCalls(''),
+  parent: qaTreeCalls('docs_from_header'),
+  deep: qaTreeCalls('docs_from_header/deep'),
+}
+const qaWatcher = eventSources[eventSources.length - 1]
+qaWatcher?.onmessage?.({ data: JSON.stringify({ path: 'docs_from_header/agent.txt', kind: 'create' }) })
+qaWatcher?.onmessage?.({ data: JSON.stringify({ path: 'docs_from_header/agent.txt', kind: 'create' }) })
+await new Promise((resolve) => nativeSetTimeout(resolve, 420))
+qaTree = await paint()
+qaTree = await paint()
+check('sse: a new file appears under the expanded folder without collapsing it',
+  nodeByTitle(qaTree, 'docs_from_header/agent.txt') !== undefined
+  && nodeByTitle(qaTree, 'docs_from_header')?.props?.['aria-expanded'] === true
+  && nodeByTitle(qaTree, 'docs_from_header/deep')?.props?.['aria-expanded'] === true,
+  find(qaTree, (element) => classIncludes(element, 'dsh-ce-node')).map((element) => element.props.title).filter((title) => title.startsWith('docs_from_header')).join(','))
+check('sse: a change burst is debounced into one reload per expanded folder',
+  // TreePane dedupes ['', ...expanded], so the root is listed exactly once per reload
+  // (the duplicate root request was fixed as O-1 right after the QA report).
+  qaTreeCalls('') === beforeSse.root + 1
+  && qaTreeCalls('docs_from_header') === beforeSse.parent + 1
+  && qaTreeCalls('docs_from_header/deep') === beforeSse.deep + 1,
+  `${beforeSse.root}/${beforeSse.parent}/${beforeSse.deep} -> ${qaTreeCalls('')}/${qaTreeCalls('docs_from_header')}/${qaTreeCalls('docs_from_header/deep')}`)
+
+/* ---- C. toolbar buttons and keyboard shortcuts are equivalent ------------- */
+const qaSearchSignature = (tree) => {
+  const panel = find(tree, (element) => classIncludes(element, 'dsh-ce-search'))[0]
+  const input = find(tree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+  const toggle = find(tree, (element) => classIncludes(element, 'dsh-ce-search-toggle'))[0]
+  return {
+    open: panel !== undefined,
+    placeholder: input?.props?.placeholder ?? null,
+    hint: String(textOf(panel ?? { props: {}, children: [] })),
+    pressed: toggle?.props?.['aria-pressed'] ?? null,
+  }
+}
+dispatchKey(qaTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+qaTree = await paint()
+const searchViaShortcut = qaSearchSignature(qaTree)
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paint()
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-search-toggle'))[0]?.props?.onClick?.()
+qaTree = await paint()
+const searchViaButton = qaSearchSignature(qaTree)
+check('search: the toolbar button and Ctrl/Cmd+Shift+F open the same panel',
+  searchViaShortcut.open && searchViaButton.open
+  && searchViaShortcut.placeholder === searchViaButton.placeholder
+  && searchViaShortcut.hint === searchViaButton.hint
+  && searchViaShortcut.pressed === searchViaButton.pressed,
+  JSON.stringify({ searchViaShortcut, searchViaButton }))
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paint()
+
+const qaQuickSignature = (tree) => {
+  const overlay = find(tree, (element) => classIncludes(element, 'dsh-ce-quick'))[0]
+  const input = find(tree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]
+  return {
+    open: overlay !== undefined,
+    placeholder: input?.props?.placeholder ?? null,
+    rows: find(tree, (element) => classIncludes(element, 'dsh-ce-quick-row')).length,
+  }
+}
+dispatchKey(qaTree, { key: 'p', ctrlKey: true, preventDefault() {} })
+qaTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+qaTree = await paint()
+const quickViaShortcut = qaQuickSignature(qaTree)
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paint()
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-head-quickopen'))[0]?.props?.onClick?.()
+qaTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+qaTree = await paint()
+const quickViaButton = qaQuickSignature(qaTree)
+check('quick open: the toolbar button and Ctrl/Cmd+P open the same overlay',
+  quickViaShortcut.open && quickViaButton.open
+  && quickViaShortcut.placeholder === quickViaButton.placeholder
+  && quickViaShortcut.rows === quickViaButton.rows && quickViaShortcut.rows > 0,
+  JSON.stringify({ quickViaShortcut, quickViaButton }))
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+qaTree = await paint()
+
+/* ---- D. one interpreter, three consistent surfaces ------------------------ */
+const qaStatusEnv = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-status-env'))[0]
+const qaLaunchRow = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行解释器'))[0]
+const qaRuntimeChip = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-runtime'))[0]
+const qaPickEnv = async (path) => {
+  qaStatusEnv(qaTree)?.props?.onClick?.()
+  qaTree = await paint()
+  qaTree = await paint()
+  find(qaTree, (element) => classIncludes(element, 'dsh-ce-env-row') && element.props.title === path)[0]?.props?.onClick?.()
+  qaTree = await paint()
+  qaTree = await paint()
+}
+
+await qaOpenPath('pytest_missing.py')
+await qaPickEnv('D:/software/anaconda3/envs/demo/python.exe')
+const demoStatus = labelOf(qaStatusEnv(qaTree))
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+qaTree = await paint()
+const demoMenu = labelOf(qaLaunchRow(qaTree))
+dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
+qaTree = await paint()
+qaTree = await paint()
+const demoRuntime = labelOf(qaRuntimeChip(qaTree))
+check('interpreter: after picking Conda demo the status bar, run menu and output header agree',
+  demoStatus.includes('demo') && demoStatus.includes('3.10.14')
+  && demoMenu.includes('demo') && demoMenu.includes('3.10.14')
+  && demoRuntime.includes('demo') && demoRuntime.includes('3.10.14'),
+  JSON.stringify({ demoStatus, demoMenu, demoRuntime }))
+
+await qaPickEnv('C:/py1/python.exe')
+const py312Status = labelOf(qaStatusEnv(qaTree))
+const py312Menu = labelOf(qaLaunchRow(qaTree))
+dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
+qaTree = await paint()
+qaTree = await paint()
+const py312Runtime = labelOf(qaRuntimeChip(qaTree))
+check('interpreter: switching again updates all three surfaces without a stale label',
+  py312Status.includes('Python312') && py312Status.includes('3.12.10')
+  && py312Menu.includes('Python312') && py312Menu.includes('3.12.10')
+  && py312Runtime.includes('Python312') && py312Runtime.includes('3.12.10')
+  && !py312Runtime.includes('demo'),
+  JSON.stringify({ py312Status, py312Menu, py312Runtime }))
+check('interpreter: the pick posts /config with the chosen interpreter',
+  calls.some((call) => call.path.endsWith('/config') && call.body?.interpreter === 'C:/py1/python.exe'),
+  JSON.stringify(calls.filter((call) => call.path.endsWith('/config')).slice(-1)[0]?.body ?? null))
+
+// Host /envs exposes `selected` (the stored setting) and `active` (the detected
+// fallback); they differ when the stored interpreter is not auto-discovered. The
+// client stores only `active`, so a manually typed path cannot reach the status bar.
+envsActiveFallback = 'C:/py1/python.exe'
+selectedInterpreter = 'C:/manual/python.exe'
+qaStatusEnv(qaTree)?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+const manualStatus = labelOf(qaStatusEnv(qaTree))
+const manualEnvsCall = calls.filter((call) => call.path.endsWith('/envs')).pop()
+check('adversarial: a manually typed interpreter that discovery cannot find stays off the three surfaces (known gap: client stores /envs.active and ignores /envs.selected)',
+  manualStatus.includes('Python312') && !manualStatus.includes('manual') && manualEnvsCall !== undefined,
+  `${manualStatus} / envs reloaded ${manualEnvsCall !== undefined}`)
+envsActiveFallback = null
+selectedInterpreter = 'C:/py1/python.exe'
+qaStatusEnv(qaTree)?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+
+/* ---- E. run-all with zero discovered tests is an error, never a pass ------ */
+await qaOpenPath('module.py')
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).includes('运行测试'))[0]?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+const qaRunAllBefore = calls.filter((call) => call.path.endsWith('/tests/run-all')).length
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '运行全部')[0]?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+const emptyRunAllCall = calls.filter((call) => call.path.endsWith('/tests/run-all')).pop()
+check('run all: a file with zero discovered tests posts /tests/run-all',
+  calls.filter((call) => call.path.endsWith('/tests/run-all')).length === qaRunAllBefore + 1
+  && emptyRunAllCall?.body?.path === 'module.py', JSON.stringify(emptyRunAllCall?.body ?? null))
+check('run all: zero results are reported as an error and never as a pass',
+  testStates(qaTree).length === 0 && labelOf(qaTree).includes('runner 没有执行任何测试'),
+  `${testStates(qaTree).join(',')} / ${labelOf(qaTree).slice(-120)}`)
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-output-tab') && labelOf(element) === '输出')[0]?.props?.onClick?.()
+qaTree = await paint()
+check('run all: the output panel shows the zero-test run instead of a fake success',
+  labelOf(qaTree).includes('运行全部：0 个测试') && labelOf(qaTree).includes('runner 没有执行任何测试'),
+  labelOf(qaTree).slice(-260))
+
+/* ---- F. tab context menu (0.9.0 addition) -------------------------------- */
+const qaTabMenu = (tree) => find(tree, (element) => classIncludes(element, 'dsh-ce-tab-menu'))[0]
+const qaMenuRow = (tree, label) => find(qaTabMenu(tree) ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).startsWith(label))[0]
+const qaOpenTabMenu = async (title) => {
+  const tab = qaTabs(qaTree).find((element) => element.props.title === title)
+  tab?.props?.onContextMenu?.({ preventDefault() {}, stopPropagation() {}, clientX: 40, clientY: 60 })
+  qaTree = await paintRaw()
+  qaTree = await paintRaw()
+  return qaTabMenu(qaTree)
+}
+await qaOpenPath('script.py')
+await qaOpenPath('module.py')
+await qaOpenPath('pytest_missing.py')
+autoDialog = true
+promptAnswers.push('menu.txt')
+actionButton(qaTree, 'docs_from_header', 'new-file')?.props?.onClick?.({ stopPropagation() {} })
+qaTree = await paint()
+qaTree = await paint()
+const qaNestedTab = qaTitles(qaTree).find((title) => title === 'docs_from_header/menu.txt')
+check('tab menu: the nested fixture tab is open before the menu checks', qaNestedTab !== undefined, qaTitles(qaTree).join(','))
+
+const qaMenu = await qaOpenTabMenu('docs_from_header/menu.txt')
+const qaMenuLabels = find(qaMenu ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((element) => labelOf(element))
+check('tab menu: right-clicking a tab opens the in-panel menu',
+  qaMenu !== undefined && qaMenu.props.role === 'menu' && qaMenu.props['aria-label'] === '标签操作', String(qaMenu?.props?.['aria-label']))
+check('tab menu: every documented action is present',
+  qaMenuLabels.length === 10 && ['关闭其他', '关闭右侧标签页', '关闭已保存', '全部关闭', '复制路径', '复制相对路径', '复制痕迹导航路径', '重新打开编辑器的方式', '复制为聊天引用']
+    .every((label) => qaMenuLabels.some((item) => item.startsWith(label))),
+  qaMenuLabels.join('|'))
+check('tab menu: separators group the close / copy / reopen sections',
+  find(qaMenu ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length === 2)
+qaMenuRow(qaTree, '关闭右侧标签页')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: close-right is refused when the tab is the last one',
+  qaTabMenu(qaTree) === undefined && qaTitles(qaTree).includes('docs_from_header/menu.txt'),
+  qaTitles(qaTree).join(','))
+
+// Copy actions write to the clipboard stub; each reopens the menu.
+const qaCopy = async (title, label) => {
+  await qaOpenTabMenu(title)
+  qaMenuRow(qaTree, label)?.props?.onClick?.()
+  await new Promise((resolve) => setImmediate(resolve))
+  qaTree = await paintRaw()
+  qaTree = await paintRaw()
+  return { copied: copiedTexts[copiedTexts.length - 1] ?? null, toast: labelOf(qaTree).includes('已复制') }
+}
+const copyAbsolute = await qaCopy('docs_from_header/menu.txt', '复制路径')
+const copyRelative = await qaCopy('docs_from_header/menu.txt', '复制相对路径')
+const copyBreadcrumb = await qaCopy('docs_from_header/menu.txt', '复制痕迹导航路径')
+const copyChat = await qaCopy('docs_from_header/menu.txt', '复制为聊天引用')
+check('tab menu: copy-path / copy-relative / copy-breadcrumb / chat reference copy the right strings',
+  copyAbsolute.copied === '/tmp/work/docs_from_header/menu.txt'
+  && copyRelative.copied === 'docs_from_header/menu.txt'
+  && copyBreadcrumb.copied === 'docs_from_header > menu.txt'
+  && copyChat.copied === '@docs_from_header/menu.txt',
+  JSON.stringify({ a: copyAbsolute.copied, r: copyRelative.copied, b: copyBreadcrumb.copied, c: copyChat.copied }))
+check('tab menu: a successful copy reports a toast',
+  copyAbsolute.toast && copyRelative.toast && copyBreadcrumb.toast && copyChat.toast)
+
+// Escape and outside-click close the menu (window listeners are harness-backed).
+await qaOpenTabMenu('script.py')
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: Escape closes the menu', qaTabMenu(qaTree) === undefined, String(qaTabMenu(qaTree) !== undefined))
+await qaOpenTabMenu('script.py')
+dispatchWindowEvent('mousedown', { target: { closest: () => null } })
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: a click outside closes the menu', qaTabMenu(qaTree) === undefined)
+
+// "Reopen with" reuses the view-mode menu.
+await qaOpenTabMenu('module.py')
+qaMenuRow(qaTree, '重新打开编辑器的方式')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: reopen-with hands over to the two-mode view menu',
+  qaTabMenu(qaTree) === undefined && menuRows(qaTree).length === 2,
+  menuRows(qaTree).map((row) => labelOf(row)).join('|'))
+
+// Close-others asks once for the unsaved batch; cancelling keeps every tab.
+const tabsBeforeOthers = qaTitles(qaTree)
+check('tab menu: at least two tabs are open before close-others', tabsBeforeOthers.length >= 2, tabsBeforeOthers.join(','))
+await qaOpenTabMenu('script.py')
+const beforeOthersCancel = qaTitles(qaTree)
+qaMenuRow(qaTree, '关闭其他')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+const othersConfirm = dialogNode(qaTree)
+check('tab menu: close-others with unsaved tabs asks for one confirmation',
+  othersConfirm !== undefined && labelOf(othersConfirm).includes('未保存的标签'), labelOf(othersConfirm ?? {}))
+dialogButtonNode(qaTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: cancelling the close-others confirmation keeps every tab',
+  qaTitles(qaTree).join(',') === beforeOthersCancel.join(','), qaTitles(qaTree).join(','))
+await qaOpenTabMenu('script.py')
+qaMenuRow(qaTree, '关闭其他')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+dialogButtonNode(qaTree, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: confirming close-others keeps only the target tab',
+  qaTitles(qaTree).length === 1 && qaTitles(qaTree)[0] === 'script.py', qaTitles(qaTree).join(','))
+
+// Close-right closes exactly the tabs to the right of the target.
+await qaOpenPath('module.py')
+await qaOpenPath('pytest_missing.py')
+const rightTabs = qaTitles(qaTree)
+await qaOpenTabMenu(rightTabs[0])
+const rightDisabled = qaMenuRow(qaTree, '关闭右侧标签页')?.props?.disabled
+qaMenuRow(qaTree, '关闭右侧标签页')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: close-right closes every tab to the right only',
+  rightDisabled === false && qaTitles(qaTree).length === 1 && qaTitles(qaTree)[0] === rightTabs[0],
+  `${rightTabs.join(',')} -> ${qaTitles(qaTree).join(',')}`)
+
+// Close-saved keeps dirty tabs and closes the saved ones.
+await qaOpenPath('module.py')
+await qaOpenPath('pytest_missing.py')
+find(qaTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'print("dirty")\n' } })
+qaTree = await paintRaw()
+await qaOpenTabMenu('module.py')
+qaMenuRow(qaTree, '关闭已保存')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: close-saved keeps the dirty tab and closes the saved tabs',
+  qaTitles(qaTree).length === 1 && qaTitles(qaTree)[0] === 'pytest_missing.py', qaTitles(qaTree).join(','))
+
+// Close-all with an unsaved tab asks first; cancel keeps it, confirm empties the bar.
+await qaOpenTabMenu('pytest_missing.py')
+qaMenuRow(qaTree, '全部关闭')?.props?.onClick?.()
+qaTree = await paintRaw()
+const allConfirm = dialogNode(qaTree)
+dialogButtonNode(qaTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: cancelling close-all keeps the dirty tab',
+  allConfirm !== undefined && qaTitles(qaTree).length === 1, qaTitles(qaTree).join(','))
+await qaOpenTabMenu('pytest_missing.py')
+qaMenuRow(qaTree, '全部关闭')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+dialogButtonNode(qaTree, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
+qaTree = await paintRaw()
+qaTree = await paintRaw()
+check('tab menu: confirming close-all empties the tab bar',
+  qaTitles(qaTree).length === 0 && labelOf(qaTree).includes('在左侧选择文件开始编辑'), qaTitles(qaTree).join(','))
+
+/* ---- G. root switching: invalid root error, reset restores the session ----- */
+const qaRootInput = () => find(qaTree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]
+qaRootInput()?.props?.onChange?.({ target: { value: '/bad/root' } })
+qaTree = await paint()
+qaRootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+qaTree = await paint()
+qaTree = await paint()
+check('root: an invalid absolute root reports a readable error instead of crashing',
+  labelOf(qaTree).includes('请选择一个存在的绝对路径'), labelOf(qaTree).slice(-200))
+qaButton(qaTree, '会话目录')?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+check('root: the session-folder button restores the default root and clears the tabs',
+  qaTitles(qaTree).length === 0
+  && calls.some((call) => call.path.endsWith('/tree') && call.root === '/tmp/work'),
+  `${qaTitles(qaTree).length} tabs / ${calls.filter((call) => call.path.endsWith('/tree')).slice(-1)[0]?.root ?? 'no call'}`)
+
+/* ---- H. alignment contract: same font metrics and no placeholder scrollbar -- */
+const qaAlignCss = typeof alignmentInternals.CSS === 'string' ? alignmentInternals.CSS : ''
+check('align: both layers declare the same padding and box-sizing',
+  /\.dsh-ce-hl,\.dsh-ce-input\{padding:10px 16px\}/.test(qaAlignCss)
+  && /\.dsh-ce-hl,\.dsh-ce-input\{box-sizing:border-box\}/.test(qaAlignCss))
+check('align: both layers inherit the same font metrics and disable kerning tricks',
+  /\.dsh-ce-hl\{[^}]*font:inherit/.test(qaAlignCss)
+  && /\.dsh-ce-input\{[^}]*font:inherit/.test(qaAlignCss)
+  && /\.dsh-ce-hl\{[^}]*line-height:inherit/.test(qaAlignCss)
+  && /\.dsh-ce-input\{[^}]*line-height:inherit/.test(qaAlignCss)
+  && /\.dsh-ce-hl\{[^}]*letter-spacing:0/.test(qaAlignCss)
+  && /\.dsh-ce-input\{[^}]*letter-spacing:0/.test(qaAlignCss))
+check('align: the textarea cannot add its own scrollbar or resize grip',
+  /\.dsh-ce-input\{[^}]*resize:none/.test(qaAlignCss)
+  && /\.dsh-ce-input\{[^}]*scrollbar-width:none/.test(qaAlignCss)
+  && qaAlignCss.includes('.dsh-ce-input::-webkit-scrollbar{width:0;height:0}'))
+const QaAlignEditor = alignmentInternals.CodeEditor
+const qaAreaFake = { scrollTop: 240, scrollLeft: 9, style: {}, selectionStart: 0, selectionEnd: 0, setSelectionRange() {} }
+const qaPreFake = { current: { scrollTop: 0, scrollLeft: 0, style: {} } }
+const qaRendered = render(React.createElement(QaAlignEditor, {
+  text: 'const alpha = 1\nconst beta = 2\n',
+  language: 'js',
+  onChange: () => {},
+  onScrollState: () => {},
+  textareaRef: { current: qaAreaFake },
+  preRef: qaPreFake,
+}))
+await settle()
+const qaPreElement = find(qaRendered, (element) => element.type === 'pre')[0]
+const qaAreaElement = find(qaRendered, (element) => element.type === 'textarea')[0]
+check('align: the highlight <pre> is aria-hidden and directly holds the tokens',
+  qaPreElement?.props?.className === 'dsh-ce-hl' && qaPreElement?.props?.['aria-hidden'] === true
+  && find(qaPreElement, (element) => element.type === 'code').length === 0
+  && find(qaPreElement, (element) => element.type === 'span').length >= 1)
+check('align: the textarea opts out of wrapping and spell-check',
+  qaAreaElement?.props?.wrap === 'off' && qaAreaElement?.props?.spellCheck === false
+  && qaAreaElement?.props?.className === 'dsh-ce-input')
+check('align: the highlight layer is resynced to the live textarea scroll offset',
+  qaPreFake.current.scrollTop === 240 && qaPreFake.current.scrollLeft === 9,
+  `${qaPreFake.current.scrollTop}/${qaPreFake.current.scrollLeft}`)
+
+autoDialog = true
+
+/* ---- D-1: a manual interpreter outside discovery keeps its own name --------- */
+envsActiveFallback = 'C:\\hidden\\custom_py.exe'
+selectedInterpreter = 'C:/py1/python.exe'
+qaStatusEnv(qaTree)?.props?.onClick?.()
+qaTree = await paint()
+qaTree = await paint()
+check('envs: a manual interpreter missing from discovery still shows its file name',
+  labelOf(qaStatusEnv(qaTree)).includes('custom_py.exe'), labelOf(qaStatusEnv(qaTree)))
+envsActiveFallback = null
+qaStatusEnv(qaTree)?.props?.onClick?.()
+qaTree = await paint()
+
+/* ---- task-13: the built-in fallback runner is labelled --------------------- */
+let fbTree = await paint()
+fbTree = await openTestFile(fbTree, 'fallback_tests.py')
+fbTree = await openTestsPanel(fbTree)
+fbTree = await runAllNow(fbTree)
+check('fallback: run-all reports per-test verdicts through the built-in runner',
+  testStates(fbTree).join(',') === 'pass,fail', testStates(fbTree).join(','))
+check('fallback: the tests panel labels the built-in fallback runner',
+  labelOf(fbTree).includes('内置回退运行器'), labelOf(fbTree).slice(-240))
+check('fallback: each row carries the fallback runner marker',
+  find(fbTree, (element) => classIncludes(element, 'dsh-ce-test-runner')).length >= 2,
+  String(find(fbTree, (element) => classIncludes(element, 'dsh-ce-test-runner')).length))
+check('fallback: the output panel shows a fallback chip',
+  find(fbTree, (element) => classIncludes(element, 'dsh-ce-output-runner')).length >= 1,
+  labelOf(fbTree).slice(-200))
+const fbPassRow = find(fbTree, (element) => classIncludes(element, 'dsh-ce-test-row'))[0]
+find(fbPassRow ?? {}, (element) => classIncludes(element, 'dsh-ce-btn'))[0]?.props?.onClick?.()
+fbTree = await paint()
+fbTree = await paint()
+const fbFailRow = find(fbTree, (element) => classIncludes(element, 'dsh-ce-test-row'))[1]
+find(fbFailRow ?? {}, (element) => classIncludes(element, 'dsh-ce-btn'))[0]?.props?.onClick?.()
+fbTree = await paint()
+fbTree = await paint()
+check('fallback: single runs keep pass/fail verdicts instead of error states',
+  testStates(fbTree).join(',') === 'pass,fail', testStates(fbTree).join(','))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

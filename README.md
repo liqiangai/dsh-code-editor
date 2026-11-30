@@ -6,10 +6,11 @@
 
 - **右侧栏标签页**：在右侧栏的引导页里新增「代码编辑器」卡片，点击即打开；标签页在切换会话/面板时保留（`keepMounted`）。
 - **文件树**：按目录懒加载，目录优先排序，点击文件名打开；可刷新。
-- **多标签编辑器**：标签显示文件名、未保存圆点、关闭按钮；关闭有未保存内容时二次确认。
+- **多标签编辑器**：标签显示文件名、未保存圆点、关闭按钮；关闭有未保存内容时二次确认。右键标签打开菜单：关闭 / 关闭其他 / 关闭右侧标签页 / 关闭已保存 / 全部关闭、复制路径 / 相对路径 / 痕迹导航路径、重新打开编辑器的方式、复制为聊天引用（`@相对路径`）。
 - **查看方式下拉菜单**（类似 vs Code 的 Reopen Editor With / Markdown 预览）：活动标签上的 `⌄` 打开菜单，可在「代码编辑器 / Markdown 编辑器 / 文本编辑器 / Markdown 预览」之间切换；Markdown 文件提供渲染预览，非 Markdown 文件只提供两种编辑模式。选择会按文件记住。
 - **语法高亮**：JS/TS、JSON、CSS、HTML/XML/SVG、Markdown、Python/Shell/YAML、SQL、Go/Rust/Java/C、diff 等按扩展名识别。
-- **编辑体验**：行号栏、Tab/Shift+Tab 缩进、回车自动缩进、`{`/`(` 后自动补一层缩进，状态栏显示行列号、编码、换行符。
+- **编辑体验**：行号栏、Tab/Shift+Tab 缩进、回车自动缩进、`{`/`(` 后自动补一层缩进，状态栏显示行列号、编码、换行符。高亮层与输入层强制同字体/同行高/同盒模型、关闭连字、隐藏 textarea 占位滚动条，并在文本/标签变化后主动同步滚动位置（详见「已知限制」里的对齐说明）。
+- **面板内对话框**：新建/重命名/删除确认/手输解释器路径/编辑运行参数都用面板内模态输入框（Enter 提交、Esc/取消、点遮罩关闭），不依赖 Electron 不支持的 `window.prompt`；对话框打开时编辑器快捷键不穿透。
 - **保存**：`Ctrl/Cmd+S` 或工具栏按钮；写入是原子的（临时文件 + rename），并用打开时的 mtime 做冲突检测——磁盘上已被改过就提示「重新加载 / 强制保存」。
 - **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
 - **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
@@ -103,6 +104,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
 | POST | `/run` | `{ root, path, mode: "file"\|"test" }` 或 `{ testId }` 执行 Python/单个测试；可选 `args`/`env`/`program`/`cwd` 覆盖运行参数，返回 `code/stdout/stderr/durationMs/commandLine` |
 | POST | `/run/stream` | NDJSON 流：`{"type":"stdout","text"}`…最后 `{"type":"done","code",...}`；客户端断开即结束进程 |
+| POST | `/tests/run-all` | `{ root, path, interpreter? }` 串行运行当前文件所有测试（≤50），返回 `{ results:[{id,passed,code,error,durationMs,stdout,stderr}], summary }`；无 pytest 时普通 `test_*` 返回 `pytest-missing`，0 用例返回 `no-tests-run`（都不会假报通过） |
 | GET | `/tests?root=&path=` | 用 `ast` 列出文件内的 `test*` 函数/方法（名称、行号） |
 | POST | `/check` | `{ root, path }` 编译校验，返回 `{ ok, line, message }` |
 | POST | `/lint` | `{ root, path, text }` 用 ruff 检查缓冲区，返回 `{ available, diagnostics, version }` |
@@ -123,7 +125,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | Select Interpreter（状态栏切换） | ✅ | `/envs` 探测工作区 venv、Conda（`~/.conda/environments.txt` + 各磁盘安装）、uv、全局与 PATH，按来源分组 |
 | Create Environment（venv） | ✅ | `python -m venv .venv` 后自动选中 |
 | Run Python File | ✅ | `python -u <file>`，先保存，输出面板 |
-| Test Explorer（pytest / unittest） | ✅ | `ast` 发现测试，单测用 `file::Class::test` 或 `module.Class.test` |
+| Test Explorer（pytest / unittest） | ⚠️ 部分 | `ast` 发现当前文件的测试；pytest 可用时用 pytest；**没有 pytest 时** `unittest.TestCase` 走 unittest、普通 `test_*` 函数走**内置回退 runner**（`importlib` 加载 → 逐个调用 → PASS/FAIL），用到 `import pytest`/fixture/parametrize 的文件仍如实报 `pytest-missing`；0 用例报 `no-tests-run`（不假通过）；「运行全部」有逐测 ✓/✗。没有测试树/coverage/debug |
 | Syntax diagnostics | ⚠️ 部分 | 编译级语法检查（`compile`）+ ruff 诊断，没有 Pylance 类型检查 |
 | IntelliSense / Pylance | ❌ | 需要 LSP 服务与 Pylance 二进制，未移植 |
 | Debug（debugpy + DAP） | ❌ | 需要 DAP 会话与调试 UI，未移植 |
@@ -173,12 +175,13 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 153 项：文件接口/操作 + 配置 + 执行/流 + 环境（含切换即时生效）/测试/语法/ruff/quickfix/launch/symbols/definition/grep + SSE
-node scripts/test-client.mjs                # 216 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化/树操作/工具栏新建/查找替换/工作区搜索）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 21 条路由注册与释放
-node scripts/verify-live.mjs                # 30 项：对运行中的网关做真实读写、执行、环境/测试/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
-node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次：BOM/docstring/越界/大小写等）
+node scripts/verify.mjs                     # 175 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all + SSE
+node scripts/test-client.mjs                # 325 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索/对话框/刷新/SSE/标签右键菜单/回退 runner）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 22 条路由注册与释放
+node scripts/verify-live.mjs                # 31 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
+node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
+node docs/qa/probe-0.9.0.mjs                # 107 项独立真实 HTTP 探针（0.9.0 批次：22 条路由、stale/强制写、文件边界、envs、run/stream、tests/run-all、watch）
 node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 ```
 
@@ -194,10 +197,10 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 - **编辑面是「高亮层 + 透明 textarea」实现，超长文件（>160 KB）自动降级为纯文本高亮；不提供多光标、折叠、minimap。**
 - **查找/替换**：`Ctrl/Cmd+F`（替换用 `Ctrl/Cmd+H`）、`F3`/`Shift+F3`；支持大小写/整词/正则开关，替换只改缓冲区（需保存），正则替换不展开 `$1`（按字面）。只选中当前匹配，不做全部匹配染色；替换全部没有独立撤销；正则无效时显示提示并计 0/0。
 - **工作区搜索**：`Ctrl/Cmd+Shift+F`，字面量 + 大小写/整词开关，结果按文件分组、点击跳转；不解析 `.gitignore`、不跟随符号链接、整包返回（上限 1000 条 / 3000 文件）。
-- **文件操作**：新建/重命名/删除都在 root 内校验；`..`、Windows 保留名、root 本身一律拒绝；路径不做 trim（尾随空格直接拒绝，避免请求路径与实际路径不一致）。删除是**永久删除**（不进回收站、不可撤销），非空目录必须二次确认；重命名只改文件名，不做拖拽移动；树内输入仍是 `window.prompt`，不是 VS Code 的内联输入框。
+- **文件操作**：新建/重命名/删除都在 root 内校验；`..`、Windows 保留名、root 本身一律拒绝；路径不做 trim（尾随空格直接拒绝，避免请求路径与实际路径不一致）。删除是**永久删除**（不进回收站、不可撤销），非空目录必须二次确认；重命名只改文件名，不做拖拽移动；新建/重命名等的输入用面板内模态对话框，不是 VS Code 的行内输入框。
 - 保存冲突只比较 mtime；同一时间戳内的外部修改无法检测。
-- 视觉呈现（配色、行高对齐、深浅色）未经真实浏览器截图确认——本会话没有浏览器控制能力。
-- 文件树本身不自动刷新（变化会反映到已打开标签，需要时可点刷新）。
+- 高亮层与输入层做了对齐加固（统一字体/连字/盒模型、隐藏占位滚动条、文本变化后同步滚动），真实 Windows Chromium 实测滚动到底部竖直线差 0.50px、空行点击与落字同一行；尚未在真实 Electron 内做像素级回归。
+- 文件树在跟随流（SSE）收到变化、或点「刷新」时自动重载已展开目录（保留展开状态），不需要手动折叠再展开。
 - 二进制文件（含图片）不提供「预览」查看方式；查看方式菜单目前仅覆盖 Markdown。
 - Python 执行使用 Host 的 `child_process`（不是 `ctx.subprocess`），因此不受 DSH 沙箱策略约束；只运行用户明确点击的文件或配置。
 - 输出面板有最大高度，长输出在面板内滚动；文件树不自动展开。
@@ -226,6 +229,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.9.0**：把工具栏/文件树里的原生 `prompt`/`confirm` 全部换成**面板内对话框**（修复 Electron 下新建/重命名/手输解释器/运行参数无反应）；「刷新」保留展开状态并重列所有已展开目录（去重），跟随流（SSE）300ms 去抖后自动刷新文件树；工具栏新增「搜索」「快速打开」按钮；标签右键菜单（关闭/关闭其他/关闭右侧/关闭已保存/全部关闭、复制路径/相对路径/痕迹导航路径、重新打开方式、复制为聊天引用）；编辑器双层对齐加固（去掉 `<code>` 包裹、统一字体/连字/盒模型、隐藏占位滚动条、文本变化后主动同步滚动，真实 Chromium 实测底部线差 51.17px → 0.50px、空行点击 1.00 行 → 同一行）；测试运行不再假通过（`pytest-missing` / `no-tests-run`），新增 `/tests/run-all` 逐测状态（路由 21 → 22），并新增**无 pytest 的内置回退 runner** 让普通 `test_*` 真能跑；手输不在发现列表的解释器后 `/envs` 的 `active` 会立即同步并显示为「手动设置」。
 - **0.8.1**：修复切换 Python 解释器后 `/envs` 仍返回旧 active 的问题（环境发现缓存里带 `selected` 标记，保存设置时未失效，导致「提示已切换但再看还是旧环境」）；工具栏「工作区」一行新增「＋ 新建文件」「⊞ 新建文件夹」。
 - **0.8.0**：文件树新建文件/文件夹（含 `a/b/c` 逐段创建）、重命名（仅 basename，同步标签）、删除（非空目录需二次确认）；文件内查找替换（`Ctrl+F`/`Ctrl+H`，大小写/整词/正则、`F3`/`Shift+F3`、替换/全部替换）；工作区搜索（`Ctrl+Shift+F`，Aa/W、按文件分组、点击跳转）。新增 `/mkdir`、`/rename`、`/delete`、`/grep` 四条路由（21 条）。安全加固：`..` 一律 400、root 保护 403 `root-protected`、Windows 保留名拒绝、路径不 trim（尾随空格拒绝）、删除走 `lstat` 不跟随软链接、重命名到自身返回 `unchanged`、文件夹移入自身子目录 400。修复查找替换的「替换一次不前进」与「非法正则无提示」。
 - **0.7.0**：命令面板（`Ctrl/Cmd+Shift+P`，16 条命令）、Python 符号大纲（AST，点击跳转）、转到定义（`F12`，同文件优先 + 有界工作区扫描）、保存时格式化（`formatOnSave`，失败不阻断保存）；新增 `/symbols`、`/definition` 两条路由，并修复设置写入不返回保存值的问题。

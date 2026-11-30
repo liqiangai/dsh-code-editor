@@ -1,5 +1,5 @@
 // Load the Host half the way the loader does: import index.js and run apply()
-// against a stub context, then check that all twenty-one routes were registered.
+// against a stub context, then check that all twenty-two routes were registered.
 import { createServer } from 'node:http'
 
 const module_ = await import('../index.js')
@@ -33,7 +33,7 @@ const ctx = {
 try {
   module_.apply(ctx)
   check('apply() ran without throwing', true)
-  check('routes registered', routes.size === 21, `${routes.size}: ${[...routes.keys()].join(',')}`)
+  check('routes registered', routes.size === 22, `${routes.size}: ${[...routes.keys()].join(',')}`)
   check('effect labelled', effects.length >= 1, effects.join(','))
 
   const server = createServer((req, res) => {

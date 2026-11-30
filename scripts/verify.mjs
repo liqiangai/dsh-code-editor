@@ -1,12 +1,14 @@
 // Host verification for dsh-code-editor: mount the routes on a throwaway HTTP
 // server, exercise every endpoint against a temporary workspace, then probe the
 // live gateway when one is running.
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
 import { collectCandidates } from '../lib/envs.js'
+import { noTestsRan, testRanCount } from '../lib/exec.js'
 
 let failures = 0
 const check = (label, condition, detail = '') => {
@@ -23,6 +25,12 @@ writeFileSync(join(root, 'crlf.txt'), 'one\r\ntwo\r\n')
 writeFileSync(join(root, 'binary.dat'), Buffer.from([0, 1, 2, 3, 0, 255]))
 writeFileSync(join(root, 'demo.py'), 'import sys\nprint("hello from python")\nprint("to stderr", file=sys.stderr)\nsys.exit(3)\n')
 writeFileSync(join(root, 'test_sample.py'), 'def test_ok():\n    assert 1 + 1 == 2\n')
+writeFileSync(join(root, 'test_plain_ok.py'), 'def test_one():\n    assert 1 + 1 == 2\n')
+writeFileSync(join(root, 'test_plain_fail.py'), 'def test_bad():\n    assert 1 == 2, "one is not two"\n')
+writeFileSync(join(root, 'test_plain_empty.py'), 'value = 1\n')
+writeFileSync(join(root, 'test_uses_pytest.py'), 'import pytest\n\ndef test_raises():\n    with pytest.raises(ValueError):\n        raise ValueError("boom")\n')
+writeFileSync(join(root, 'test_unittest_zero.py'), 'import unittest\n\n\nclass Zero(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, 1)\n\n# No unittest.main(): running this file executes zero tests.\n')
+writeFileSync(join(root, 'test_unittest_ok.py'), 'import unittest\n\n\nclass Ok(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n\n\nif __name__ == "__main__":\n    unittest.main()\n')
 writeFileSync(join(root, 'test_unittest.py'), 'import unittest\n\nclass Sample(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n\nif __name__ == "__main__":\n    unittest.main()\n')
 writeFileSync(join(root, 'watch_me.txt'), 'one\n')
 writeFileSync(join(root, 'broken.py'), 'def f(:\n    pass\n')
@@ -366,6 +374,137 @@ check('run: refuses non-Python files', runJs.status === 400 && runJs.json?.error
 const runEscape = await call('/plugins/dsh-code-editor/run', { method: 'POST', body: { root, path: '../demo.py', mode: 'file' } })
 check('run: traversal refused', runEscape.status === 400 || runEscape.status === 403, `${runEscape.status} ${runEscape.json?.error}`)
 
+/* ---- test-run correctness: no pytest / zero tests must not look like a pass ---- */
+// A pip-less venv is a deterministic "no pytest" interpreter regardless of what the
+// host Python has installed.
+let noPytestPython = ''
+if (typeof config.json?.interpreterDetected?.command === 'string' && config.json.interpreterDetected.command !== '') {
+  try {
+    const venvDir = mkdtempSync(join(tmpdir(), 'dsh-ce-nopytest-'))
+    execFileSync(config.json.interpreterDetected.command, ['-m', 'venv', '--without-pip', venvDir], { stdio: 'ignore', timeout: 180000 })
+    const candidate = process.platform === 'win32' ? join(venvDir, 'Scripts', 'python.exe') : join(venvDir, 'bin', 'python')
+    if (existsSync(candidate)) noPytestPython = candidate
+  } catch (error) {
+    noPytestPython = ''
+  }
+}
+if (noPytestPython === '') {
+  console.log('SKIP  test-run correctness checks (a pip-less venv could not be created)')
+} else {
+  const plainRun = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_plain_ok.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: without pytest a plain test_* file runs through the built-in fallback',
+    plainRun.status === 200 && plainRun.json?.passed === true && plainRun.json?.code === 0
+    && plainRun.json?.runner === 'fallback' && plainRun.json?.ran === 1,
+    `${plainRun.status} runner=${plainRun.json?.runner} ran=${plainRun.json?.ran} passed=${plainRun.json?.passed}`)
+  check('run: the fallback runner reports each executed function',
+    Array.isArray(plainRun.json?.results) && plainRun.json.results.length === 1
+    && plainRun.json.results[0].name === 'test_one' && plainRun.json.results[0].passed === true
+    && String(plainRun.json?.stdout ?? '').includes('FALLBACK_PASS test_one'),
+    JSON.stringify(plainRun.json?.results ?? null))
+
+  const plainFail = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_plain_fail.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: the fallback runner surfaces an assertion failure honestly',
+    plainFail.status === 200 && plainFail.json?.passed === false && plainFail.json?.code === 1
+    && plainFail.json?.runner === 'fallback' && plainFail.json?.ran === 1
+    && String(plainFail.json?.stdout ?? '').includes('FALLBACK_FAIL test_bad'),
+    `code ${plainFail.json?.code} ran=${plainFail.json?.ran} ${String(plainFail.json?.stdout ?? '').split('\n')[0]}`)
+
+  const plainEmpty = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_plain_empty.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: a fallback run with zero test functions is no-tests-run',
+    plainEmpty.status === 200 && plainEmpty.json?.error === 'no-tests-run' && plainEmpty.json?.passed === false,
+    `${plainEmpty.json?.error} passed=${plainEmpty.json?.passed} ran=${plainEmpty.json?.ran}`)
+
+  const needsPytest = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_uses_pytest.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: a file that needs pytest still reports pytest-missing honestly',
+    needsPytest.status === 200 && needsPytest.json?.error === 'pytest-missing' && needsPytest.json?.passed === false
+    && String(needsPytest.json?.message ?? '').includes('pip install pytest'),
+    `${needsPytest.json?.error} passed=${needsPytest.json?.passed}`)
+
+  const zeroRun = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_unittest_zero.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: a unittest fallback that ran 0 tests is no-tests-run, not a pass',
+    zeroRun.status === 200 && zeroRun.json?.error === 'no-tests-run' && zeroRun.json?.passed === false,
+    `${zeroRun.status} ${zeroRun.json?.error} passed=${zeroRun.json?.passed} ran=${zeroRun.json?.ran}`)
+  check('run: the zero-test result still carries stdout/stderr and the runner',
+    typeof zeroRun.json?.stdout === 'string' && typeof zeroRun.json?.stderr === 'string' && zeroRun.json?.fallback === 'unittest-file',
+    JSON.stringify({ fallback: zeroRun.json?.fallback, ran: zeroRun.json?.ran }))
+
+  const okRun = await call('/plugins/dsh-code-editor/run', {
+    method: 'POST',
+    body: { root, path: 'test_unittest_ok.py', mode: 'test', interpreter: noPytestPython },
+  })
+  check('run: a real unittest test passes and reports code 0',
+    okRun.status === 200 && okRun.json?.passed === true && okRun.json?.code === 0,
+    `code ${okRun.json?.code} passed=${okRun.json?.passed} ran=${okRun.json?.ran}`)
+
+  const allOk = await call('/plugins/dsh-code-editor/tests/run-all', {
+    method: 'POST',
+    body: { root, path: 'test_unittest_ok.py', interpreter: noPytestPython },
+  })
+  const allOkResults = allOk.json?.results ?? []
+  check('tests/run-all: returns per-test results and a matching summary',
+    allOk.status === 200 && allOkResults.length === 1 && allOkResults[0].passed === true
+    && allOk.json?.summary?.total === 1 && allOk.json?.summary?.passed === 1 && allOk.json?.summary?.failed === 0,
+    JSON.stringify({ results: allOkResults.map((row) => [row.id, row.passed, row.code]), summary: allOk.json?.summary }))
+
+  const allPlain = await call('/plugins/dsh-code-editor/tests/run-all', {
+    method: 'POST',
+    body: { root, path: 'test_plain_ok.py', interpreter: noPytestPython },
+  })
+  const allPlainResults = allPlain.json?.results ?? []
+  check('tests/run-all: plain test_* functions run through the fallback runner',
+    allPlain.status === 200 && allPlainResults.length === 1 && allPlainResults[0].passed === true
+    && allPlainResults[0].runner === 'fallback'
+    && allPlain.json?.summary?.passed === 1 && allPlain.json?.summary?.runner === 'fallback',
+    JSON.stringify({ results: allPlainResults.map((row) => [row.id, row.passed, row.runner]), summary: allPlain.json?.summary }))
+
+  const allPlainFail = await call('/plugins/dsh-code-editor/tests/run-all', {
+    method: 'POST',
+    body: { root, path: 'test_plain_fail.py', interpreter: noPytestPython },
+  })
+  const allPlainFailResults = allPlainFail.json?.results ?? []
+  check('tests/run-all: a failing fallback test is reported as failed, never passed',
+    allPlainFail.status === 200 && allPlainFailResults.length === 1
+    && allPlainFailResults[0].passed === false && allPlainFailResults[0].runner === 'fallback'
+    && allPlainFail.json?.summary?.failed === 1,
+    JSON.stringify({ results: allPlainFailResults.map((row) => [row.id, row.passed, row.runner, row.code]), summary: allPlainFail.json?.summary }))
+
+  const allZero = await call('/plugins/dsh-code-editor/tests/run-all', {
+    method: 'POST',
+    body: { root, path: 'test_unittest_zero.py', interpreter: noPytestPython },
+  })
+  // Per-test runs address the TestCase method directly, so they do run here even
+  // though a whole-file fallback of the same file executes nothing.
+  check('tests/run-all: a unittest.TestCase method still runs without pytest',
+    allZero.status === 200 && allZero.json?.summary?.total === 1 && allZero.json?.summary?.passed === 1
+    && (allZero.json?.results ?? [])[0]?.passed === true,
+    JSON.stringify(allZero.json?.summary))
+
+  const runAllMethod = await call(`/plugins/dsh-code-editor/tests/run-all?root=${encodeURIComponent(root)}`)
+  check('tests/run-all: GET is a method-not-allowed 405', runAllMethod.status === 405, String(runAllMethod.status))
+}
+
+// The pytest branch cannot be exercised without pytest installed; the output parsing
+// is still checked directly so a "collected 0 items" run never counts as a pass.
+check('parse: pytest "collected 0 items" is no-tests-run', noTestsRan({ stdout: 'collected 0 items / 0 errors', stderr: '' }))
+check('parse: pytest "no tests ran" is no-tests-run', noTestsRan({ stdout: 'no tests ran in 0.01s', stderr: '' }))
+check('parse: unittest "Ran 0 tests" is no-tests-run', noTestsRan({ stdout: '', stderr: 'Ran 0 tests in 0.000s' }))
+check('parse: "Ran 2 tests" is a real run', !noTestsRan({ stdout: '', stderr: 'Ran 2 tests in 0.004s' }) && testRanCount({ stdout: '', stderr: 'Ran 2 tests in 0.004s' }) === 2)
+
 /* ---- change stream ------------------------------------------------------------ */
 const watchUrl = `${origin}/plugins/dsh-code-editor/watch?root=${encodeURIComponent(root)}`
 const watchController = new AbortController()
@@ -533,6 +672,32 @@ if (otherInterpreter !== undefined) {
   const afterSwitch = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
   check('envs: a switched interpreter is reflected without waiting for the cache', afterSwitch.json?.active === otherInterpreter.path, `${afterSwitch.json?.active} !== ${otherInterpreter.path}`)
   await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: workspaceEnvs[0] } })
+}
+
+/* D-1: a hand-typed interpreter that discovery cannot find must still drive the
+   /envs `active` value (the pip-less venv lives outside the workspace). */
+if (noPytestPython !== '') {
+  const manualConfig = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: noPytestPython } })
+  check('envs: a hand-typed interpreter is accepted by the settings store', manualConfig.status === 200, `${manualConfig.status} ${manualConfig.json?.error ?? ''}`)
+  const manualEnvs = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
+  const manualItems = manualEnvs.json?.interpreters ?? []
+  const manualFirst = manualItems[0] ?? null
+  check('envs: a hand-typed interpreter becomes the active one',
+    manualEnvs.status === 200 && manualEnvs.json?.active === noPytestPython && manualEnvs.json?.selected === noPytestPython,
+    JSON.stringify({ active: manualEnvs.json?.active, selected: manualEnvs.json?.selected }))
+  check('envs: an interpreter missing from discovery is inserted as a manual entry',
+    manualFirst?.path === noPytestPython && manualFirst?.kind === 'manual' && manualFirst?.scope === 'manual'
+    && manualFirst?.selected === true && manualFirst?.label === (noPytestPython.split(/[\\/]/).filter(Boolean).pop() ?? ''),
+    JSON.stringify(manualFirst))
+  check('envs: only the active interpreter is flagged selected',
+    manualItems.filter((item) => item.selected === true).length === 1 && manualItems.slice(1).every((item) => item.selected === false),
+    String(manualItems.filter((item) => item.selected === true).length))
+  await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: workspaceEnvs[0] } })
+  const backEnvs = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
+  check('envs: switching back to a discovered env drops the manual entry',
+    backEnvs.json?.active === workspaceEnvs[0]
+    && !(backEnvs.json?.interpreters ?? []).some((item) => item.kind === 'manual'),
+    JSON.stringify({ active: backEnvs.json?.active, manual: (backEnvs.json?.interpreters ?? []).filter((item) => item.kind === 'manual').map((item) => item.path) }))
 }
 
 /* ---- ruff lint and format ------------------------------------------------------ */
