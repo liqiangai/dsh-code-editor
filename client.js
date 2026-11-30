@@ -403,6 +403,13 @@ window.__ModuleLoader__.load({
       'search.count': '{count} 个结果',
       'search.truncated': '结果较多，仅显示前 {count} 条',
       'search.jumped': '已打开 {path} 的第 {line} 行',
+      'search.filesCount': '文件名 {count} 个',
+      'search.files': '文件名匹配 ({count})',
+      'search.filesMore': '还有 {count} 个文件未显示',
+      'search.filesTruncated': '文件结果可能不完整（已达上限）',
+      'search.contentError': '内容搜索失败：{message}',
+      'search.fileError': '文件名搜索失败：{message}',
+      'search.scopeHint': 'Aa/W 仅作用于内容搜索；文件名匹配不区分大小写',
       'error.root-protected': '不能对工作区根目录执行此操作',
       'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
       'find.wholeWord': '整词匹配',
@@ -659,6 +666,13 @@ window.__ModuleLoader__.load({
       'search.count': '{count} result(s)',
       'search.truncated': 'Too many results; showing the first {count}',
       'search.jumped': 'Opened {path} at line {line}',
+      'search.filesCount': '{count} file(s)',
+      'search.files': 'File name matches ({count})',
+      'search.filesMore': '{count} more file(s) not shown',
+      'search.filesTruncated': 'File results may be incomplete (limit reached)',
+      'search.contentError': 'Content search failed: {message}',
+      'search.fileError': 'File-name search failed: {message}',
+      'search.scopeHint': 'Aa/W only affect content search; file-name matching is case-insensitive',
       'error.root-protected': 'The workspace root cannot be modified',
       'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
       'find.wholeWord': 'Match whole word',
@@ -1974,6 +1988,12 @@ window.__ModuleLoader__.load({
 .dsh-ce-search-text{overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-search-hint{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-bad{padding:6px 10px;font-size:11px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-search-file-row .dsh-ce-search-text{color:var(--dsw-alias-label-primary)}
+.dsh-ce-search-files-head{padding:4px 10px 2px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-more{padding:2px 10px 6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-count-files{color:var(--dsw-alias-label-primary)}
+.dsh-ce-search-scope{padding:3px 10px 2px;font-size:10.5px;line-height:1.4;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-warn{padding:3px 10px;font-size:10.5px;color:var(--dsw-alias-state-error-primary)}
 .dsh-ce-search-foot{border-top:1px solid var(--dsw-alias-border-l1);padding:3px 10px;font-size:10.5px;color:var(--dsw-alias-label-secondary);flex:none}
 
 /* --- in-panel dialog (Electron renderers do not support the prompt() API) --- */
@@ -3924,6 +3944,16 @@ window.__ModuleLoader__.load({
         await openPath(result.path)
       }, [openPath])
 
+      // A file-name hit opens the file itself (cursor at 1:1), unlike a content hit
+      // which jumps to the matched line and column.
+      const openSearchFile = useCallback(async (path) => {
+        if (typeof path !== 'string' || path === '') return
+        setSearchOpen(false)
+        setPendingJump(null)
+        await openPath(path)
+        setCursor({ line: 1, col: 1 })
+      }, [openPath])
+
       const handlePanelKeyDown = useCallback((event) => {
         if (!event || typeof event.key !== 'string') return
         // While a dialog is open the dialog owns the keyboard (Enter/Esc handled there),
@@ -4534,7 +4564,12 @@ window.__ModuleLoader__.load({
                 })
                 : null,
               quickOpen ? h(QuickOpen, { root, inputRef: quickInputRef, onPick: (path) => { setQuickOpen(false); void openPath(path) }, onClose: () => setQuickOpen(false) }) : null,
-              searchOpen ? h(WorkspaceSearch, { root, onOpenResult: (result) => void openSearchResult(result), onClose: () => setSearchOpen(false) }) : null,
+              searchOpen ? h(WorkspaceSearch, {
+                root,
+                onOpenResult: (result) => void openSearchResult(result),
+                onOpenFile: (path) => void openSearchFile(path),
+                onClose: () => setSearchOpen(false),
+              }) : null,
               commandOpen ? h(CommandPalette, {
                 commands,
                 inputRef: commandInputRef,
@@ -4872,12 +4907,26 @@ window.__ModuleLoader__.load({
     /* Workspace search                                                    */
     /* ------------------------------------------------------------------ */
 
-    function WorkspaceSearch({ root, onOpenResult, onClose }) {
+    const SEARCH_FILE_ROWS = 50
+
+    function WorkspaceSearch({ root, onOpenResult, onOpenFile, onClose }) {
       const [query, setQuery] = useState('')
       const [caseSensitive, setCaseSensitive] = useState(false)
       const [wholeWord, setWholeWord] = useState(false)
-      const [state, setState] = useState({ loading: false, results: [], truncated: false, scanned: 0, error: null })
+      const [state, setState] = useState({
+        loading: false,
+        resultsQuery: '',
+        results: [],
+        files: [],
+        contentTruncated: false,
+        filesTruncated: false,
+        scanned: 0,
+        contentError: null,
+        filesError: null,
+        error: null,
+      })
       const inputRef = useRef(null)
+      const busyRef = useRef(false)
 
       useEffect(() => {
         const timer = window.setTimeout(() => {
@@ -4890,29 +4939,72 @@ window.__ModuleLoader__.load({
       const needle = query.trim()
       useEffect(() => {
         if (needle === '') {
-          setState({ loading: false, results: [], truncated: false, scanned: 0, error: null })
+          setState({
+            loading: false,
+            resultsQuery: '',
+            results: [],
+            files: [],
+            contentTruncated: false,
+            filesTruncated: false,
+            scanned: 0,
+            contentError: null,
+            filesError: null,
+            error: null,
+          })
           return undefined
         }
         let alive = true
-        setState((current) => ({ ...current, loading: true, error: null }))
+        setState((current) => ({ ...current, loading: true, error: null, contentError: null, filesError: null }))
         const timer = window.setTimeout(async () => {
-          try {
-            const payload = await callApi('grep', {
+          // Content and file-name searches run in parallel and fail independently: one
+          // broken source must not hide the other's results.
+          const [contentOutcome, filesOutcome] = await Promise.allSettled([
+            callApi('grep', {
               method: 'POST',
               body: { root, q: needle, caseSensitive: caseSensitive === true, wholeWord: wholeWord === true },
-            })
-            if (!alive) return
-            setState({
-              loading: false,
-              results: Array.isArray(payload?.results) ? payload.results : [],
-              truncated: payload?.truncated === true,
-              scanned: Number(payload?.scanned) || 0,
-              error: null,
-            })
-          } catch (error) {
-            if (!alive) return
-            setState({ loading: false, results: [], truncated: false, scanned: 0, error: errorText(error.code, error.message) })
+            }),
+            callApi('search', { params: { root, q: needle } }),
+          ])
+          if (!alive) return
+
+          let results = []
+          let contentTruncated = false
+          let scanned = 0
+          let contentError = null
+          if (contentOutcome.status === 'fulfilled') {
+            const payload = contentOutcome.value
+            results = Array.isArray(payload?.results) ? payload.results : []
+            contentTruncated = payload?.truncated === true
+            scanned = Number(payload?.scanned) || 0
+            if (typeof payload?.error === 'string' && payload.error !== '') contentError = errorText(payload.error, payload.message)
+          } else {
+            contentError = errorText(contentOutcome.reason?.code, contentOutcome.reason?.message)
           }
+
+          let files = []
+          let filesTruncated = false
+          let filesError = null
+          if (filesOutcome.status === 'fulfilled') {
+            const payload = filesOutcome.value
+            files = Array.isArray(payload?.files) ? payload.files.filter((path) => typeof path === 'string' && path !== '') : []
+            filesTruncated = payload?.truncated === true
+            if (typeof payload?.error === 'string' && payload.error !== '') filesError = errorText(payload.error, payload.message)
+          } else {
+            filesError = errorText(filesOutcome.reason?.code, filesOutcome.reason?.message)
+          }
+
+          setState({
+            loading: false,
+            resultsQuery: needle,
+            results,
+            files,
+            contentTruncated,
+            filesTruncated,
+            scanned,
+            contentError,
+            filesError,
+            error: contentError !== null && filesError !== null ? contentError : null,
+          })
         }, 300)
         return () => {
           alive = false
@@ -4931,13 +5023,49 @@ window.__ModuleLoader__.load({
       }, [state.results])
 
       const total = state.results.length
+      const visibleFiles = state.files.slice(0, SEARCH_FILE_ROWS)
+      const hiddenFiles = state.files.length - visibleFiles.length
+      const hasResults = state.files.length > 0 || total > 0
+      // Results from a previous query keep their state until the new request finishes;
+      // they must never be actionable (Enter/click) while `busy` is true.
+      const busy = state.loading === true || state.resultsQuery !== needle
+      // Click handlers can outlive the render that created them (e.g. a row removed by a
+      // newer query); the ref keeps the guard current without stale closures.
+      busyRef.current = busy
+      const warnings = []
+      if (state.error === null) {
+        if (state.contentError !== null) warnings.push(t('search.contentError', { message: state.contentError }))
+        if (state.filesError !== null) warnings.push(t('search.fileError', { message: state.filesError }))
+      }
       let body
       if (needle === '') body = h('div', { className: 'dsh-ce-search-hint' }, t('search.empty'))
-      else if (state.loading) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.searching'))
       else if (state.error !== null) body = h('div', { className: 'dsh-ce-search-bad', role: 'status' }, state.error)
-      else if (total === 0) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.noResults'))
+      else if (busy) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.searching'))
+      else if (!hasResults) body = h('div', { className: 'dsh-ce-search-hint' }, t('search.noResults'))
       else {
         body = h('div', { className: 'dsh-ce-search-body', role: 'list' },
+          state.files.length === 0
+            ? null
+            : h('div', { key: 'name-group', className: 'dsh-ce-search-group' },
+              h('div', { className: 'dsh-ce-search-files-head' }, t('search.files', { count: state.files.length })),
+              ...visibleFiles.map((filePath) => h('button', {
+                key: `name:${filePath}`,
+                type: 'button',
+                className: 'dsh-ce-search-row dsh-ce-search-file-row',
+                role: 'listitem',
+                title: filePath,
+                onClick: () => { if (!busyRef.current) onOpenFile(filePath) },
+              },
+                h('span', { className: 'dsh-ce-search-line' }, '—'),
+                h('span', { className: 'dsh-ce-search-text' }, filePath),
+              )),
+              hiddenFiles > 0
+                ? h('div', { className: 'dsh-ce-search-more' }, t('search.filesMore', { count: hiddenFiles }))
+                : null,
+              state.filesTruncated
+                ? h('div', { className: 'dsh-ce-search-more dsh-ce-search-truncated' }, t('search.filesTruncated'))
+                : null,
+            ),
           ...groups.flatMap((group) => [
             h('div', { key: `file:${group.path}`, className: 'dsh-ce-search-file' }, `${group.path} (${group.rows.length})`),
             ...group.rows.map((row, index) => h('button', {
@@ -4946,7 +5074,7 @@ window.__ModuleLoader__.load({
               className: 'dsh-ce-search-row',
               role: 'listitem',
               title: `${row.path}:${row.line}:${row.column}`,
-              onClick: () => onOpenResult(row),
+              onClick: () => { if (!busyRef.current) onOpenResult(row) },
             },
               h('span', { className: 'dsh-ce-search-line' }, row.line),
               h('span', { className: 'dsh-ce-search-text' }, row.text),
@@ -4960,15 +5088,27 @@ window.__ModuleLoader__.load({
           onClose()
           return
         }
-        if (event.key === 'Enter' && state.results.length > 0) {
-          event.preventDefault()
-          onOpenResult(state.results[0])
+        if (event.key === 'Enter') {
+          if (busyRef.current) {
+            event.preventDefault()
+            return
+          }
+          if (state.files.length > 0) {
+            event.preventDefault()
+            onOpenFile(state.files[0])
+            return
+          }
+          if (state.results.length > 0) {
+            event.preventDefault()
+            onOpenResult(state.results[0])
+          }
         }
       }
       return h('div', { className: 'dsh-ce-search', role: 'dialog', 'aria-label': t('search.title') },
         h('div', { className: 'dsh-ce-search-head' },
           h('span', { className: 'dsh-ce-search-title' }, t('search.title')),
-          h('span', { className: 'dsh-ce-search-count' }, needle === '' ? '' : t('search.count', { count: total })),
+          h('span', { className: 'dsh-ce-search-count dsh-ce-search-count-files' }, needle === '' || busy ? '' : t('search.filesCount', { count: state.files.length })),
+          h('span', { className: 'dsh-ce-search-count dsh-ce-search-count-hits' }, needle === '' ? '' : busy ? t('search.searching') : t('search.count', { count: total })),
           h('span', { className: 'dsh-ce-output-spacer' }),
           h('button', {
             type: 'button',
@@ -5000,7 +5140,9 @@ window.__ModuleLoader__.load({
           onChange: (event) => setQuery(event.target.value),
           onKeyDown,
         }),
-        state.truncated ? h('div', { className: 'dsh-ce-search-hint' }, t('search.truncated', { count: total })) : null,
+        h('div', { className: 'dsh-ce-search-scope' }, t('search.scopeHint')),
+        ...warnings.map((text, index) => h('div', { key: `warn:${index}`, className: 'dsh-ce-search-warn', role: 'status' }, text)),
+        state.contentTruncated ? h('div', { className: 'dsh-ce-search-hint' }, t('search.truncated', { count: total })) : null,
         body,
         h('div', { className: 'dsh-ce-search-foot' }, t('search.hint')),
       )

@@ -225,6 +225,14 @@ check('live: tests/run-all runs a plain test_* function', runAllLive.status === 
   && (runAllLive.body?.results ?? []).length === 1 && runAllLive.body.results[0].passed === true,
   JSON.stringify(runAllLive.body?.summary))
 
+/* file-name search through the running plugin (task-19) */
+writeFileSync(join(DIR, 'name-search-live.txt'), 'x', 'utf8')
+const nameSearch = await api(`/search?root=${encodeURIComponent(ROOT)}&q=name-search-live`)
+check('live: search finds a file by name', nameSearch.status === 200
+  && (nameSearch.body?.files ?? []).includes('_ce_live/name-search-live.txt')
+  && nameSearch.body?.truncated === false,
+  JSON.stringify((nameSearch.body?.files ?? []).slice(0, 3)))
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

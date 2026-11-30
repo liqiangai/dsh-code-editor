@@ -113,6 +113,9 @@ let envsActiveFallback = null
 let formatBehaviour = 'change'
 // The last AbortSignal the terminal stream saw, so the stop button can be asserted.
 let terminalSignal = null
+// Workspace-search scenario overrides for the file-name search tests.
+let searchStub = null
+let grepStub = null
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
@@ -125,7 +128,7 @@ globalThis.fetch = async (url, options = {}) => {
   const path = parsed.pathname
   const params = parsed.searchParams
   const body = options.body ? JSON.parse(options.body) : null
-  calls.push({ path, root: params.get('root'), file: params.get('path'), body })
+  calls.push({ path, root: params.get('root'), file: params.get('path'), q: params.get('q'), body })
   if (path.endsWith('/tree')) {
     // A deliberately invalid root mirrors the Host's 400 invalid-root response.
     if (params.get('root') === '/bad/root') {
@@ -441,7 +444,16 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
-    const payload = { files: Object.keys(FILES) }
+    if (searchStub?.fail === true) {
+      const failure = { error: 'internal', message: 'file search failed' }
+      return { ok: false, status: 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const query = String(params.get('q') ?? '').trim().toLowerCase()
+    const known = Object.keys(FILES)
+    const files = Array.isArray(searchStub?.files)
+      ? searchStub.files
+      : (query === '' ? known : known.filter((item) => item.toLowerCase().includes(query)))
+    const payload = { files, truncated: searchStub?.truncated === true }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/mkdir')) {
@@ -493,10 +505,15 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/grep')) {
+    if (grepStub?.fail === true) {
+      const failure = { error: 'internal', message: 'grep failed' }
+      return { ok: false, status: 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
     const query = typeof body?.q === 'string' ? body.q : ''
     let results = []
     let truncated = false
     if (query === 'needle') results = [{ path: 'script.py', line: 1, column: 7, text: 'print("first")' }]
+    if (query === 'both') results = [{ path: 'module.py', line: 4, column: 1, text: 'def helper():' }]
     if (query === 'many') {
       results = [
         { path: 'module.py', line: 4, column: 1, text: 'def helper():' },
@@ -3230,6 +3247,551 @@ const reverifyAnsiTail = termOutText().slice(termOutText().lastIndexOf('split-an
 check('reverify D-3: a differently split ANSI sequence is stripped as one sequence',
   reverifyAnsiTail.includes('GREEN done') && !reverifyAnsiTail.includes('\u001b'),
   JSON.stringify(reverifyAnsiTail))
+
+/* ---- task-18: workspace search also matches file names --------------------- */
+searchStub = null
+grepStub = null
+let nameTree = await paint()
+const nameSearchOpen = () => find(nameTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1
+const openNameSearch = async () => {
+  if (!nameSearchOpen()) {
+    dispatchKey(nameTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+    nameTree = await paint()
+  }
+  return nameTree
+}
+const nameSearchInput = () => find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+const typeNameQuery = async (value) => {
+  nameSearchInput()?.props?.onChange?.({ target: { value } })
+  nameTree = await paint()
+  await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+  nameTree = await paint()
+  nameTree = await paint()
+}
+const nameCalls = (suffix) => calls.filter((call) => call.path.endsWith(suffix))
+const closeNameSearch = async () => {
+  if (!nameSearchOpen()) return
+  nameSearchInput()?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+  nameTree = await paint()
+}
+
+nameTree = await openNameSearch()
+const searchCallsBeforeName = nameCalls('/search').length
+const grepCallsBeforeName = nameCalls('/grep').length
+await typeNameQuery('   ')
+check('search files: a blank query sends neither /grep nor /search',
+  nameCalls('/search').length === searchCallsBeforeName && nameCalls('/grep').length === grepCallsBeforeName,
+  `${nameCalls('/search').length - searchCallsBeforeName}/${nameCalls('/grep').length - grepCallsBeforeName}`)
+
+await typeNameQuery('script')
+const grepScriptCall = nameCalls('/grep').pop()
+const searchScriptCall = nameCalls('/search').pop()
+check('search files: typing requests grep and search in parallel with the same q',
+  grepScriptCall?.body?.q === 'script' && searchScriptCall?.q === 'script',
+  JSON.stringify({ grep: grepScriptCall?.body ?? null, search: searchScriptCall?.q ?? null }))
+const nameFileHead = () => find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-files-head'))[0]
+const nameFileRows = () => find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-file-row'))
+check('search files: file-name matches render in their own group',
+  nameFileHead() !== undefined && labelOf(nameFileHead()).includes('文件名匹配 (1)')
+  && nameFileRows().length === 1 && labelOf(nameFileRows()[0]).includes('script.py'),
+  `${labelOf(nameFileHead() ?? {})} / ${nameFileRows().map((row) => labelOf(row)).join('|')}`)
+check('search files: the header counts file names separately from content hits',
+  labelOf(nameTree).includes('文件名 1 个') && labelOf(nameTree).includes('0 个结果'), labelOf(nameTree).slice(-200))
+check('search files: a files-only result shows no content group',
+  find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-file')).length === 0)
+nameFileRows()[0]?.props?.onClick?.()
+nameTree = await paint()
+nameTree = await paint()
+check('search files: clicking a file-name hit opens the file and closes the panel',
+  !nameSearchOpen() && find(nameTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py').length === 1)
+check('search files: opening from a file-name hit puts the cursor at 1:1',
+  labelOf(nameTree).includes('第 1 行') && labelOf(nameTree).includes('第 1 列') && !labelOf(nameTree).includes('第 7 列'),
+  labelOf(nameTree).slice(-200))
+
+nameTree = await openNameSearch()
+await typeNameQuery('needle')
+check('search files: content hits never show a file-name group',
+  nameFileHead() === undefined && nameFileRows().length === 0
+  && find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-row')).length === 1,
+  nameFileRows().map((row) => labelOf(row)).join('|'))
+
+// Enter prefers the first file-name hit over a content hit.
+searchStub = { files: ['script.py', 'module.py'] }
+nameTree = await openNameSearch()
+await typeNameQuery('both')
+check('search files: both sources render when they both match',
+  nameFileRows().length === 2 && find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-file')).length >= 1)
+nameSearchInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+nameTree = await paint()
+nameTree = await paint()
+check('search files: Enter opens the first file-name hit before content hits',
+  !nameSearchOpen() && labelOf(nameTree).includes('第 1 行') && labelOf(nameTree).includes('第 1 列'), labelOf(nameTree).slice(-200))
+searchStub = null
+
+nameTree = await openNameSearch()
+await typeNameQuery('needle')
+nameSearchInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+nameTree = await paint()
+nameTree = await paint()
+check('search files: Enter falls back to the first content hit (line/column jump)',
+  !nameSearchOpen() && labelOf(nameTree).includes('第 1 行') && labelOf(nameTree).includes('第 7 列'), labelOf(nameTree).slice(-200))
+
+nameTree = await openNameSearch()
+await typeNameQuery('zzz-no-match')
+check('search files: no match from either source shows the empty state',
+  labelOf(nameTree).includes('没有匹配的结果') && nameFileHead() === undefined)
+
+searchStub = { files: Array.from({ length: 120 }, (_, index) => `gen/file_${String(index).padStart(3, '0')}.txt`) }
+await typeNameQuery('gen')
+check('search files: the file-name list renders at most 50 rows',
+  nameFileRows().length === 50, String(nameFileRows().length))
+check('search files: extra file matches are counted as not shown',
+  labelOf(nameTree).includes('还有 70 个文件未显示'), labelOf(nameTree).slice(-220))
+searchStub = { files: Array.from({ length: 100 }, (_, index) => `gen/file_${String(index).padStart(3, '0')}.txt`), truncated: true }
+await typeNameQuery('gen-truncated')
+check('search files: a truncated file search shows the truncation hint',
+  labelOf(nameTree).includes('文件结果可能不完整') && nameFileRows().length === 50, labelOf(nameTree).slice(-220))
+searchStub = null
+
+searchStub = { fail: true }
+await typeNameQuery('needle')
+check('search files: a failing /search still shows content hits',
+  find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-row')).length === 1
+  && find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 0,
+  labelOf(nameTree).slice(-200))
+searchStub = null
+
+grepStub = { fail: true }
+await typeNameQuery('script')
+check('search files: a failing /grep still shows file-name matches',
+  nameFileRows().length === 1 && find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 0,
+  labelOf(nameTree).slice(-200))
+grepStub = null
+
+grepStub = { fail: true }
+searchStub = { fail: true }
+await typeNameQuery('fail-both')
+check('search files: only when both sources fail is an error shown',
+  find(nameTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 1
+  && nameFileRows().length === 0, labelOf(nameTree).slice(-200))
+grepStub = null
+searchStub = null
+await closeNameSearch()
+
+/* ---- task-19: tester4 independent adversarial checks (file-name search) ----- */
+// Block-scoped: the replay harness is one flat module, and an inner scope keeps these
+// helper names from colliding with earlier scenario variables.
+{
+searchStub = null
+grepStub = null
+let advTree = await paint()
+const advSearchOpen = () => find(advTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1
+const advInput = () => find(advTree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+const advFileRows = () => find(advTree, (element) => classIncludes(element, 'dsh-ce-search-file-row'))
+const advContentRows = () => find(advTree, (element) => classIncludes(element, 'dsh-ce-search-row') && !classIncludes(element, 'dsh-ce-search-file-row'))
+const advCalls = (suffix) => calls.filter((call) => call.path.endsWith(suffix))
+const advSettle = async (ms = 380) => {
+  await new Promise((resolve) => nativeSetTimeout(resolve, ms))
+  advTree = await paint()
+  advTree = await paint()
+}
+const advOpenSearch = async () => {
+  if (!advSearchOpen()) {
+    dispatchKey(advTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+    advTree = await paint()
+  }
+}
+const advReset = async () => {
+  await advOpenSearch()
+  advInput()?.props?.onChange?.({ target: { value: '' } })
+  advTree = await paint()
+}
+const advType = async (value, ms = 380) => {
+  advInput()?.props?.onChange?.({ target: { value } })
+  advTree = await paint()
+  await advSettle(ms)
+}
+const advClose = async () => {
+  if (!advSearchOpen()) return
+  advInput()?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+  advTree = await paint()
+}
+// React throws a component's hook state away on unmount; the stub harness keeps one
+// global store, so clear this component's entries to emulate a real remount.
+const advUnmountSearch = () => {
+  for (const key of [...stateStore.keys()]) {
+    if (String(key).startsWith('WorkspaceSearch#')) stateStore.delete(key)
+  }
+  for (const key of [...cleanups.keys()]) {
+    if (!String(key).startsWith('WorkspaceSearch#')) continue
+    const cleanup = cleanups.get(key)
+    if (typeof cleanup === 'function') cleanup()
+    cleanups.delete(key)
+  }
+}
+
+await advReset()
+check('adversarial search files: a reopened panel starts with an empty query and no rows',
+  advInput()?.props?.value === '' && advFileRows().length === 0 && advContentRows().length === 0
+  && labelOf(advTree).includes('输入关键字搜索工作区'),
+  `query=${JSON.stringify(advInput()?.props?.value)}`)
+
+const advRawQuery = '  a b* "c" &  '
+const advGrepBefore = advCalls('/grep').length
+const advSearchBefore = advCalls('/search').length
+await advType(advRawQuery)
+check('adversarial search files: spaces, quotes, * and & reach both sources trimmed and verbatim',
+  advCalls('/grep').length === advGrepBefore + 1 && advCalls('/search').length === advSearchBefore + 1
+  && advCalls('/grep').pop()?.body?.q === 'a b* "c" &'
+  && advCalls('/search').pop()?.q === 'a b* "c" &'
+  && advInput()?.props?.value === advRawQuery,
+  JSON.stringify({ grep: advCalls('/grep').pop()?.body?.q ?? null, search: advCalls('/search').pop()?.q ?? null }))
+check('adversarial search files: a metacharacter-only query renders the empty state without an error banner',
+  labelOf(advTree).includes('没有匹配的结果')
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 0,
+  labelOf(advTree).slice(-120))
+
+await advReset()
+await advType('SCRIPT')
+check('adversarial search files: an uppercase query still matches lower-case file names',
+  advFileRows().length === 1 && labelOf(advFileRows()[0]).includes('script.py')
+  && advContentRows().length === 0,
+  advFileRows().map((row) => labelOf(row)).join('|'))
+
+searchStub = { files: ['script.py'] }
+await advReset()
+await advType('needle')
+const advBothGroup = find(advTree, (element) => classIncludes(element, 'dsh-ce-search-file'))
+check('adversarial search files: a file matching by name and content appears in both groups',
+  advFileRows().some((row) => labelOf(row).includes('script.py'))
+  && advBothGroup.some((element) => labelOf(element).includes('script.py'))
+  && advContentRows().length === 1,
+  `${advFileRows().length} file rows / ${advBothGroup.length} content groups`)
+
+searchStub = { files: ['find.txt'] }
+await advReset()
+await advType('zzz-file-only')
+advFileRows()[0]?.props?.onClick?.()
+advTree = await paint()
+advTree = await paint()
+check('adversarial search files: clicking a name hit opens the file at line 1 column 1 (no row jump)',
+  !advSearchOpen()
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'find.txt').length === 1
+  && labelOf(advTree).includes('第 1 行') && labelOf(advTree).includes('第 1 列'),
+  labelOf(advTree).slice(-160))
+
+const advDeepPath = `docs/${'nested/'.repeat(20)}a-very-long-file-name-with-many-characters-0123456789.txt`
+searchStub = { files: [advDeepPath] }
+await advReset()
+await advType('deep-name')
+check('adversarial search files: a deep path with a long file name renders in full',
+  advFileRows().length === 1
+  && advFileRows()[0]?.props?.title === advDeepPath
+  && labelOf(advFileRows()[0]).includes('a-very-long-file-name-with-many-characters-0123456789.txt'),
+  `${advDeepPath.length} chars`)
+
+searchStub = { files: Array.from({ length: 50 }, (_, index) => `bound/f_${String(index).padStart(2, '0')}.txt`) }
+await advReset()
+await advType('bound')
+check('adversarial search files: exactly 50 matches render 50 rows and no hidden-count line',
+  advFileRows().length === 50 && !labelOf(advTree).includes('还有'),
+  `${advFileRows().length} rows`)
+searchStub = { files: Array.from({ length: 51 }, (_, index) => `bound2/f_${String(index).padStart(2, '0')}.txt`) }
+await advReset()
+await advType('bound2')
+check('adversarial search files: 51 matches render 50 rows and report the one hidden match',
+  advFileRows().length === 50 && labelOf(advTree).includes('还有 1 个文件未显示'),
+  labelOf(advTree).slice(-160))
+
+searchStub = { files: Array.from({ length: 100 }, (_, index) => `gen/f_${String(index).padStart(3, '0')}.txt`), truncated: true }
+await advReset()
+await advType('gen')
+check('adversarial search files: the group header counts every server match while only 50 render',
+  labelOf(advTree).includes('文件名匹配 (100)') && advFileRows().length === 50,
+  labelOf(advTree).slice(-200))
+const advTruncatedHint = find(advTree, (element) => classIncludes(element, 'dsh-ce-search-truncated'))[0]
+check('adversarial search files: a truncated file search separates the hidden count from the truncation hint',
+  advFileRows().length === 50
+  && labelOf(advTree).includes('还有 50 个文件未显示')
+  && advTruncatedHint !== undefined
+  && labelOf(advTruncatedHint).includes('文件结果可能不完整')
+  && !labelOf(advTruncatedHint).includes('100'),
+  labelOf(advTruncatedHint ?? {}))
+
+searchStub = { files: [], truncated: true }
+await advReset()
+await advType('zzz-truncated-empty')
+check('adversarial search files: an empty-but-truncated file result renders the empty state without crashing',
+  labelOf(advTree).includes('没有匹配的结果') && advFileRows().length === 0
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 0
+  && !labelOf(advTree).includes('文件结果较多'),
+  labelOf(advTree).slice(-160))
+
+searchStub = null
+grepStub = null
+await advReset()
+const advRapidGrep = advCalls('/grep').length
+const advRapidSearch = advCalls('/search').length
+advInput()?.props?.onChange?.({ target: { value: 'scr' } })
+advTree = await paint()
+advInput()?.props?.onChange?.({ target: { value: 'scri' } })
+advTree = await paint()
+advInput()?.props?.onChange?.({ target: { value: 'script' } })
+advTree = await paint()
+await advSettle(380)
+const advRapidGrepCalls = advCalls('/grep').slice(advRapidGrep)
+const advRapidSearchCalls = advCalls('/search').slice(advRapidSearch)
+check('adversarial search files: rapid typing collapses into one round for the last query only',
+  advRapidGrepCalls.length === 1 && advRapidSearchCalls.length === 1
+  && advRapidGrepCalls[0]?.body?.q === 'script' && advRapidSearchCalls[0]?.q === 'script',
+  JSON.stringify({ grep: advRapidGrepCalls.map((call) => call.body?.q), search: advRapidSearchCalls.map((call) => call.q) }))
+
+await advReset()
+const advClearGrep = advCalls('/grep').length
+advInput()?.props?.onChange?.({ target: { value: 'script' } })
+advTree = await paint()
+advInput()?.props?.onChange?.({ target: { value: '' } })
+advTree = await paint()
+await advSettle(380)
+check('adversarial search files: clearing the query before the debounce fires sends no request',
+  advCalls('/grep').length === advClearGrep && advFileRows().length === 0
+  && labelOf(advTree).includes('输入关键字搜索工作区'),
+  `${advCalls('/grep').length - advClearGrep} request(s)`)
+
+searchStub = { files: ['script.py'] }
+await advReset()
+await advType('script')
+const advRowsBeforeClose = advFileRows().length
+await advClose()
+const advCallsBeforeReopen = calls.length
+advUnmountSearch()
+dispatchKey(advTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+advTree = await paint()
+check('adversarial search files: closing and reopening starts clean (no stale rows, query or requests)',
+  advRowsBeforeClose > 0 && advInput()?.props?.value === '' && advFileRows().length === 0
+  && advContentRows().length === 0 && calls.length === advCallsBeforeReopen
+  && labelOf(advTree).includes('输入关键字搜索工作区'),
+  `rowsBefore=${advRowsBeforeClose} query=${JSON.stringify(advInput()?.props?.value)}`)
+
+searchStub = null
+await advReset()
+await advType('zzz-nothing')
+advInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+check('adversarial search files: Enter with no matches is a no-op that keeps the panel open',
+  advSearchOpen())
+
+grepStub = { fail: true }
+searchStub = { files: [] }
+await advReset()
+await advType('zzz-degraded')
+check('adversarial search files: a failed /grep with zero file matches warns about the failed source (O-3)',
+  labelOf(advTree).includes('没有匹配的结果')
+  && labelOf(advTree).includes('内容搜索失败')
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-search-warn')).length === 1
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-search-bad')).length === 0,
+  labelOf(advTree).slice(-200))
+grepStub = null
+searchStub = { fail: true }
+await advReset()
+await advType('zzz-degraded-file')
+check('adversarial search files: a failed /search with zero content hits warns about the failed source (O-3)',
+  labelOf(advTree).includes('没有匹配的结果')
+  && labelOf(advTree).includes('文件名搜索失败')
+  && find(advTree, (element) => classIncludes(element, 'dsh-ce-search-warn')).length === 1,
+  labelOf(advTree).slice(-200))
+grepStub = null
+searchStub = null
+
+await advReset()
+await advType('scope-hint')
+check('adversarial search files: the panel explains that Aa/W only affect content search (O-5)',
+  labelOf(advTree).includes('Aa/W 仅作用于内容搜索')
+  && labelOf(advTree).includes('文件名匹配不区分大小写'),
+  labelOf(advTree).slice(-200))
+await advClose()
+
+// D-1 (fixed): while the next query's debounce/request is still in flight the previous
+// query's rows must not be actionable through Enter or a click.
+searchStub = { files: ['script.py'] }
+await advReset()
+await advType('script')
+const advStaleRow = advFileRows()[0]
+searchStub = null
+const advTabsBeforeStale = find(advTree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+advInput()?.props?.onChange?.({ target: { value: 'zzz-stale' } })
+advTree = await paint()
+advStaleRow?.props?.onClick?.()
+advTree = await paint()
+check('search files: stale rows are inert while the next query loads',
+  advSearchOpen() && find(advTree, (element) => classIncludes(element, 'dsh-ce-tab')).length === advTabsBeforeStale,
+  `panelOpen=${advSearchOpen()}`)
+advInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+check('search files: Enter while a new query is still loading must not open a stale file hit',
+  advSearchOpen() && find(advTree, (element) => classIncludes(element, 'dsh-ce-tab')).length === advTabsBeforeStale,
+  `panelOpen=${advSearchOpen()}`)
+await advSettle(380)
+advTree = await paint()
+advInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+advTree = await paint()
+check('search files: Enter with no matches after a stale query stays a no-op',
+  advSearchOpen(), `panelOpen=${advSearchOpen()}`)
+await advReset()
+await advClose()
+}
+
+/* ---- task-21: tester4 independent re-verification of the 0.11.0 fixes ------- */
+{
+let rev21Tree = await paint()
+const rev21Open = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1
+const rev21Input = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]
+const rev21FileRows = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-file-row'))
+const rev21ContentRows = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-row') && !classIncludes(element, 'dsh-ce-search-file-row'))
+const rev21Warnings = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-warn'))
+const rev21Bad = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-bad'))
+const rev21Calls = (suffix) => calls.filter((call) => call.path.endsWith(suffix))
+const rev21Tabs = () => find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+const rev21Reset = async () => {
+  if (!rev21Open()) {
+    dispatchKey(rev21Tree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+    rev21Tree = await paint()
+  }
+  rev21Input()?.props?.onChange?.({ target: { value: '' } })
+  rev21Tree = await paint()
+}
+const rev21Type = async (value, ms = 380) => {
+  rev21Input()?.props?.onChange?.({ target: { value } })
+  rev21Tree = await paint()
+  await new Promise((resolve) => nativeSetTimeout(resolve, ms))
+  rev21Tree = await paint()
+  rev21Tree = await paint()
+}
+const rev21Unmount = () => {
+  for (const key of [...stateStore.keys()]) {
+    if (String(key).startsWith('WorkspaceSearch#')) stateStore.delete(key)
+  }
+  for (const key of [...cleanups.keys()]) {
+    if (!String(key).startsWith('WorkspaceSearch#')) continue
+    const cleanup = cleanups.get(key)
+    if (typeof cleanup === 'function') cleanup()
+    cleanups.delete(key)
+  }
+}
+const rev21Close = async () => {
+  if (!rev21Open()) return
+  rev21Input()?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+  rev21Tree = await paint()
+}
+
+// D-1 (fixed): busy state is explicit, and a retained content row cannot act mid-query.
+grepStub = null
+searchStub = null
+await rev21Reset()
+await rev21Type('needle')
+const rev21OldContentRow = rev21ContentRows()[0]
+const rev21TabsBeforeBusy = rev21Tabs()
+rev21Input()?.props?.onChange?.({ target: { value: 'zzz-busy' } })
+rev21Tree = await paint()
+check('reverify D-1: the busy window renders 正在搜索 and no actionable rows',
+  rev21Open() && labelOf(rev21Tree).includes('正在搜索…') && rev21ContentRows().length === 0,
+  labelOf(rev21Tree).slice(-120))
+rev21OldContentRow?.props?.onClick?.()
+rev21Tree = await paint()
+check('reverify D-1: a retained content row clicked during the busy window is inert',
+  rev21Open() && rev21Tabs() === rev21TabsBeforeBusy,
+  `panelOpen=${rev21Open()} tabs=${rev21Tabs()}`)
+
+// Shortcut during busy: Escape still closes, and the next open has no residue.
+rev21Input()?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev21Tree = await paint()
+check('reverify D-1: Escape closes the panel while a query is busy', !rev21Open())
+rev21Unmount()
+const rev21CallsBeforeReopen = calls.length
+dispatchKey(rev21Tree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+rev21Tree = await paint()
+check('reverify D-1: reopening after a busy Escape starts clean',
+  rev21Input()?.props?.value === '' && rev21FileRows().length === 0
+  && rev21ContentRows().length === 0 && calls.length === rev21CallsBeforeReopen,
+  `calls=${calls.length - rev21CallsBeforeReopen}`)
+
+// O-3 (fixed): one broken source with results from the other keeps the results and warns.
+grepStub = { fail: true }
+searchStub = { files: ['script.py'] }
+await rev21Reset()
+await rev21Type('script')
+check('reverify O-3: a failed /grep with file results warns about content search and lists files',
+  labelOf(rev21Tree).includes('内容搜索失败') && rev21Warnings().length === 1
+  && rev21FileRows().length === 1 && rev21Bad().length === 0,
+  labelOf(rev21Tree).slice(-200))
+grepStub = null
+searchStub = { fail: true }
+await rev21Reset()
+await rev21Type('needle')
+check('reverify O-3: a failed /search with content results warns about file search and lists hits',
+  labelOf(rev21Tree).includes('文件名搜索失败') && rev21Warnings().length === 1
+  && rev21ContentRows().length === 1 && rev21FileRows().length === 0,
+  labelOf(rev21Tree).slice(-200))
+grepStub = { fail: true }
+await rev21Reset()
+await rev21Type('zzz-fail-both')
+check('reverify O-3: both sources failing shows the original error only, never two warnings',
+  rev21Bad().length === 1 && rev21Warnings().length === 0 && rev21FileRows().length === 0,
+  `bad=${rev21Bad().length} warnings=${rev21Warnings().length}`)
+grepStub = null
+searchStub = null
+
+// O-2 (fixed): hidden count and truncation hint are separate, and the hint has no count.
+searchStub = { files: Array.from({ length: 60 }, (_, index) => `edge/f_${String(index).padStart(2, '0')}.txt`), truncated: true }
+await rev21Reset()
+await rev21Type('edge')
+const rev21Truncated = find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-truncated'))[0]
+check('reverify O-2: 60 truncated matches show 50 rows, 10 hidden, and a count-free truncation line',
+  rev21FileRows().length === 50 && labelOf(rev21Tree).includes('还有 10 个文件未显示')
+  && rev21Truncated !== undefined && !labelOf(rev21Truncated ?? {}).includes('60')
+  && !labelOf(rev21Truncated ?? {}).includes('10'),
+  labelOf(rev21Truncated ?? {}))
+
+// O-5 (fixed): the Aa/W scope hint is visible even in the empty state.
+searchStub = null
+await rev21Reset()
+check('reverify O-5: the Aa/W scope hint is present in the empty state',
+  labelOf(rev21Tree).includes('Aa/W 仅作用于内容搜索')
+  && labelOf(rev21Tree).includes('文件名匹配不区分大小写'),
+  labelOf(rev21Tree).slice(-160))
+
+// Regression: consecutive queries replace both result sets; a later empty query clears them.
+await rev21Reset()
+await rev21Type('needle')
+await rev21Type('script')
+check('reverify regression: a file-only query replaces the previous content rows',
+  rev21FileRows().length === 1 && rev21ContentRows().length === 0,
+  `${rev21FileRows().length} files / ${rev21ContentRows().length} hits`)
+await rev21Type('zzz-none')
+check('reverify regression: a later no-match query clears both groups',
+  rev21FileRows().length === 0 && rev21ContentRows().length === 0
+  && labelOf(rev21Tree).includes('没有匹配的结果'))
+
+// Regression: toggling Aa re-enters busy, re-queries content with caseSensitive and keeps files.
+await rev21Reset()
+await rev21Type('script')
+const rev21GrepBeforeCase = rev21Calls('/grep').length
+find(rev21Tree, (element) => classIncludes(element, 'dsh-ce-search-case'))[0]?.props?.onClick?.()
+rev21Tree = await paint()
+check('reverify regression: toggling Aa during results re-enters the busy state',
+  labelOf(rev21Tree).includes('正在搜索…'))
+await new Promise((resolve) => nativeSetTimeout(resolve, 380))
+rev21Tree = await paint()
+rev21Tree = await paint()
+const rev21CaseCall = rev21Calls('/grep')[rev21GrepBeforeCase]
+check('reverify regression: the Aa toggle re-queries content with caseSensitive and keeps the file list',
+  rev21CaseCall?.body?.caseSensitive === true && rev21FileRows().length === 1
+  && labelOf(rev21Tree).includes('文件名匹配 (1)'),
+  JSON.stringify(rev21CaseCall?.body ?? null))
+
+await rev21Reset()
+await rev21Close()
+}
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
