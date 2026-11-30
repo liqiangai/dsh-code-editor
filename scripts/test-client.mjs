@@ -1899,30 +1899,14 @@ check('dialog: the manual interpreter flows through the dialog to /config',
   calls.filter((call) => call.path.endsWith('/config') && typeof call.body?.interpreter === 'string').length === configsBeforeDialog + 1
   && dialogConfig?.body?.interpreter === 'C:/manual/python.exe', JSON.stringify(dialogConfig?.body ?? null))
 
-// I. Both run-parameter prompts go through dialogs.
+// I. The run-parameter editor and the empty-config hint were removed on request.
 find(dTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py')[0]?.props?.onClick?.()
 dTree = await paintRaw()
 find(dTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
 dTree = await paintRaw()
-find(dTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('编辑运行参数'))[0]?.props?.onClick?.()
-dTree = await paintRaw()
-check('dialog: run parameters open the args dialog first', dialogNode(dTree) !== undefined && labelOf(dialogNode(dTree)).includes('命令行参数'), labelOf(dialogNode(dTree)))
-check('dialog: the args dialog is prefilled from the stored run parameters', String(dialogInputNode(dTree)?.props?.value ?? '').includes('--flag'), JSON.stringify(dialogInputNode(dTree)?.props?.value))
-dialogInputNode(dTree)?.props?.onChange?.({ target: { value: '--x 1' } })
-dTree = await paintRaw()
-dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
-dTree = await paintRaw()
-dTree = await paintRaw()
-check('dialog: the env dialog follows the args dialog', dialogNode(dTree) !== undefined && labelOf(dialogNode(dTree)).includes('环境变量'), labelOf(dialogNode(dTree)))
-dialogInputNode(dTree)?.props?.onChange?.({ target: { value: 'K=V' } })
-dTree = await paintRaw()
-dialogInputNode(dTree)?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
-dTree = await paintRaw()
-dTree = await paintRaw()
-const dialogRun = calls.filter((call) => call.path.endsWith('/run/stream')).pop()
-check('dialog: both run-parameter dialogs feed the run request',
-  Array.isArray(dialogRun?.body?.args) && dialogRun.body.args.includes('--x') && dialogRun?.body?.env?.K === 'V',
-  JSON.stringify({ args: dialogRun?.body?.args, env: dialogRun?.body?.env }))
+const launchLabels = find(dTree, (element) => classIncludes(element, 'dsh-ce-menu-row') || classIncludes(element, 'dsh-ce-tree-msg')).map((element) => labelOf(element)).join('|')
+check('launch menu: the run-parameter editor is gone', !launchLabels.includes('编辑运行参数'), launchLabels)
+check('launch menu: the empty launch.json hint is gone', !launchLabels.includes('未找到 .vscode/launch.json'), launchLabels)
 
 /* ---- task-8: refresh / SSE keep the tree current ---------------------------- */
 // Build an expanded folder with a child file, then refresh and make sure the

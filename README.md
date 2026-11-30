@@ -10,7 +10,7 @@
 - **查看方式下拉菜单**（类似 vs Code 的 Reopen Editor With / Markdown 预览）：活动标签上的 `⌄` 打开菜单，可在「代码编辑器 / Markdown 编辑器 / 文本编辑器 / Markdown 预览」之间切换；Markdown 文件提供渲染预览，非 Markdown 文件只提供两种编辑模式。选择会按文件记住。
 - **语法高亮**：JS/TS、JSON、CSS、HTML/XML/SVG、Markdown、Python/Shell/YAML、SQL、Go/Rust/Java/C、diff 等按扩展名识别。
 - **编辑体验**：行号栏、Tab/Shift+Tab 缩进、回车自动缩进、`{`/`(` 后自动补一层缩进，状态栏显示行列号、编码、换行符。高亮层与输入层强制同字体/同行高/同盒模型、关闭连字、隐藏 textarea 占位滚动条，并在文本/标签变化后主动同步滚动位置（详见「已知限制」里的对齐说明）。
-- **面板内对话框**：新建/重命名/删除确认/手输解释器路径/编辑运行参数都用面板内模态输入框（Enter 提交、Esc/取消、点遮罩关闭），不依赖 Electron 不支持的 `window.prompt`；对话框打开时编辑器快捷键不穿透。
+- **面板内对话框**：新建/重命名/删除确认/手输解释器路径都用面板内模态输入框（Enter 提交、Esc/取消、点遮罩关闭），不依赖 Electron 不支持的 `window.prompt`；对话框打开时编辑器快捷键不穿透。
 - **保存**：`Ctrl/Cmd+S` 或工具栏按钮；写入是原子的（临时文件 + rename），并用打开时的 mtime 做冲突检测——磁盘上已被改过就提示「重新加载 / 强制保存」。
 - **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
 - **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
@@ -59,7 +59,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 3. 点文件打开标签；`Ctrl/Cmd+S` 保存，`Ctrl/Cmd+P` 快速打开。
 4. 活动标签上的 `⌄` 切换查看方式：Markdown 编辑器 / 文本编辑器 / Markdown 预览（预览仅 Markdown 文件提供）。
 5. 打开 `.py` 后点 `▶ 运行` 或按 `F5`；点 `🧪 运行测试` 或按 `Shift+F5` 打开测试列表，单个运行或「运行全部」。
-6. 「运行配置 ⌄」顶部显示当前运行解释器（点它直接换环境），下面可选 `.vscode/launch.json` 里的 Python 配置，或「编辑运行参数…」填命令行参数（空格分隔）与环境变量（每行 `KEY=VALUE`），之后 `▶` 会沿用这些参数。
+6. 「运行配置 ⌄」顶部显示当前运行解释器（点它直接换环境），下面列出 `.vscode/launch.json` 里的 Python 配置与「直接运行（当前文件）」；运行参数请在 `launch.json` 里配置。
 7. 点状态栏的 `🐍 版本号` 切换解释器：列表按工作区 / Conda / uv / 全局 / Store 分组；底部可「输入解释器路径…」「创建 .venv 虚拟环境」。
 8. 顶部「跟随打开：开/关」控制改动自动打开；冲突横幅里的「查看差异」进入行级差异视图。
 9. `Ctrl/Cmd+Shift+P` 打开命令面板；`F12` 转到定义；工具栏「大纲」查看当前 Python 文件符号。
@@ -176,7 +176,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
 node scripts/verify.mjs                     # 175 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all + SSE
-node scripts/test-client.mjs                # 325 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索/对话框/刷新/SSE/标签右键菜单/回退 runner）
+node scripts/test-client.mjs                # 323 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索/对话框/刷新/SSE/标签右键菜单/回退 runner）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 22 条路由注册与释放
 node scripts/verify-live.mjs                # 31 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
@@ -229,6 +229,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.9.1**：按用户要求移除运行配置菜单里的「编辑运行参数…」与「未找到 `.vscode/launch.json` 中的 Python 配置」两行——运行参数统一在 `launch.json` 里配置，菜单只保留当前解释器、`.vscode` 配置与「直接运行（当前文件）」。
 - **0.9.0**：把工具栏/文件树里的原生 `prompt`/`confirm` 全部换成**面板内对话框**（修复 Electron 下新建/重命名/手输解释器/运行参数无反应）；「刷新」保留展开状态并重列所有已展开目录（去重），跟随流（SSE）300ms 去抖后自动刷新文件树；工具栏新增「搜索」「快速打开」按钮；标签右键菜单（关闭/关闭其他/关闭右侧/关闭已保存/全部关闭、复制路径/相对路径/痕迹导航路径、重新打开方式、复制为聊天引用）；编辑器双层对齐加固（去掉 `<code>` 包裹、统一字体/连字/盒模型、隐藏占位滚动条、文本变化后主动同步滚动，真实 Chromium 实测底部线差 51.17px → 0.50px、空行点击 1.00 行 → 同一行）；测试运行不再假通过（`pytest-missing` / `no-tests-run`），新增 `/tests/run-all` 逐测状态（路由 21 → 22），并新增**无 pytest 的内置回退 runner** 让普通 `test_*` 真能跑；手输不在发现列表的解释器后 `/envs` 的 `active` 会立即同步并显示为「手动设置」。
 - **0.8.1**：修复切换 Python 解释器后 `/envs` 仍返回旧 active 的问题（环境发现缓存里带 `selected` 标记，保存设置时未失效，导致「提示已切换但再看还是旧环境」）；工具栏「工作区」一行新增「＋ 新建文件」「⊞ 新建文件夹」。
 - **0.8.0**：文件树新建文件/文件夹（含 `a/b/c` 逐段创建）、重命名（仅 basename，同步标签）、删除（非空目录需二次确认）；文件内查找替换（`Ctrl+F`/`Ctrl+H`，大小写/整词/正则、`F3`/`Shift+F3`、替换/全部替换）；工作区搜索（`Ctrl+Shift+F`，Aa/W、按文件分组、点击跳转）。新增 `/mkdir`、`/rename`、`/delete`、`/grep` 四条路由（21 条）。安全加固：`..` 一律 400、root 保护 403 `root-protected`、Windows 保留名拒绝、路径不 trim（尾随空格拒绝）、删除走 `lstat` 不跟随软链接、重命名到自身返回 `unchanged`、文件夹移入自身子目录 400。修复查找替换的「替换一次不前进」与「非法正则无提示」。

@@ -177,11 +177,6 @@ window.__ModuleLoader__.load({
       'fix.none': '没有可自动修复的问题',
       'launch.label': '运行配置',
       'launch.plain': '直接运行（当前文件）',
-      'launch.none': '未找到 .vscode/launch.json 中的 Python 配置',
-      'launch.edit': '编辑运行参数…',
-      'launch.argsPrompt': '命令行参数（空格分隔）',
-      'launch.envPrompt': '环境变量（每行 KEY=VALUE）',
-      'launch.saved': '运行参数已保存',
       'launch.from': '来自 {file}',
       'launch.interpreter': '运行解释器',
       'launch.pickInterpreter': '选择 Python 环境…',
@@ -424,11 +419,6 @@ window.__ModuleLoader__.load({
       'fix.none': 'Nothing ruff can fix automatically',
       'launch.label': 'Run configuration',
       'launch.plain': 'Run the current file',
-      'launch.none': 'No Python configuration in .vscode/launch.json',
-      'launch.edit': 'Edit run parameters…',
-      'launch.argsPrompt': 'Command-line arguments (space separated)',
-      'launch.envPrompt': 'Environment variables (one KEY=VALUE per line)',
-      'launch.saved': 'Run parameters saved',
       'launch.from': 'From {file}',
       'launch.interpreter': 'Interpreter',
       'launch.pickInterpreter': 'Select a Python environment…',
@@ -2847,36 +2837,6 @@ window.__ModuleLoader__.load({
         })
       }, [activeIndex, root, runCurrent])
 
-      const editRunParams = useCallback(async () => {
-        const target = tabsRef.current[activeIndex]
-        if (!target) return
-        const current = readRunParams(root, target.path)
-        const argsText = await askText({
-          title: t('launch.label'),
-          message: t('launch.argsPrompt'),
-          initial: current.args.join(' '),
-          placeholder: t('launch.argsPrompt'),
-        })
-        if (typeof argsText !== 'string') return
-        const envText = await askText({
-          title: t('launch.label'),
-          message: t('launch.envPrompt'),
-          initial: Object.entries(current.env).map(([key, value]) => `${key}=${value}`).join('\n'),
-          placeholder: t('launch.envPrompt'),
-        })
-        if (typeof envText !== 'string') return
-        const args = argsText.trim() === '' ? [] : argsText.trim().split(/\s+/)
-        const env = {}
-        for (const line of envText.split('\n')) {
-          const at = line.indexOf('=')
-          if (at > 0) env[line.slice(0, at).trim()] = line.slice(at + 1).trim()
-        }
-        writeRunParams(root, target.path, { args, env })
-        setLaunchMenu(null)
-        flash(t('launch.saved'))
-        void runCurrent('file', { args, env })
-      }, [activeIndex, askText, flash, root, runCurrent])
-
       const fixProblems = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
         if (!target || !/\.py$/i.test(target.path)) return
@@ -3968,13 +3928,7 @@ window.__ModuleLoader__.load({
                   )),
                   launchData.error !== null
                     ? h('li', { role: 'none' }, h('span', { className: 'dsh-ce-tree-msg' }, launchData.error))
-                    : launchData.found === false
-                      ? h('li', { role: 'none' }, h('span', { className: 'dsh-ce-tree-msg' }, t('launch.none')))
-                      : null,
-                  h('li', { role: 'none' }, h('button', { type: 'button', className: 'dsh-ce-menu-row', onClick: editRunParams },
-                    h('span', { className: 'dsh-ce-menu-check' }),
-                    h('span', null, t('launch.edit')),
-                  )),
+                    : null,
                 ),
               output.open
                 ? h(OutputPanel, {
