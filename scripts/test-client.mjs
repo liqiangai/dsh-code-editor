@@ -910,6 +910,9 @@ tree = await paint()
 rows = menuRows(tree)
 check('non-markdown tabs offer two modes', rows.length === 2, rows.map((row) => textOf(row)).join('|'))
 check('non-markdown tabs never offer preview', !rows.some((row) => textOf(row).includes('Markdown 预览')))
+// Close the mode menu again: an overlay must not leak into the shortcut tests below.
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+tree = await paint()
 
 /* ---- run a Python file ------------------------------------------------------- */
 const scriptRow = nodes3.find((element) => element.props.title === 'script.py')
@@ -1461,7 +1464,7 @@ const disabledFindButtons = ['dsh-ce-find-next', 'dsh-ce-find-prev', 'dsh-ce-fin
   .map((name) => find(opsTree, (element) => classIncludes(element, name))[0])
 check('find: with no matches the step and replace buttons are disabled', disabledFindButtons.every((button) => button?.props?.disabled === true), disabledFindButtons.map((button) => String(button?.props?.disabled)).join(','))
 
-// F5 must keep working while the find bar is open.
+// Any open overlay swallows editor-mutating shortcuts: F5 must not run behind the bar.
 nodeByTitle(opsTree, 'script.py')?.props?.onClick?.()
 opsTree = await paint()
 dispatchKey(opsTree, { key: 'f', ctrlKey: true, preventDefault() {} })
@@ -1469,12 +1472,17 @@ opsTree = await paint()
 const streamsBeforeFind = calls.filter((call) => call.path.endsWith('/run/stream')).length
 dispatchKey(opsTree, { key: 'F5', preventDefault() {} })
 opsTree = await paint()
-check('find: F5 still runs the file while the find bar is open',
-  calls.filter((call) => call.path.endsWith('/run/stream')).length === streamsBeforeFind + 1,
+check('find: F5 does not run the file while the find bar is open (overlay guard)',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === streamsBeforeFind,
   String(calls.filter((call) => call.path.endsWith('/run/stream')).length))
 dispatchKey(opsTree, { key: 'Escape', preventDefault() {} })
 opsTree = await paint()
 check('find: Esc closes the find bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 0)
+dispatchKey(opsTree, { key: 'F5', preventDefault() {} })
+opsTree = await paint()
+check('find: F5 runs again once the find bar is closed',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === streamsBeforeFind + 1,
+  String(calls.filter((call) => call.path.endsWith('/run/stream')).length))
 
 /* ---- workspace search (Ctrl/Cmd+Shift+F) ------------------------------------ */
 check('search: the toolbar offers a search button', find(opsTree, (element) => classIncludes(element, 'dsh-ce-search-toggle')).length === 1)
@@ -2286,6 +2294,12 @@ check('dialog: F5/F12/Ctrl+Shift+F/Ctrl+P/Ctrl+S stay inert behind an open dialo
   `${calls.filter((call) => call.path.endsWith('/run/stream')).length - qaDlgStreams} runs`)
 dialogInputNode(qaTree)?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
 qaTree = await paintRaw()
+// Close any overlay a previous section may have left open before proving shortcuts work.
+for (let round = 0; round < 3; round += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  dispatchKey(qaTree, { key: 'Escape', preventDefault() {} })
+  qaTree = await paintRaw()
+}
 dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
 qaTree = await paintRaw()
 qaTree = await paintRaw()
@@ -2467,6 +2481,9 @@ const demoStatus = labelOf(qaStatusEnv(qaTree))
 find(qaTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
 qaTree = await paint()
 const demoMenu = labelOf(qaLaunchRow(qaTree))
+// Overlays swallow F5: close the run menu before running.
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+qaTree = await paint()
 dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
 qaTree = await paint()
 qaTree = await paint()
@@ -2479,7 +2496,11 @@ check('interpreter: after picking Conda demo the status bar, run menu and output
 
 await qaPickEnv('C:/py1/python.exe')
 const py312Status = labelOf(qaStatusEnv(qaTree))
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+qaTree = await paint()
 const py312Menu = labelOf(qaLaunchRow(qaTree))
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+qaTree = await paint()
 dispatchKey(qaTree, { key: 'F5', preventDefault() {} })
 qaTree = await paint()
 qaTree = await paint()
@@ -2561,7 +2582,7 @@ const qaMenuLabels = find(qaMenu ?? {}, (element) => classIncludes(element, 'dsh
 check('tab menu: right-clicking a tab opens the in-panel menu',
   qaMenu !== undefined && qaMenu.props.role === 'menu' && qaMenu.props['aria-label'] === '标签操作', String(qaMenu?.props?.['aria-label']))
 check('tab menu: every documented action is present',
-  qaMenuLabels.length === 10 && ['关闭其他', '关闭右侧标签页', '关闭已保存', '全部关闭', '复制路径', '复制相对路径', '复制痕迹导航路径', '重新打开编辑器的方式', '复制为聊天引用']
+  qaMenuLabels.length === 11 && ['关闭其他', '关闭右侧标签页', '关闭已保存', '全部关闭', '复制路径', '复制相对路径', '复制痕迹导航路径', '重新打开编辑器的方式', '复制为聊天引用', '将文件添加到对话']
     .every((label) => qaMenuLabels.some((item) => item.startsWith(label))),
   qaMenuLabels.join('|'))
 check('tab menu: separators group the close / copy / reopen sections',
@@ -4664,6 +4685,727 @@ check('reverify menu: an async cut never deletes from a tab that became active a
 
 props.inputActions = quoteActions
 rev26Tree = await paint()
+}
+
+/* ---- task-28: tab menu adds a file mention to the chat --------------------- */
+const fileChatActions = { captureCalls: 0, inserts: [], fail: false }
+fileChatActions.captureInsertion = () => {
+  fileChatActions.captureCalls += 1
+  return { start: 3, end: 5, draftRev: 7 }
+}
+fileChatActions.insertText = (text, span) => {
+  fileChatActions.inserts.push({ text, span })
+  return fileChatActions.fail === true ? false : true
+}
+props.inputActions = fileChatActions
+FILES['a b.py'] = 'print(1)\n'
+let fileChatTree = await paint()
+const fileChatTab = (title) => find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+const openFileChatMenu = async (title) => {
+  fileChatTab(title)?.props?.onContextMenu?.({ clientX: 120, clientY: 80, preventDefault() {}, stopPropagation() {} })
+  fileChatTree = await paint()
+}
+const fileChatTabMenuRows = () => find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab-menu'))
+  .flatMap((menu) => find(menu, (element) => classIncludes(element, 'dsh-ce-menu-row')))
+const fileChatTabRow = (label) => find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+  .find((row) => labelOf(row).includes(label))
+const clickFileChatRow = async (label) => {
+  fileChatTabRow(label)?.props?.onClick?.()
+  fileChatTree = await paint()
+  fileChatTree = await paint()
+}
+
+check('file mention: the helper quotes paths with whitespace and leaves plain paths bare',
+  clientModule.__test.formatFileMention('module.py') === '@module.py'
+  && clientModule.__test.formatFileMention('a b.py') === '@"a b.py"'
+  && clientModule.__test.formatFileMention('dir/a\tb.py') === '@"dir/a\tb.py"',
+  JSON.stringify([clientModule.__test.formatFileMention('module.py'), clientModule.__test.formatFileMention('a b.py')]))
+
+nodeByTitle(fileChatTree, 'module.py')?.props?.onClick?.()
+fileChatTree = await paint()
+await openFileChatMenu('module.py')
+const fileChatLabels = fileChatTabMenuRows().map((row) => labelOf(row))
+const fileChatCopyAt = fileChatLabels.findIndex((text) => text.includes('复制为聊天引用'))
+const fileChatAddAt = fileChatLabels.findIndex((text) => text.includes('将文件添加到对话'))
+check('file mention: the tab menu keeps copy-as-reference and adds add-file-to-chat after it',
+  fileChatCopyAt >= 0 && fileChatAddAt > fileChatCopyAt, JSON.stringify(fileChatLabels))
+
+const fileChatTabsBefore = find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+const fileChatRunsBefore = calls.filter((call) => call.path.endsWith('/run')).length
+const fileChatCapturesBefore = fileChatActions.captureCalls
+const fileChatInsertsBefore = fileChatActions.inserts.length
+await clickFileChatRow('将文件添加到对话')
+check('file mention: clicking the item inserts the mention with the captured span',
+  fileChatActions.captureCalls === fileChatCapturesBefore + 1
+  && fileChatActions.inserts.length === fileChatInsertsBefore + 1
+  && fileChatActions.inserts[fileChatActions.inserts.length - 1].text === '@module.py '
+  && JSON.stringify(fileChatActions.inserts[fileChatActions.inserts.length - 1].span) === JSON.stringify({ start: 3, end: 5, draftRev: 7 }),
+  JSON.stringify(fileChatActions.inserts[fileChatActions.inserts.length - 1] ?? null))
+check('file mention: a successful insert toasts, closes the menu and runs nothing else',
+  labelOf(fileChatTree).includes('已添加到对话输入框')
+  && find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 0
+  && find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab')).length === fileChatTabsBefore
+  && calls.filter((call) => call.path.endsWith('/run')).length === fileChatRunsBefore,
+  labelOf(fileChatTree).slice(-120))
+
+// A path containing a space must be quoted in the inserted mention.
+dispatchKey(fileChatTree, { key: 'p', ctrlKey: true, preventDefault() {} })
+fileChatTree = await paint()
+find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'a b' } })
+fileChatTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 180))
+fileChatTree = await paint()
+find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-quick-row'))
+  .find((row) => labelOf(row).includes('a b.py'))?.props?.onClick?.()
+fileChatTree = await paint()
+fileChatTree = await paint()
+check('file mention: the spaced path opens as its own tab', fileChatTab('a b.py') !== undefined)
+await openFileChatMenu('a b.py')
+await clickFileChatRow('将文件添加到对话')
+check('file mention: a path with a space is inserted as a quoted mention',
+  fileChatActions.inserts[fileChatActions.inserts.length - 1]?.text === '@"a b.py" ',
+  JSON.stringify(fileChatActions.inserts[fileChatActions.inserts.length - 1]?.text ?? null))
+
+// insertText rejection falls back to the clipboard.
+fileChatActions.fail = true
+nodeByTitle(fileChatTree, 'module.py')?.props?.onClick?.()
+fileChatTree = await paint()
+await openFileChatMenu('module.py')
+const fileChatCopiedBeforeReject = copiedTexts.length
+await clickFileChatRow('将文件添加到对话')
+check('file mention: an insertText rejection copies the mention and explains it',
+  copiedTexts.length === fileChatCopiedBeforeReject + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(fileChatTree).includes('插入失败，已复制文件引用'), labelOf(fileChatTree).slice(-140))
+fileChatActions.fail = false
+
+// No inputActions: copy fallback.
+delete props.inputActions
+fileChatTree = await paint()
+await openFileChatMenu('module.py')
+const fileChatCopiedBeforeMissing = copiedTexts.length
+await clickFileChatRow('将文件添加到对话')
+check('file mention: without inputActions the mention is copied for pasting',
+  copiedTexts.length === fileChatCopiedBeforeMissing + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(fileChatTree).includes('已复制文件引用，可粘贴到对话'), labelOf(fileChatTree).slice(-140))
+
+// Clipboard failure: error toast, no crash, menu closes.
+const fileChatRealWrite = globalThis.navigator.clipboard.writeText
+globalThis.navigator.clipboard.writeText = async () => { throw new Error('clipboard denied') }
+await openFileChatMenu('module.py')
+await clickFileChatRow('将文件添加到对话')
+check('file mention: a clipboard failure shows the copy-failed toast and closes the menu',
+  labelOf(fileChatTree).includes('复制文件引用失败')
+  && find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 0,
+  labelOf(fileChatTree).slice(-140))
+globalThis.navigator.clipboard.writeText = fileChatRealWrite
+props.inputActions = quoteActions
+fileChatTree = await paint()
+
+/* ---- task-29: tester4 independent verification (tab menu file mention) ------ */
+{
+const rev29Span = { start: 2, end: 4, draftRev: 11 }
+const rev29Actions = {
+  captures: 0, inserts: [], fail: false, throwInsert: false, throwCapture: false,
+  captureNull: false, undefinedReturn: false,
+}
+rev29Actions.captureInsertion = () => {
+  if (rev29Actions.throwCapture === true) throw new Error('captureInsertion exploded')
+  rev29Actions.captures += 1
+  return rev29Actions.captureNull === true ? null : rev29Span
+}
+rev29Actions.insertText = (text, span) => {
+  rev29Actions.inserts.push({ text, span, sameSpan: span === rev29Span })
+  if (rev29Actions.throwInsert === true) throw new Error('insertText exploded')
+  if (rev29Actions.undefinedReturn === true) return undefined
+  return rev29Actions.fail === true ? false : true
+}
+props.inputActions = rev29Actions
+let rev29Tree = await paint()
+nodeByTitle(rev29Tree, 'module.py')?.props?.onClick?.()
+rev29Tree = await paint()
+const rev29Textarea = () => find(rev29Tree, (element) => element.type === 'textarea')[0]
+const rev29TabNode = (title) => find(rev29Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+const rev29TabMenu = () => find(rev29Tree, (element) => classIncludes(element, 'dsh-ce-tab-menu'))
+const rev29Rows = () => rev29TabMenu().flatMap((menu) => find(menu, (element) => classIncludes(element, 'dsh-ce-menu-row')))
+const rev29Row = (label) => find(rev29Tree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+  .find((row) => labelOf(row).includes(label))
+const rev29OpenMenu = async (title) => {
+  rev29TabNode(title)?.props?.onContextMenu?.({ clientX: 110, clientY: 76, preventDefault() {}, stopPropagation() {} })
+  rev29Tree = await paint()
+}
+const rev29Click = async (label) => {
+  rev29Row(label)?.props?.onClick?.()
+  rev29Tree = await paint()
+  rev29Tree = await paint()
+}
+const rev29Format = clientModule.__test.formatFileMention
+const rev29LastInsert = () => rev29Actions.inserts[rev29Actions.inserts.length - 1]
+const rev29Tabs = () => find(rev29Tree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+const rev29Runs = () => calls.filter((call) => call.path.endsWith('/run')).length
+const rev29FilePosts = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+
+// Mention formatting rules (independent of the UI path).
+check('file mention: formatting covers plain, spaced, backslash, non-ASCII and trailing-space paths',
+  rev29Format('module.py') === '@module.py'
+  && rev29Format('dir/sub/a b.py') === '@"dir/sub/a b.py"'
+  && rev29Format('dir\\sub\\file.py') === '@dir\\sub\\file.py'
+  && rev29Format('中文/文件.py') === '@中文/文件.py'
+  && rev29Format('a .py ') === '@"a .py "'
+  && rev29Format('tab\tname.py') === '@"tab\tname.py"',
+  JSON.stringify([rev29Format('module.py'), rev29Format('dir/sub/a b.py'), rev29Format('dir\\sub\\file.py'),
+    rev29Format('中文/文件.py'), rev29Format('a .py ')]))
+const rev29LongPath = `${'deep/'.repeat(40)}a-very-long-file-name-for-the-mention-${'x'.repeat(120)}.py`
+check('file mention: a very long path is passed through without truncation',
+  rev29Format(rev29LongPath) === `@${rev29LongPath}` && rev29Format(rev29LongPath).length > 200,
+  `${rev29Format(rev29LongPath).length} chars`)
+// A POSIX path can contain a double quote; Windows file names cannot. The current
+// helper wraps it in quotes without escaping the inner quote (recorded as O-1).
+const rev29QuotedPath = 'a"b.py'
+gap('file mention: a path containing a double quote is quoted without an ambiguous inner quote (POSIX edge)',
+  !/^@"[^"]*"[^"]*"$/.test(rev29Format(rev29QuotedPath)), JSON.stringify(rev29Format(rev29QuotedPath)))
+
+// Menu item order: the new item directly follows copy-as-chat-reference, separators unchanged.
+await rev29OpenMenu('module.py')
+const rev29Labels = rev29Rows().map((row) => labelOf(row))
+const rev29CopyAt = rev29Labels.findIndex((label) => label.includes('复制为聊天引用'))
+const rev29AddAt = rev29Labels.findIndex((label) => label.includes('将文件添加到对话'))
+const rev29Separators = find(rev29TabMenu()[0] ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length
+check('file mention: the menu keeps 11 rows, adds the file item right after copy-as-reference and keeps 2 separators',
+  rev29Labels.length === 11 && rev29CopyAt >= 0 && rev29AddAt === rev29CopyAt + 1 && rev29Separators === 2,
+  `${rev29Labels.length} rows, copy@${rev29CopyAt}, add@${rev29AddAt}, separators=${rev29Separators}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev29Tree = await paint()
+
+// Successful insert: one capture, one insert with the same span object, success toast, menu closed, no side effects.
+await rev29OpenMenu('module.py')
+const rev29TabsBefore = rev29Tabs()
+const rev29RunsBefore = rev29Runs()
+const rev29CapturesBefore = rev29Actions.captures
+const rev29InsertsBefore = rev29Actions.inserts.length
+await rev29Click('将文件添加到对话')
+check('file mention: success captures once, inserts the mention once with the original span and toasts',
+  rev29Actions.captures === rev29CapturesBefore + 1
+  && rev29Actions.inserts.length === rev29InsertsBefore + 1
+  && rev29LastInsert()?.text === '@module.py '
+  && rev29LastInsert()?.sameSpan === true
+  && labelOf(rev29Tree).includes('已添加到对话输入框')
+  && rev29TabMenu().length === 0
+  && rev29Tabs() === rev29TabsBefore && rev29Runs() === rev29RunsBefore,
+  JSON.stringify({ text: rev29LastInsert()?.text, sameSpan: rev29LastInsert()?.sameSpan }))
+
+// insertText rejection and exception both fall back to the clipboard.
+rev29Actions.fail = true
+await rev29OpenMenu('module.py')
+const rev29CopiedBeforeReject = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: an insertText rejection copies the mention and explains the fallback',
+  copiedTexts.length === rev29CopiedBeforeReject + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(rev29Tree).includes('插入失败，已复制文件引用')
+  && rev29Actions.captures === rev29CapturesBefore + 2,
+  labelOf(rev29Tree).slice(-140))
+rev29Actions.fail = false
+rev29Actions.throwInsert = true
+await rev29OpenMenu('module.py')
+const rev29CopiedBeforeThrow = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: a thrown insertText also falls back to the clipboard',
+  copiedTexts.length === rev29CopiedBeforeThrow + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(rev29Tree).includes('插入失败，已复制文件引用'))
+rev29Actions.throwInsert = false
+
+// captureInsertion throwing must not call insertText and must fall back.
+rev29Actions.throwCapture = true
+await rev29OpenMenu('module.py')
+const rev29InsertsBeforeCaptureThrow = rev29Actions.inserts.length
+const rev29CopiedBeforeCaptureThrow = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: a throwing captureInsertion skips insertText and copies the mention',
+  rev29Actions.inserts.length === rev29InsertsBeforeCaptureThrow
+  && copiedTexts.length === rev29CopiedBeforeCaptureThrow + 1
+  && labelOf(rev29Tree).includes('插入失败，已复制文件引用'))
+rev29Actions.throwCapture = false
+
+// captureInsertion returning null is forwarded as the span (documented behaviour).
+rev29Actions.captureNull = true
+await rev29OpenMenu('module.py')
+await rev29Click('将文件添加到对话')
+check('file mention: a null span is forwarded to insertText (documented behaviour, API-dependent)',
+  rev29LastInsert()?.span === null && labelOf(rev29Tree).includes('已添加到对话输入框'),
+  JSON.stringify(rev29LastInsert()?.span))
+rev29Actions.captureNull = false
+
+// insertText returning undefined counts as success today (contract risk).
+rev29Actions.undefinedReturn = true
+await rev29OpenMenu('module.py')
+const rev29CopiedBeforeUndefined = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: an undefined return from insertText counts as success (contract risk, see O-2)',
+  copiedTexts.length === rev29CopiedBeforeUndefined
+  && labelOf(rev29Tree).includes('已添加到对话输入框'))
+rev29Actions.undefinedReturn = false
+
+// No inputActions at all: clipboard with the copy toast.
+delete props.inputActions
+rev29Tree = await paint()
+await rev29OpenMenu('module.py')
+const rev29CopiedBeforeMissing = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: without inputActions the mention is copied for pasting',
+  copiedTexts.length === rev29CopiedBeforeMissing + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(rev29Tree).includes('已复制文件引用，可粘贴到对话'))
+// An older inputActions without captureInsertion/insertText also degrades to copy.
+props.inputActions = { insertQuote: () => true }
+rev29Tree = await paint()
+await rev29OpenMenu('module.py')
+const rev29CopiedBeforePartial = copiedTexts.length
+await rev29Click('将文件添加到对话')
+check('file mention: an inputActions object without the insertion API degrades to copy',
+  copiedTexts.length === rev29CopiedBeforePartial + 1
+  && labelOf(rev29Tree).includes('已复制文件引用，可粘贴到对话'))
+delete props.inputActions
+
+// Clipboard failure: error toast, no crash, menu closed.
+const rev29RealWrite = globalThis.navigator.clipboard.writeText
+globalThis.navigator.clipboard.writeText = async () => { throw new Error('clipboard denied') }
+rev29Tree = await paint()
+await rev29OpenMenu('module.py')
+await rev29Click('将文件添加到对话')
+check('file mention: a clipboard failure shows the copy-failed toast and closes the menu',
+  labelOf(rev29Tree).includes('复制文件引用失败') && rev29TabMenu().length === 0,
+  labelOf(rev29Tree).slice(-140))
+globalThis.navigator.clipboard.writeText = rev29RealWrite
+
+// Copy-as-chat-reference still only copies, and the two toasts differ.
+props.inputActions = rev29Actions
+rev29Tree = await paint()
+await rev29OpenMenu('module.py')
+const rev29InsertsBeforeCopy = rev29Actions.inserts.length
+const rev29CopiedBeforeCopyRef = copiedTexts.length
+await rev29Click('复制为聊天引用')
+rev29Tree = await paint()
+rev29Tree = await paint()
+const rev29CopyToast = labelOf(rev29Tree)
+const rev29CopyAdded = copiedTexts.slice(rev29CopiedBeforeCopyRef)
+const rev29InsertsAfterCopy = rev29Actions.inserts.length
+await rev29OpenMenu('module.py')
+await rev29Click('将文件添加到对话')
+rev29Tree = await paint()
+rev29Tree = await paint()
+const rev29FileToast = labelOf(rev29Tree)
+check('file mention: copy-as-reference only copies (no insert), and its toast differs from the add-file toast',
+  rev29InsertsAfterCopy === rev29InsertsBeforeCopy
+  && rev29CopyAdded.includes('@module.py')
+  && rev29CopyToast.includes('已复制') && !rev29CopyToast.includes('已添加到对话输入框')
+  && rev29FileToast.includes('已添加到对话输入框'),
+  JSON.stringify({ copyAdded: rev29CopyAdded, copyToast: rev29CopyToast.slice(-80), fileToast: rev29FileToast.slice(-80) }))
+
+// Spaced path tab: the mention is quoted.
+if (rev29TabNode('a b.py') !== undefined) {
+  await rev29OpenMenu('a b.py')
+  const rev29InsertsBeforeSpaced = rev29Actions.inserts.length
+  await rev29Click('将文件添加到对话')
+  check('file mention: a tab with a spaced path is inserted as a quoted mention',
+    rev29Actions.inserts.length === rev29InsertsBeforeSpaced + 1
+    && rev29LastInsert()?.text === '@"a b.py" ',
+    JSON.stringify(rev29LastInsert()?.text ?? null))
+} else {
+  gap('file mention: a tab with a spaced path is inserted as a quoted mention', false, 'a b.py tab is not open')
+}
+
+// Two separate insert cycles insert once each and never duplicate the menu.
+await rev29OpenMenu('module.py')
+const rev29InsertsBeforeTwo = rev29Actions.inserts.length
+await rev29Click('将文件添加到对话')
+check('file mention: after an insert the tab menu is gone (no duplicate menu)',
+  rev29TabMenu().length === 0)
+await rev29OpenMenu('module.py')
+await rev29Click('将文件添加到对话')
+check('file mention: two separate insert cycles insert twice',
+  rev29Actions.inserts.length === rev29InsertsBeforeTwo + 2, `${rev29Actions.inserts.length - rev29InsertsBeforeTwo} inserts`)
+
+// The tab menu must swallow editor shortcuts (same class as the selection menu fix).
+nodeByTitle(rev29Tree, 'module.py')?.props?.onClick?.()
+rev29Tree = await paint()
+rev29Textarea()?.props?.onChange?.({ target: { value: 'dirty for tab menu shortcut\n' } })
+rev29Tree = await paint()
+const rev29PostsBefore = rev29FilePosts()
+const rev29RunsBeforeShortcut = rev29Runs()
+await rev29OpenMenu('module.py')
+dispatchKey(rev29Tree, { key: 's', ctrlKey: true, preventDefault() {} })
+rev29Tree = await paint()
+gap('file mention: Ctrl+S does not save while the tab menu is open',
+  rev29FilePosts() === rev29PostsBefore && rev29TabMenu().length === 1,
+  `saves=${rev29FilePosts() - rev29PostsBefore} menu=${rev29TabMenu().length}`)
+dispatchKey(rev29Tree, { key: 'F5', preventDefault() {} })
+rev29Tree = await paint()
+gap('file mention: F5 does not run the file while the tab menu is open',
+  rev29Runs() === rev29RunsBeforeShortcut && rev29TabMenu().length === 1,
+  `runs=${rev29Runs() - rev29RunsBeforeShortcut} menu=${rev29TabMenu().length}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev29Tree = await paint()
+check('file mention: Esc closes the tab menu', rev29TabMenu().length === 0)
+
+props.inputActions = quoteActions
+rev29Tree = await paint()
+}
+
+/* ---- task-30: every overlay swallows save/run and the chat-copy toast reads naturally -- */
+const overlaySaveCalls = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const overlayRunCalls = () => calls.filter((call) => call.path.endsWith('/run/stream')).length
+let overlayTree = await paint()
+const overlayTextarea = () => find(overlayTree, (element) => element.type === 'textarea')[0]
+const overlayMenu = (className) => find(overlayTree, (element) => classIncludes(element, className))[0]
+const closeWindowMenu = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  overlayTree = await paint()
+}
+const closeInputOverlay = async (kind) => {
+  const selector = kind === 'find' ? 'dsh-ce-find-input' : kind === 'search' ? 'dsh-ce-search-input' : 'dsh-ce-quick-input'
+  find(overlayTree, (element) => classIncludes(element, selector))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+  overlayTree = await paint()
+}
+const overlayCases = [
+  {
+    name: 'the tab menu',
+    open: async () => {
+      find(overlayTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]
+        ?.props?.onContextMenu?.({ clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {} })
+      overlayTree = await paint()
+    },
+    isOpen: () => overlayMenu('dsh-ce-tab-menu') !== undefined,
+    close: closeWindowMenu,
+  },
+  {
+    name: 'the selection menu',
+    open: async () => {
+      overlayTextarea()?.props?.onContextMenu?.({
+        target: { selectionStart: 0, selectionEnd: 3 }, clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {},
+      })
+      overlayTree = await paint()
+    },
+    isOpen: () => overlayMenu('dsh-ce-selection-menu') !== undefined,
+    close: closeWindowMenu,
+  },
+  {
+    name: 'the mode menu',
+    open: async () => { clickModeButton(overlayTree); overlayTree = await paint() },
+    isOpen: () => find(overlayTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('文本编辑器')).length === 1,
+    close: closeWindowMenu,
+  },
+  {
+    name: 'the run-configuration menu',
+    open: async () => {
+      find(overlayTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]
+        ?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+      overlayTree = await paint()
+    },
+    isOpen: () => find(overlayTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行解释器')).length === 1,
+    close: closeWindowMenu,
+  },
+  {
+    name: 'the find bar',
+    open: async () => { dispatchKey(overlayTree, { key: 'f', ctrlKey: true, preventDefault() {} }); overlayTree = await paint() },
+    isOpen: () => overlayMenu('dsh-ce-find') !== undefined,
+    close: () => closeInputOverlay('find'),
+  },
+  {
+    name: 'quick open',
+    open: async () => { dispatchKey(overlayTree, { key: 'p', ctrlKey: true, preventDefault() {} }); overlayTree = await paint() },
+    isOpen: () => overlayMenu('dsh-ce-quick') !== undefined && overlayMenu('dsh-ce-command') === undefined,
+    close: () => closeInputOverlay('quick'),
+  },
+  {
+    name: 'the command palette',
+    open: async () => { dispatchKey(overlayTree, { key: 'p', ctrlKey: true, shiftKey: true, preventDefault() {} }); overlayTree = await paint() },
+    isOpen: () => overlayMenu('dsh-ce-command') !== undefined,
+    close: () => closeInputOverlay('quick'),
+  },
+  {
+    name: 'the search panel',
+    open: async () => { dispatchKey(overlayTree, { key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} }); overlayTree = await paint() },
+    isOpen: () => overlayMenu('dsh-ce-search') !== undefined,
+    close: () => closeInputOverlay('search'),
+  },
+  {
+    name: 'the environment picker',
+    open: async () => {
+      find(overlayTree, (element) => classIncludes(element, 'dsh-ce-status-env'))[0]?.props?.onClick?.()
+      overlayTree = await paint()
+      overlayTree = await paint()
+    },
+    isOpen: () => overlayMenu('dsh-ce-envpick') !== undefined,
+    close: async () => {
+      const panel = overlayMenu('dsh-ce-envpick')
+      find(panel ?? {}, (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+      overlayTree = await paint()
+    },
+  },
+  {
+    name: 'the dialog',
+    open: async () => {
+      autoDialog = false
+      find(overlayTree, (element) => classIncludes(element, 'dsh-ce-head-newfile'))[0]?.props?.onClick?.()
+      overlayTree = await paint()
+      overlayTree = await paint()
+    },
+    isOpen: () => overlayMenu('dsh-ce-dialog') !== undefined,
+    close: async () => {
+      overlayMenu('dsh-ce-dialog')?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+      overlayTree = await paint()
+      autoDialog = true
+    },
+  },
+]
+for (const overlay of overlayCases) {
+  nodeByTitle(overlayTree, 'module.py')?.props?.onClick?.()
+  overlayTree = await paint()
+  overlayTextarea()?.props?.onChange?.({ target: { value: `overlay ${overlay.name}\n` } })
+  overlayTree = await paint()
+  await overlay.open()
+  const openedNow = overlay.isOpen()
+  const savesBefore = overlaySaveCalls()
+  const runsBefore = overlayRunCalls()
+  dispatchKey(overlayTree, { key: 's', ctrlKey: true, preventDefault() {} })
+  dispatchKey(overlayTree, { key: 'F5', preventDefault() {} })
+  overlayTree = await paint()
+  overlayTree = await paint()
+  check(`overlay guard: ${overlay.name} swallows Ctrl+S and F5`,
+    openedNow && overlay.isOpen()
+    && overlaySaveCalls() === savesBefore && overlayRunCalls() === runsBefore,
+    `open=${openedNow} saves=${overlaySaveCalls() - savesBefore} runs=${overlayRunCalls() - runsBefore}`)
+  await overlay.close()
+  const closedNow = !overlay.isOpen()
+  dispatchKey(overlayTree, { key: 's', ctrlKey: true, preventDefault() {} })
+  overlayTree = await paint()
+  overlayTree = await paint()
+  check(`overlay guard: ${overlay.name} closes on Esc and Ctrl+S works again`,
+    closedNow && overlaySaveCalls() === savesBefore + 1,
+    `closed=${closedNow} saves=${overlaySaveCalls() - savesBefore}`)
+}
+
+// The chat-reference copy toast no longer repeats the action verb.
+for (let round = 0; round < 3; round += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  dispatchKey(overlayTree, { key: 'Escape', preventDefault() {} })
+  overlayTree = await paint()
+}
+nodeByTitle(overlayTree, 'module.py')?.props?.onClick?.()
+overlayTree = await paint()
+find(overlayTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]
+  ?.props?.onContextMenu?.({ clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {} })
+overlayTree = await paint()
+find(overlayTree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+  .find((row) => labelOf(row).includes('复制为聊天引用'))?.props?.onClick?.()
+overlayTree = await paint()
+overlayTree = await paint()
+check('overlay guard: the chat-reference copy toast reads naturally',
+  labelOf(overlayTree).includes('已复制聊天引用') && !labelOf(overlayTree).includes('已复制复制为聊天引用'),
+  labelOf(overlayTree).slice(-120))
+
+/* ---- task-31: tester4 re-verification of the overlay shortcut guard -------- */
+{
+let rev31Tree = await paint()
+const rev31Textarea = () => find(rev31Tree, (element) => element.type === 'textarea')[0]
+const rev31OpenTabMenu = async () => {
+  find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]
+    ?.props?.onContextMenu?.({ clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {} })
+  rev31Tree = await paint()
+}
+const rev31Has = (className) => find(rev31Tree, (element) => classIncludes(element, className)).length > 0
+const rev31Saves = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const rev31Runs = () => calls.filter((call) => call.path.endsWith('/run') || call.path.endsWith('/run/stream')).length
+const rev31Tabs = () => find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+const rev31Key = (event) => dispatchKey(rev31Tree, event)
+const rev31Esc = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  rev31Tree = await paint()
+}
+const rev31Dirty = async (text) => {
+  nodeByTitle(rev31Tree, 'module.py')?.props?.onClick?.()
+  rev31Tree = await paint()
+  rev31Textarea()?.props?.onChange?.({ target: { value: text } })
+  rev31Tree = await paint()
+}
+
+// The tab menu blocks save/run/close-tab; Esc restores save and run.
+await rev31Dirty('overlay guard reverify\n')
+await rev31OpenTabMenu()
+const rev31SavesBefore = rev31Saves()
+const rev31RunsBefore = rev31Runs()
+const rev31TabsBefore = rev31Tabs()
+let rev31BlockedPrevented = false
+rev31Key({ key: 's', ctrlKey: true, preventDefault() { rev31BlockedPrevented = true } })
+rev31Key({ key: 'F5', preventDefault() {} })
+rev31Key({ key: 'w', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+check('reverify D-1: the tab menu blocks Ctrl+S, F5 and Ctrl+W',
+  rev31BlockedPrevented && rev31Has('dsh-ce-tab-menu')
+  && rev31Saves() === rev31SavesBefore && rev31Runs() === rev31RunsBefore && rev31Tabs() === rev31TabsBefore,
+  `saves=${rev31Saves() - rev31SavesBefore} runs=${rev31Runs() - rev31RunsBefore} tabs=${rev31Tabs() - rev31TabsBefore}`)
+await rev31Esc()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+rev31Tree = await paint()
+const rev31SavedAfterClose = rev31Saves() === rev31SavesBefore + 1
+rev31Key({ key: 'F5', preventDefault() {} })
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify D-1: Ctrl+S and F5 work again after the tab menu closes',
+  rev31SavedAfterClose && rev31Runs() === rev31RunsBefore + 1,
+  `saved=${rev31SavedAfterClose} runs=${rev31Runs() - rev31RunsBefore}`)
+
+// Find bar stays an overlay; Ctrl+Shift+F can still switch to the search panel,
+// and save stays blocked while the search panel is open.
+await rev31Dirty('overlay find guard\n')
+rev31Key({ key: 'f', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+const rev31FindOpen = rev31Has('dsh-ce-find')
+rev31Key({ key: 'f', ctrlKey: true, shiftKey: true, preventDefault() {} })
+rev31Tree = await paint()
+const rev31SearchOpen = rev31Has('dsh-ce-search')
+const rev31SavesBeforeSearch = rev31Saves()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+check('reverify D-1: Ctrl+Shift+F opens search while the find bar is open and Ctrl+S stays blocked',
+  rev31FindOpen && rev31SearchOpen && rev31Saves() === rev31SavesBeforeSearch,
+  `find=${rev31FindOpen} search=${rev31SearchOpen} saves=${rev31Saves() - rev31SavesBeforeSearch}`)
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev31Tree = await paint()
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-find-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev31Tree = await paint()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify D-1: Ctrl+S works after the find bar and search panel close',
+  rev31Saves() === rev31SavesBeforeSearch + 1, `saves=${rev31Saves() - rev31SavesBeforeSearch}`)
+
+// Quick open accepts Ctrl+Shift+P (product tradeoff) yet still blocks Ctrl+S.
+await rev31Dirty('overlay quick guard\n')
+rev31Key({ key: 'p', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+const rev31QuickOpen = rev31Has('dsh-ce-quick')
+rev31Key({ key: 'p', ctrlKey: true, shiftKey: true, preventDefault() {} })
+rev31Tree = await paint()
+const rev31CommandOpen = rev31Has('dsh-ce-command')
+const rev31SavesBeforeQuick = rev31Saves()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+check('reverify D-1: quick open switches to the command palette and still swallows Ctrl+S',
+  rev31QuickOpen && rev31CommandOpen && rev31Saves() === rev31SavesBeforeQuick,
+  `quick=${rev31QuickOpen} command=${rev31CommandOpen} saves=${rev31Saves() - rev31SavesBeforeQuick}`)
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-command-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev31Tree = await paint()
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-quick-input') && !classIncludes(element, 'dsh-ce-command-input'))[0]
+  ?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev31Tree = await paint()
+const rev31QuickClosed = !rev31Has('dsh-ce-quick') && !rev31Has('dsh-ce-command')
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify D-1: Ctrl+S works after quick open and the command palette close',
+  rev31QuickClosed && rev31Saves() === rev31SavesBeforeQuick + 1,
+  `closed=${rev31QuickClosed} saves=${rev31Saves() - rev31SavesBeforeQuick}`)
+
+// A dialog owns the keyboard outright: Ctrl+P must not open quick open behind it.
+autoDialog = false
+await rev31Dirty('overlay dialog guard\n')
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-head-newfile'))[0]?.props?.onClick?.()
+rev31Tree = await paint()
+rev31Tree = await paint()
+const rev31DialogOpen = rev31Has('dsh-ce-dialog')
+rev31Key({ key: 'p', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+const rev31SavesBeforeDialog = rev31Saves()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+check('reverify D-1: a dialog swallows the overlay-switching shortcut and Ctrl+S',
+  rev31DialogOpen && !rev31Has('dsh-ce-quick') && rev31Saves() === rev31SavesBeforeDialog,
+  `dialog=${rev31DialogOpen} quick=${rev31Has('dsh-ce-quick')} saves=${rev31Saves() - rev31SavesBeforeDialog}`)
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+rev31Tree = await paint()
+autoDialog = true
+
+// The environment picker is guarded too.
+await rev31Dirty('overlay env guard\n')
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-status-env'))[0]?.props?.onClick?.()
+rev31Tree = await paint()
+rev31Tree = await paint()
+const rev31EnvOpen = rev31Has('dsh-ce-envpick')
+const rev31SavesBeforeEnv = rev31Saves()
+rev31Key({ key: 's', ctrlKey: true, preventDefault() {} })
+rev31Tree = await paint()
+check('reverify D-1: the environment picker swallows Ctrl+S',
+  rev31EnvOpen && rev31Saves() === rev31SavesBeforeEnv,
+  `open=${rev31EnvOpen} saves=${rev31Saves() - rev31SavesBeforeEnv}`)
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-envpick')).length > 0
+  && find(find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-envpick'))[0] ?? {}, (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+rev31Tree = await paint()
+
+// Chat-reference copy toast no longer duplicates the wording.
+await rev31OpenTabMenu()
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).find((row) => labelOf(row).includes('复制为聊天引用'))?.props?.onClick?.()
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify toast: the chat-reference copy toast reads naturally',
+  labelOf(rev31Tree).includes('已复制聊天引用') && !labelOf(rev31Tree).includes('已复制复制为聊天引用'),
+  labelOf(rev31Tree).slice(-100))
+
+// Regression of the task-29 pass items: menu order, insert args, quoting and fallback.
+const rev31Span = { start: 1, end: 3, draftRev: 5 }
+const rev31Actions = { inserts: [], captures: 0, fail: false }
+rev31Actions.captureInsertion = () => { rev31Actions.captures += 1; return rev31Span }
+rev31Actions.insertText = (text, span) => {
+  rev31Actions.inserts.push({ text, span })
+  return rev31Actions.fail ? false : true
+}
+props.inputActions = rev31Actions
+rev31Tree = await paint()
+await rev31OpenTabMenu()
+const rev31Rows = find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((row) => labelOf(row))
+const rev31CopyAt = rev31Rows.findIndex((label) => label.includes('复制为聊天引用'))
+const rev31AddAt = rev31Rows.findIndex((label) => label.includes('将文件添加到对话'))
+const rev31SavesBeforeAdd = rev31Saves()
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).find((row) => labelOf(row).includes('将文件添加到对话'))?.props?.onClick?.()
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify regression: the menu order and insertText payload are unchanged',
+  rev31Rows.length === 11 && rev31AddAt === rev31CopyAt + 1
+  && rev31Actions.captures === 1 && rev31Actions.inserts.length === 1
+  && rev31Actions.inserts[0].text === '@module.py ' && rev31Actions.inserts[0].span === rev31Span
+  && rev31Saves() === rev31SavesBeforeAdd,
+  JSON.stringify(rev31Actions.inserts[0] ?? null))
+rev31Actions.fail = true
+await rev31OpenTabMenu()
+const rev31CopiedBeforeFallback = copiedTexts.length
+find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).find((row) => labelOf(row).includes('将文件添加到对话'))?.props?.onClick?.()
+rev31Tree = await paint()
+rev31Tree = await paint()
+check('reverify regression: an insertText rejection still copies the mention and explains it',
+  copiedTexts.length === rev31CopiedBeforeFallback + 1
+  && copiedTexts[copiedTexts.length - 1] === '@module.py '
+  && labelOf(rev31Tree).includes('插入失败，已复制文件引用'))
+rev31Actions.fail = false
+if (find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'a b.py').length > 0) {
+  await rev31OpenTabMenu()
+  find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'a b.py')[0]
+    ?.props?.onContextMenu?.({ clientX: 90, clientY: 70, preventDefault() {}, stopPropagation() {} })
+  rev31Tree = await paint()
+  find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).find((row) => labelOf(row).includes('将文件添加到对话'))?.props?.onClick?.()
+  rev31Tree = await paint()
+  rev31Tree = await paint()
+  check('reverify regression: a spaced path still becomes a quoted mention',
+    rev31Actions.inserts[rev31Actions.inserts.length - 1]?.text === '@"a b.py" ',
+    JSON.stringify(rev31Actions.inserts[rev31Actions.inserts.length - 1] ?? null))
+} else {
+  gap('reverify regression: a spaced path still becomes a quoted mention', false, 'a b.py tab is not open')
+}
+props.inputActions = quoteActions
+rev31Tree = await paint()
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)

@@ -426,6 +426,11 @@ window.__ModuleLoader__.load({
       'tab.copyBreadcrumb': '复制痕迹导航路径',
       'tab.reopen': '重新打开编辑器的方式…',
       'tab.addToChat': '复制为聊天引用',
+      'tab.chatRefLabel': '聊天引用',
+      'tab.fileToChat': '将文件添加到对话',
+      'tab.fileCopied': '已复制文件引用，可粘贴到对话',
+      'tab.fileCopiedFallback': '插入失败，已复制文件引用，可粘贴到对话',
+      'tab.fileCopyFailed': '复制文件引用失败',
       'selection.menuLabel': '选区菜单',
       'selection.addToChat': '将内容添加到对话',
       'selection.added': '已添加到对话输入框',
@@ -706,6 +711,11 @@ window.__ModuleLoader__.load({
       'tab.copyBreadcrumb': 'Copy breadcrumb path',
       'tab.reopen': 'Reopen editor with…',
       'tab.addToChat': 'Copy as chat reference',
+      'tab.chatRefLabel': 'chat reference',
+      'tab.fileToChat': 'Add file to chat',
+      'tab.fileCopied': 'File reference copied; paste it into the chat',
+      'tab.fileCopiedFallback': 'Insert failed; the file reference was copied for pasting',
+      'tab.fileCopyFailed': 'Could not copy the file reference',
       'selection.menuLabel': 'Selection menu',
       'selection.addToChat': 'Add selection to chat',
       'selection.added': 'Added to the chat input',
@@ -957,6 +967,16 @@ window.__ModuleLoader__.load({
         fence,
         markdown: `${header}\n\n${fence}${quoteFenceLanguage(language)}\n${range.text}\n${fence}\n`,
       }
+    }
+
+    /**
+     * DSH file references are ordinary prompt text. A relative path becomes `@path`,
+     * or `@"path"` when it contains whitespace/quotes/control characters.
+     */
+    function formatFileMention(path) {
+      const text = String(path ?? '')
+      const needsQuotes = /[\s"\u0000-\u001f]/.test(text)
+      return needsQuotes ? `@"${text}"` : `@${text}`
     }
 
     const JS_KEYWORDS = 'const let var function return if else for while do switch case break continue class extends new this super typeof instanceof in of delete void yield await async import export from as default try catch finally throw static get set interface type enum implements readonly public private protected abstract namespace declare'
@@ -2934,6 +2954,33 @@ window.__ModuleLoader__.load({
         return false
       }, [])
 
+      // Insert a file mention into the current chat draft. The span comes from the
+      // compose box so the mention lands where the caret already is.
+      const addFileToChat = useCallback(async (path) => {
+        const mention = `${formatFileMention(path)} `
+        const actions = inputActions
+        if (actions !== null && actions !== undefined
+          && typeof actions.captureInsertion === 'function'
+          && typeof actions.insertText === 'function') {
+          let accepted = false
+          try {
+            const span = actions.captureInsertion()
+            accepted = actions.insertText(mention, span) !== false
+          } catch {
+            accepted = false
+          }
+          if (accepted) {
+            flash(t('selection.added'))
+            return
+          }
+          const copied = await writeClipboard(mention)
+          flash(copied ? t('tab.fileCopiedFallback') : t('tab.fileCopyFailed'))
+          return
+        }
+        const copied = await writeClipboard(mention)
+        flash(copied ? t('tab.fileCopied') : t('tab.fileCopyFailed'))
+      }, [flash, inputActions, writeClipboard])
+
       const addSelectionToChat = useCallback(async () => {
         const menu = selectionMenu
         const tab = tabsRef.current[activeIndex] ?? null
@@ -4385,8 +4432,32 @@ window.__ModuleLoader__.load({
         if (!event || typeof event.key !== 'string') return
         // While a dialog is open the dialog owns the keyboard (Enter/Esc handled there),
         // so F5/F12/Ctrl+S and friends must not fire behind it.
-        if (dialog !== null || selectionMenu !== null) return
+        if (dialog !== null) return
         const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
+        // The find bar is an overlay, but F3/Escape stay live for it while it is open.
+        if (event.key === 'Escape' && findOpen === true) {
+          prevent()
+          closeFind()
+          return
+        }
+        if (event.key === 'F3' && findOpen === true) {
+          prevent()
+          findStep(event.shiftKey ? -1 : 1)
+          return
+        }
+        // Any other overlay (menus, palettes, search, env picker, dialogs) swallows the
+        // editor-mutating shortcuts (save/run/jump/close-tab) so they cannot fire behind
+        // it. Shortcuts that switch overlays (Ctrl+P/F/H, Ctrl+`) stay usable. Keep every
+        // state here and in the dependency array: a missed dependency reads a stale closure.
+        const hasOverlay = selectionMenu !== null || tabMenu !== null || modeMenu !== null
+          || launchMenu !== null || envPicker === true || quickOpen === true
+          || commandOpen === true || searchOpen === true || findOpen === true
+        const modifier = event.ctrlKey === true || event.metaKey === true
+        const key = modifier ? event.key.toLowerCase() : ''
+        if (hasOverlay && (event.key === 'F5' || event.key === 'F12' || (modifier && (key === 's' || key === 'w')))) {
+          prevent()
+          return
+        }
         const source = event.target !== null && typeof event.target === 'object' ? event.target : null
         const position = source !== null && typeof source.selectionStart === 'number' ? source.selectionStart : null
         const selectionEnd = source !== null && typeof source.selectionEnd === 'number' ? source.selectionEnd : null
@@ -4412,14 +4483,7 @@ window.__ModuleLoader__.load({
           toggleTerminal()
           return
         }
-        if (event.key === 'Escape' && findOpen === true) {
-          prevent()
-          closeFind()
-          return
-        }
-        const modifier = event.ctrlKey === true || event.metaKey === true
         if (!modifier) return
-        const key = event.key.toLowerCase()
         if (key === 's') {
           prevent()
           void saveActive(false)
@@ -4450,7 +4514,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive, selectionMenu, toggleTerminal])
+      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -4882,7 +4946,11 @@ window.__ModuleLoader__.load({
                     }),
                     tabMenuItem('addToChat', t('tab.addToChat'), '', () => {
                       closeMenu()
-                      void copyToClipboard(`@${target.path}`, t('tab.addToChat'))
+                      void copyToClipboard(`@${target.path}`, t('tab.chatRefLabel'))
+                    }),
+                    tabMenuItem('addFileToChat', t('tab.fileToChat'), '', () => {
+                      closeMenu()
+                      void addFileToChat(target.path)
                     }),
                   )
                 })(),
@@ -5762,6 +5830,7 @@ window.__ModuleLoader__.load({
         selectionLineRange,
         quoteFenceLength,
         buildSelectionQuote,
+        formatFileMention,
         OUTPUT_HEIGHT_KEY,
         OUTPUT_HEIGHT_MIN,
         OUTPUT_HEIGHT_DEFAULT,
