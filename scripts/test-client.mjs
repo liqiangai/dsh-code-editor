@@ -3793,6 +3793,879 @@ await rev21Reset()
 await rev21Close()
 }
 
+/* ---- task-22: selection context menu adds a quote to the chat -------------- */
+const quoteActions = { accept: true, calls: [] }
+quoteActions.insertQuote = (text) => { quoteActions.calls.push(text); return quoteActions.accept }
+props.inputActions = quoteActions
+let quoteTree = await paint()
+nodeByTitle(quoteTree, 'module.py')?.props?.onClick?.()
+quoteTree = await paint()
+const quoteTextarea = () => find(quoteTree, (element) => element.type === 'textarea')[0]
+const quoteRows = () => find(quoteTree, (element) => classIncludes(element, 'dsh-ce-selection-menu'))
+const quoteMenuRows = () => find(quoteTree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+const quoteRowButton = () => quoteMenuRows().find((row) => labelOf(row).includes('将内容添加到对话'))
+const quoteRowByLabel = (label) => quoteMenuRows().find((row) => labelOf(row).includes(label))
+const quoteTabNode = () => find(quoteTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]
+const openQuoteMenu = async (start, end) => {
+  let prevented = false
+  quoteTextarea()?.props?.onContextMenu?.({
+    target: { selectionStart: start, selectionEnd: end },
+    clientX: 180,
+    clientY: 140,
+    preventDefault() { prevented = true },
+    stopPropagation() {},
+  })
+  quoteTree = await paint()
+  return prevented
+}
+const selectQuoteText = async (start, end) => {
+  quoteTextarea()?.props?.onSelect?.({ target: { selectionStart: start, selectionEnd: end } })
+  quoteTree = await paint()
+}
+
+const QUOTE_SOURCE = 'import os\n\n\ndef helper():\n    return 1\n\n\nclass Widget:\n    def render(self):\n        return 2\n'
+quoteTextarea()?.props?.onChange?.({ target: { value: QUOTE_SOURCE } })
+quoteTree = await paint()
+const QUOTE_MULTI_START = QUOTE_SOURCE.indexOf('def helper():')
+const QUOTE_MULTI_END = QUOTE_SOURCE.indexOf('    return 1') + '    return 1'.length
+const QUOTE_LINE_START = QUOTE_SOURCE.indexOf('    return 1')
+const QUOTE_LINE_END = QUOTE_LINE_START + '    return 1'.length
+
+const quoteNoSelection = await openQuoteMenu(4, 4)
+check('selection menu: a right click with no selection opens the menu and disables selection items',
+  quoteNoSelection === true && quoteRows().length === 1
+  && quoteRowByLabel('剪切')?.props?.disabled === true
+  && quoteRowByLabel('复制')?.props?.disabled === true
+  && quoteRowByLabel('将内容添加到对话')?.props?.disabled === true
+  && quoteRowByLabel('粘贴')?.props?.disabled !== true
+  && quoteRowByLabel('撤销')?.props?.disabled !== true
+  && quoteRowByLabel('全选')?.props?.disabled !== true,
+  `prevented=${quoteNoSelection}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+quoteTree = await paint()
+
+const quoteMultiPrevented = await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+check('selection menu: a non-empty selection opens the add-to-chat menu',
+  quoteMultiPrevented === true && quoteRows().length === 1
+  && labelOf(quoteRows()[0]).includes('将内容添加到对话'),
+  labelOf(quoteRows()[0] ?? {}))
+const quoteCallsBefore = quoteActions.calls.length
+quoteRowButton()?.props?.onClick?.()
+quoteTree = await paint()
+quoteTree = await paint()
+const quoteMulti = quoteActions.calls[quoteActions.calls.length - 1]
+check('selection menu: insertQuote receives path, line range, fence and the selected text',
+  quoteActions.calls.length === quoteCallsBefore + 1
+  && quoteMulti.startsWith('引用 module.py（第 4–5 行）：\n\n```python\n')
+  && quoteMulti.includes(QUOTE_SOURCE.slice(QUOTE_MULTI_START, QUOTE_MULTI_END))
+  && quoteMulti.endsWith('\n```\n'),
+  JSON.stringify(quoteMulti ?? null))
+check('selection menu: a successful insert toasts and closes the menu',
+  quoteRows().length === 0 && labelOf(quoteTree).includes('已添加到对话输入框'), labelOf(quoteTree).slice(-160))
+
+await selectQuoteText(QUOTE_LINE_START, QUOTE_LINE_END)
+await openQuoteMenu(QUOTE_LINE_START, QUOTE_LINE_END)
+quoteRowButton()?.props?.onClick?.()
+quoteTree = await paint()
+const quoteSingle = quoteActions.calls[quoteActions.calls.length - 1]
+check('selection menu: a single-line selection uses one line number and the language fence',
+  quoteSingle.startsWith('引用 module.py（第 5 行）：\n\n```python\n')
+  && quoteSingle.includes('    return 1'),
+  JSON.stringify(quoteSingle ?? null))
+
+quoteActions.accept = false
+const copiedBeforeFallback = copiedTexts.length
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+quoteRowButton()?.props?.onClick?.()
+quoteTree = await paint()
+quoteTree = await paint()
+check('selection menu: an insertQuote rejection falls back to the clipboard with an explanation',
+  copiedTexts.length === copiedBeforeFallback + 1
+  && copiedTexts[copiedTexts.length - 1].startsWith('引用 module.py（第 4–5 行）：')
+  && labelOf(quoteTree).includes('插入失败，已复制引用内容'),
+  labelOf(quoteTree).slice(-160))
+quoteActions.accept = true
+
+delete props.inputActions
+quoteTree = await paint()
+const copiedBeforeUnavailable = copiedTexts.length
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+quoteRowButton()?.props?.onClick?.()
+quoteTree = await paint()
+quoteTree = await paint()
+check('selection menu: without inputActions the quote is copied for pasting',
+  copiedTexts.length === copiedBeforeUnavailable + 1
+  && labelOf(quoteTree).includes('已复制引用内容，可粘贴到对话'), labelOf(quoteTree).slice(-160))
+props.inputActions = quoteActions
+quoteTree = await paint()
+
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+quoteTree = await paint()
+check('selection menu: Esc closes the menu', quoteRows().length === 0)
+
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+dispatchWindowEvent('mousedown', { target: { closest: () => null } })
+quoteTree = await paint()
+check('selection menu: a click outside closes the menu', quoteRows().length === 0)
+
+const quoteRunCalls = () => calls.filter((call) => call.path.endsWith('/run')).length
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+const quoteRunBefore = quoteRunCalls()
+dispatchKey(quoteTree, { key: 'F5', preventDefault() {} })
+quoteTree = await paint()
+check('selection menu: editor shortcuts do not fire while the menu is open',
+  quoteRunCalls() === quoteRunBefore && quoteRows().length === 1, `${quoteRunCalls() - quoteRunBefore} run(s)`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+quoteTree = await paint()
+
+const quoteTabContext = { clientX: 120, clientY: 72, preventDefault() {}, stopPropagation() {} }
+quoteTabNode()?.props?.onContextMenu?.(quoteTabContext)
+quoteTree = await paint()
+check('selection menu: the tab menu and the selection menu are mutually exclusive (tab first)',
+  find(quoteTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 1
+  && quoteRows().length === 0)
+await openQuoteMenu(QUOTE_MULTI_START, QUOTE_MULTI_END)
+check('selection menu: opening the selection menu closes the tab menu',
+  quoteRows().length === 1 && find(quoteTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 0)
+find(quoteTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'module.py')[0]?.props?.onContextMenu?.(quoteTabContext)
+quoteTree = await paint()
+check('selection menu: opening the tab menu closes the selection menu',
+  quoteRows().length === 0 && find(quoteTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 1)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+quoteTree = await paint()
+
+/* ---- task-23: tester4 independent adversarial checks for the selection quote */
+// Block-scoped so the flat replay harness keeps these helper names local.
+{
+const rev23Actions = { accept: true, throws: false, returnUndefined: false, calls: [] }
+rev23Actions.insertQuote = (text) => {
+  rev23Actions.calls.push(text)
+  if (rev23Actions.throws === true) throw new Error('insertQuote exploded')
+  if (rev23Actions.returnUndefined === true) return undefined
+  return rev23Actions.accept === true
+}
+props.inputActions = rev23Actions
+let rev23Tree = await paint()
+nodeByTitle(rev23Tree, 'module.py')?.props?.onClick?.()
+rev23Tree = await paint()
+const rev23Textarea = () => find(rev23Tree, (element) => element.type === 'textarea')[0]
+const rev23Menus = () => find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-selection-menu'))
+const rev23Rows = () => find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+const rev23Row = (label) => rev23Rows().find((row) => labelOf(row).includes(label))
+const rev23MenuRow = () => rev23Row('将内容添加到对话')
+const rev23SetText = async (text) => {
+  rev23Textarea()?.props?.onChange?.({ target: { value: text } })
+  rev23Tree = await paint()
+}
+const rev23Open = async (start, end, target) => {
+  let prevented = false
+  rev23Textarea()?.props?.onContextMenu?.({
+    target: target ?? { selectionStart: start, selectionEnd: end },
+    clientX: 140,
+    clientY: 120,
+    preventDefault() { prevented = true },
+    stopPropagation() {},
+  })
+  rev23Tree = await paint()
+  return prevented
+}
+const rev23Click = async () => {
+  rev23MenuRow()?.props?.onClick?.()
+  rev23Tree = await paint()
+  rev23Tree = await paint()
+}
+const rev23LastQuote = () => rev23Actions.calls[rev23Actions.calls.length - 1]
+
+// D-1 candidate: selected text that itself contains a triple-backtick fence.
+const rev23FenceInjection = 'alpha\n```\nevil `inline`\n```\nomega\n'
+await rev23SetText(rev23FenceInjection)
+const rev23CallsBeforeInjection = rev23Actions.calls.length
+await rev23Open(0, rev23FenceInjection.length)
+await rev23Click()
+const rev23InjectionQuote = rev23LastQuote()
+check('adversarial quote: the injected text is sent and insertQuote is called once',
+  rev23Actions.calls.length === rev23CallsBeforeInjection + 1
+  && rev23InjectionQuote.includes('evil `inline`'),
+  JSON.stringify(rev23InjectionQuote ?? null).slice(-160))
+check('adversarial quote: a selection containing ``` is fenced with a longer fence (no markdown injection)',
+  typeof rev23InjectionQuote === 'string' && rev23InjectionQuote.includes('````'),
+  `fence=${JSON.stringify((rev23InjectionQuote ?? '').slice(0, 40))}`)
+
+// D-2 candidate: a selection that ends exactly at the next line's start.
+await rev23SetText('line1\nline2\nline3\n')
+await rev23Open(0, 6)
+await rev23Click()
+const rev23LineStartQuote = rev23LastQuote()
+check('adversarial quote: selecting "line1\\n" reports line 1 only (end-at-line-start does not add a line)',
+  typeof rev23LineStartQuote === 'string' && rev23LineStartQuote.startsWith('引用 module.py（第 1 行）：'),
+  `header=${JSON.stringify((rev23LineStartQuote ?? '').split('\n')[0])}`)
+await rev23SetText('line1\nline2\nline3\n')
+await rev23Open(0, 18)
+await rev23Click()
+const rev23SelectAllQuote = rev23LastQuote()
+check('adversarial quote: selecting a whole 3-line file with a trailing newline reports 1–3, not 1–4',
+  typeof rev23SelectAllQuote === 'string' && rev23SelectAllQuote.startsWith('引用 module.py（第 1–3 行）：'),
+  `header=${JSON.stringify((rev23SelectAllQuote ?? '').split('\n')[0])}`)
+
+// Single-line selection: exact 1-based line, fence and text.
+await rev23SetText('aaa\nbbb\nccc\n')
+await rev23Open(4, 7)
+await rev23Click()
+const rev23SingleQuote = rev23LastQuote()
+check('adversarial quote: a single-line selection uses that one line and keeps the text exactly',
+  rev23SingleQuote?.startsWith('引用 module.py（第 2 行）：\n\n```python\n')
+  && rev23SingleQuote.includes('\nbbb\n```\n')
+  && !rev23SingleQuote.includes('aaa'),
+  JSON.stringify(rev23SingleQuote ?? null))
+
+// Selection past EOF clamps instead of crashing or quoting other tabs.
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 99999)
+await rev23Click()
+const rev23EofQuote = rev23LastQuote()
+check('adversarial quote: an end offset past EOF clamps to the buffer and still quotes it',
+  rev23EofQuote?.includes('one\ntwo\nthree') && rev23EofQuote.includes('```python')
+  && rev23EofQuote.endsWith('\n```\n'), JSON.stringify((rev23EofQuote ?? '').slice(0, 60)))
+
+// insertQuote throws: clipboard fallback + explanation.
+await rev23SetText('throw\ncase\n')
+rev23Actions.throws = true
+const rev23CopiedBeforeThrow = copiedTexts.length
+await rev23Open(0, 10)
+await rev23Click()
+check('adversarial quote: an insertQuote exception falls back to the clipboard and explains it',
+  copiedTexts.length === rev23CopiedBeforeThrow + 1
+  && copiedTexts[copiedTexts.length - 1].includes('throw\ncase')
+  && labelOf(rev23Tree).includes('插入失败，已复制引用内容'),
+  labelOf(rev23Tree).slice(-160))
+rev23Actions.throws = false
+
+// insertQuote returning undefined (a void-style API) is treated as success: only an
+// explicit false or a thrown error may trigger the clipboard fallback.
+rev23Actions.returnUndefined = true
+const rev23CopiedBeforeUndefined = copiedTexts.length
+const rev23CallsBeforeUndefined = rev23Actions.calls.length
+await rev23Open(0, 10)
+await rev23Click()
+check('adversarial quote: a void-returning insertQuote counts as success (no clipboard fallback)',
+  rev23Actions.calls.length === rev23CallsBeforeUndefined + 1
+  && copiedTexts.length === rev23CopiedBeforeUndefined
+  && labelOf(rev23Tree).includes('已添加到对话输入框'),
+  labelOf(rev23Tree).slice(-160))
+rev23Actions.returnUndefined = false
+
+// Clipboard failure with no insertQuote at all: error toast, nothing inserted.
+const rev23RealClipboard = globalThis.navigator.clipboard.writeText
+delete props.inputActions
+rev23Tree = await paint()
+await rev23SetText('clipboard\nfailure\n')
+globalThis.navigator.clipboard.writeText = async () => { throw new Error('clipboard denied') }
+const rev23CopiedBeforeFailure = copiedTexts.length
+await rev23Open(0, 17)
+await rev23Click()
+check('adversarial quote: clipboard failure without inputActions shows the copy-failed toast',
+  copiedTexts.length === rev23CopiedBeforeFailure
+  && labelOf(rev23Tree).includes('复制引用失败'),
+  labelOf(rev23Tree).slice(-160))
+globalThis.navigator.clipboard.writeText = rev23RealClipboard
+props.inputActions = rev23Actions
+rev23Tree = await paint()
+
+// A double click on the menu row must not insert twice.
+await rev23SetText('double\nclick\n')
+const rev23CallsBeforeDouble = rev23Actions.calls.length
+await rev23Open(0, 12)
+rev23MenuRow()?.props?.onClick?.()
+rev23Tree = await paint()
+rev23MenuRow()?.props?.onClick?.()
+rev23Tree = await paint()
+check('adversarial quote: clicking the row twice inserts exactly once',
+  rev23Actions.calls.length === rev23CallsBeforeDouble + 1 && rev23Menus().length === 0,
+  `${rev23Actions.calls.length - rev23CallsBeforeDouble} insert(s)`)
+
+// Blur and tab switch invalidate the stored selection (no stale offsets).
+await rev23SetText('blur\nselection\n')
+rev23Textarea()?.props?.onSelect?.({ target: { selectionStart: 0, selectionEnd: 5 } })
+rev23Tree = await paint()
+rev23Textarea()?.props?.onBlur?.({})
+rev23Tree = await paint()
+const rev23BlurPrevented = await rev23Open(0, 0, {})
+check('adversarial quote: a blurred editor does not reuse the old selection',
+  rev23BlurPrevented === true && rev23Menus().length === 1
+  && rev23Row('将内容添加到对话')?.props?.disabled === true && rev23Row('剪切')?.props?.disabled === true)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev23Tree = await paint()
+await rev23Textarea()?.props?.onSelect?.({ target: { selectionStart: 0, selectionEnd: 5 } })
+rev23Tree = await paint()
+nodeByTitle(rev23Tree, 'script.py')?.props?.onClick?.()
+rev23Tree = await paint()
+const rev23SwitchPrevented = await rev23Open(0, 0, {})
+check('adversarial quote: switching tabs invalidates the selection from the previous buffer',
+  rev23SwitchPrevented === true && rev23Menus().length === 1
+  && rev23Row('将内容添加到对话')?.props?.disabled === true)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev23Tree = await paint()
+
+// Ctrl+S / F5 must not fire while the selection menu owns the keyboard.
+nodeByTitle(rev23Tree, 'module.py')?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23SetText('dirty for shortcut test\n')
+const rev23FilePosts = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const rev23RunCalls = () => calls.filter((call) => call.path.endsWith('/run')).length
+const rev23PostsBefore = rev23FilePosts()
+const rev23RunsBefore = rev23RunCalls()
+await rev23Open(0, 5)
+dispatchKey(rev23Tree, { key: 's', ctrlKey: true, preventDefault() {} })
+rev23Tree = await paint()
+check('adversarial quote: Ctrl+S does not save while the selection menu is open',
+  rev23FilePosts() === rev23PostsBefore && rev23Menus().length === 1,
+  `saves=${rev23FilePosts() - rev23PostsBefore} menu=${rev23Menus().length}`)
+dispatchKey(rev23Tree, { key: 'F5', preventDefault() {} })
+rev23Tree = await paint()
+check('adversarial quote: F5 does not run the file while the selection menu is open',
+  rev23RunCalls() === rev23RunsBefore && rev23Menus().length === 1,
+  `runs=${rev23RunCalls() - rev23RunsBefore} menu=${rev23Menus().length}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev23Tree = await paint()
+dispatchKey(rev23Tree, { key: 's', ctrlKey: true, preventDefault() {} })
+rev23Tree = await paint()
+rev23Tree = await paint()
+check('adversarial quote: Ctrl+S saves again once the selection menu is closed',
+  rev23FilePosts() === rev23PostsBefore + 1, `saves=${rev23FilePosts() - rev23PostsBefore}`)
+
+// Fence language mapping for markdown, javascript and plain-text mode.
+nodeByTitle(rev23Tree, 'README.md')?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23SetText('# title\nbody text\n')
+await rev23Open(0, 7)
+await rev23Click()
+check('adversarial quote: a .md tab uses the markdown fence',
+  rev23LastQuote()?.startsWith('引用 README.md（第 1 行）：\n\n```markdown\n'), JSON.stringify((rev23LastQuote() ?? '').slice(0, 50)))
+dispatchKey(rev23Tree, { key: 'p', ctrlKey: true, preventDefault() {} })
+rev23Tree = await paint()
+find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'app2.js' } })
+rev23Tree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 180))
+rev23Tree = await paint()
+const rev23QuickLabels = find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-quick-row')).map((element) => labelOf(element))
+const rev23AppRow = find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-quick-row'))
+  .find((element) => labelOf(element).includes('app2.js'))
+rev23AppRow?.props?.onClick?.()
+rev23Tree = await paint()
+rev23Tree = await paint()
+await rev23SetText('const answer = 42\n')
+const rev23JsActive = find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'src/app2.js').length === 1
+await rev23Open(0, 17)
+await rev23Click()
+check('adversarial quote: a .js tab uses the javascript fence',
+  rev23JsActive && rev23LastQuote()?.startsWith('引用 src/app2.js（第 1 行）：\n\n```javascript\n'),
+  `${JSON.stringify(rev23QuickLabels)} / ${JSON.stringify((rev23LastQuote() ?? '').slice(0, 60))}`)
+nodeByTitle(rev23Tree, 'README.md')?.props?.onClick?.()
+rev23Tree = await paint()
+clickModeButton(rev23Tree)
+rev23Tree = await paint()
+menuRows(rev23Tree).find((row) => textOf(row).includes('文本编辑器'))?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23SetText('# title\nbody text\n')
+await rev23Open(0, 7)
+await rev23Click()
+check('adversarial quote: plain-text view mode falls back to the text fence',
+  rev23LastQuote()?.includes('```text\n'), JSON.stringify((rev23LastQuote() ?? '').slice(0, 50)))
+
+// CRLF and leading/trailing whitespace are preserved byte-for-byte in the quote.
+nodeByTitle(rev23Tree, 'module.py')?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23SetText('one\r\ntwo\r\n')
+await rev23Open(0, 7)
+await rev23Click()
+const rev23CrlfQuote = rev23LastQuote()
+check('adversarial quote: CRLF selected text is quoted without silent normalization',
+  typeof rev23CrlfQuote === 'string' && rev23CrlfQuote.includes('one\r\n'), JSON.stringify(rev23CrlfQuote ?? null))
+await rev23SetText('  padded line  \nnext\n')
+await rev23Open(0, 16)
+await rev23Click()
+const rev23PaddedQuote = rev23LastQuote()
+check('adversarial quote: leading and trailing spaces are preserved in the quote',
+  typeof rev23PaddedQuote === 'string' && rev23PaddedQuote.includes('  padded line  \n'), JSON.stringify(rev23PaddedQuote ?? null))
+
+// Longest backtick run wins: a selection containing four backticks needs five.
+const rev23FourFence = '`a\n````\n`\n'
+await rev23SetText(rev23FourFence)
+await rev23Open(0, rev23FourFence.length)
+await rev23Click()
+const rev23FourQuote = rev23LastQuote()
+check('adversarial quote: a selection containing ```` is fenced with five backticks',
+  typeof rev23FourQuote === 'string'
+  && rev23FourQuote.startsWith('引用 module.py（第 1–3 行）：\n\n`````python\n')
+  && rev23FourQuote.endsWith('\n`````\n'),
+  JSON.stringify((rev23FourQuote ?? '').slice(0, 60)))
+
+// Helper-level checks for the range and fence math (no UI involved).
+const quoteRangeHelper = clientModule.__test.selectionLineRange
+const quoteFenceHelper = clientModule.__test.quoteFenceLength
+check('adversarial quote: helper reports one line for a trailing-newline selection',
+  quoteRangeHelper('line1\n', 0, 6).startLine === 1 && quoteRangeHelper('line1\n', 0, 6).endLine === 1,
+  JSON.stringify(quoteRangeHelper('line1\n', 0, 6)))
+check('adversarial quote: helper keeps ordinary multi-line ranges unchanged',
+  quoteRangeHelper('a\nb\nc\n', 0, 3).startLine === 1 && quoteRangeHelper('a\nb\nc\n', 0, 3).endLine === 2
+  && quoteRangeHelper('a\nb\nc\n', 0, 5).endLine === 3,
+  JSON.stringify([quoteRangeHelper('a\nb\nc\n', 0, 3), quoteRangeHelper('a\nb\nc\n', 0, 5)]))
+check('adversarial quote: fence length is one more than the longest backtick run, minimum three',
+  quoteFenceHelper('plain') === 3 && quoteFenceHelper('a ``` b') === 4
+  && quoteFenceHelper('````') === 5 && quoteFenceHelper('`x`') === 3,
+  JSON.stringify([quoteFenceHelper('plain'), quoteFenceHelper('a ``` b'), quoteFenceHelper('````')]))
+
+const rev23ClickRow = async (label) => {
+  rev23Row(label)?.props?.onClick?.()
+  rev23Tree = await paint()
+  rev23Tree = await paint()
+}
+const rev23Value = () => rev23Textarea()?.props?.value
+
+// Standard edit items: order, separators and the add-to-chat item at the end.
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+const rev23Labels = rev23Rows().map((row) => labelOf(row))
+const rev23Order = ['撤销', '重做', '剪切', '复制', '粘贴', '全选', '将内容添加到对话']
+const rev23OrderIndexes = rev23Order.map((label) => rev23Labels.findIndex((text) => text.includes(label)))
+check('adversarial quote: the menu lists undo/redo, edit items and add-to-chat in order',
+  rev23OrderIndexes.every((at, index) => at >= 0 && (index === 0 || at > rev23OrderIndexes[index - 1])),
+  JSON.stringify(rev23Labels))
+check('adversarial quote: the menu has exactly two separators',
+  find(rev23Tree, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length === 2)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev23Tree = await paint()
+
+// Copy: writes the selected text and toasts.
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+const rev23CopiedBeforeCopy = copiedTexts.length
+await rev23ClickRow('复制')
+check('adversarial quote: copy writes the selected text to the clipboard',
+  copiedTexts.length === rev23CopiedBeforeCopy + 1 && copiedTexts[copiedTexts.length - 1] === 'one'
+  && labelOf(rev23Tree).includes('已复制选中内容'), labelOf(rev23Tree).slice(-120))
+
+// Cut: clipboard first, then the buffer edit.
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+const rev23CopiedBeforeCut = copiedTexts.length
+await rev23ClickRow('剪切')
+check('adversarial quote: cut copies the selection and then removes it',
+  rev23Value() === '\ntwo\nthree\n' && copiedTexts.length === rev23CopiedBeforeCut + 1
+  && copiedTexts[copiedTexts.length - 1] === 'one', JSON.stringify(rev23Value()))
+
+// Paste: insert at the caret and replace a selection; unavailable readText warns.
+const rev23Clipboard = globalThis.navigator.clipboard
+rev23Clipboard.readText = async () => 'ZZ'
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 0)
+await rev23ClickRow('粘贴')
+check('adversarial quote: paste inserts the clipboard at the caret',
+  rev23Value() === 'ZZone\ntwo\nthree\n', JSON.stringify(rev23Value()))
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+await rev23ClickRow('粘贴')
+check('adversarial quote: paste replaces the selected range',
+  rev23Value() === 'ZZ\ntwo\nthree\n', JSON.stringify(rev23Value()))
+delete rev23Clipboard.readText
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+await rev23ClickRow('粘贴')
+check('adversarial quote: paste without clipboard read support warns and keeps the buffer',
+  rev23Value() === 'one\ntwo\nthree\n' && labelOf(rev23Tree).includes('无法读取剪贴板'),
+  labelOf(rev23Tree).slice(-120))
+
+// Select all syncs the selection and enables add-to-chat for the whole buffer.
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 0, {})
+await rev23ClickRow('全选')
+await rev23Open(0, 0, {})
+check('adversarial quote: select all enables add-to-chat with the whole buffer selected',
+  rev23Row('将内容添加到对话')?.props?.disabled === false)
+await rev23ClickRow('将内容添加到对话')
+check('adversarial quote: the select-all quote spans the whole file',
+  rev23LastQuote()?.startsWith('引用 module.py（第 1–3 行）：'), JSON.stringify((rev23LastQuote() ?? '').slice(0, 50)))
+
+// Undo/redo degrade to the snapshot stack when execCommand is unavailable/failing.
+globalThis.document.execCommand = () => false
+nodeByTitle(rev23Tree, 'script.py')?.props?.onClick?.()
+rev23Tree = await paint()
+nodeByTitle(rev23Tree, 'module.py')?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23SetText('A')
+await rev23SetText('AB')
+await rev23Open(0, 0, {})
+await rev23ClickRow('撤销')
+check('adversarial quote: undo restores the previous buffer when execCommand is unavailable',
+  rev23Value() === 'A', JSON.stringify(rev23Value()))
+await rev23Open(0, 0, {})
+await rev23ClickRow('重做')
+check('adversarial quote: redo reapplies the undone edit', rev23Value() === 'AB', JSON.stringify(rev23Value()))
+delete globalThis.document.execCommand
+nodeByTitle(rev23Tree, 'script.py')?.props?.onClick?.()
+rev23Tree = await paint()
+nodeByTitle(rev23Tree, 'module.py')?.props?.onClick?.()
+rev23Tree = await paint()
+await rev23Open(0, 0, {})
+await rev23ClickRow('撤销')
+check('adversarial quote: undo with an empty history shows the empty toast',
+  labelOf(rev23Tree).includes('没有可撤销的操作'), labelOf(rev23Tree).slice(-120))
+
+// A clipboard write failure must not edit the buffer.
+const rev23WriteOriginal = globalThis.navigator.clipboard.writeText
+globalThis.navigator.clipboard.writeText = async () => { throw new Error('clipboard denied') }
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+await rev23ClickRow('复制')
+check('adversarial quote: a clipboard write failure toasts and keeps the buffer',
+  labelOf(rev23Tree).includes('复制引用失败') && rev23Value() === 'one\ntwo\nthree\n',
+  labelOf(rev23Tree).slice(-120))
+await rev23SetText('one\ntwo\nthree\n')
+await rev23Open(0, 3)
+await rev23ClickRow('剪切')
+check('adversarial quote: a failed cut clipboard write never deletes the selection',
+  labelOf(rev23Tree).includes('复制引用失败') && rev23Value() === 'one\ntwo\nthree\n',
+  labelOf(rev23Tree).slice(-120))
+globalThis.navigator.clipboard.writeText = rev23WriteOriginal
+
+props.inputActions = quoteActions
+rev23Tree = await paint()
+}
+
+/* ---- task-26: tester4 independent re-verification (0.12.0 final) ----------- */
+{
+const rev26Actions = { mode: 'undefined', calls: [] }
+rev26Actions.insertQuote = (text) => {
+  rev26Actions.calls.push(text)
+  if (rev26Actions.mode === 'throw') throw new Error('insertQuote exploded')
+  if (rev26Actions.mode === 'false') return false
+  if (rev26Actions.mode === 'true') return true
+  return undefined
+}
+props.inputActions = rev26Actions
+let rev26Tree = await paint()
+nodeByTitle(rev26Tree, 'module.py')?.props?.onClick?.()
+rev26Tree = await paint()
+const rev26Textarea = () => find(rev26Tree, (element) => element.type === 'textarea')[0]
+const rev26Value = () => rev26Textarea()?.props?.value
+const rev26Menus = () => find(rev26Tree, (element) => classIncludes(element, 'dsh-ce-selection-menu'))
+const rev26Rows = () => find(rev26Tree, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+const rev26Row = (label) => rev26Rows().find((row) => labelOf(row).includes(label))
+const rev26LastQuote = () => rev26Actions.calls[rev26Actions.calls.length - 1]
+const rev26SetText = async (text) => {
+  rev26Textarea()?.props?.onChange?.({ target: { value: text } })
+  rev26Tree = await paint()
+}
+const rev26Open = async (start, end, target) => {
+  let prevented = false
+  rev26Textarea()?.props?.onContextMenu?.({
+    target: target ?? { selectionStart: start, selectionEnd: end },
+    clientX: 150,
+    clientY: 130,
+    preventDefault() { prevented = true },
+    stopPropagation() {},
+  })
+  rev26Tree = await paint()
+  return prevented
+}
+const rev26ClickRow = async (label) => {
+  rev26Row(label)?.props?.onClick?.()
+  rev26Tree = await paint()
+  rev26Tree = await paint()
+}
+const rev26OpenRow = async (label, start, end) => {
+  await rev26Open(start, end)
+  await rev26ClickRow(label)
+}
+const rev26AddToChat = async (start, end) => {
+  await rev26OpenRow('将内容添加到对话', start, end)
+  return rev26LastQuote()
+}
+// Tab switches clear the per-tab undo/redo stacks; use them to start a clean history.
+const rev26ClearHistory = async () => {
+  nodeByTitle(rev26Tree, 'script.py')?.props?.onClick?.()
+  rev26Tree = await paint()
+  nodeByTitle(rev26Tree, 'module.py')?.props?.onClick?.()
+  rev26Tree = await paint()
+}
+
+// D-1: fence length adapts to the selection, open/close stay consistent.
+await rev26SetText('a\n```\nb\n``````\nc\n')
+let rev26Quote = await rev26AddToChat(0, 20)
+const rev26FenceMatch = /^(`{3,})python$/m.exec(rev26Quote ?? '')
+const rev26Fence = rev26FenceMatch?.[1]
+const rev26FenceOnlyLines = (rev26Quote ?? '').split('\n').filter((line) => /^`+$/.test(line))
+check('reverify D-1: a selection with a six-backtick run uses a seven-backtick fence, opened and closed once',
+  rev26Fence === '```````'
+  && (rev26Quote ?? '').split('\n').includes('```````python')
+  && rev26FenceOnlyLines.filter((line) => line === '```````').length === 1,
+  `fence=${rev26Fence} bare=${JSON.stringify(rev26FenceOnlyLines)}`)
+await rev26SetText('x\n```\ny\n')
+rev26Quote = await rev26AddToChat(0, 8)
+const rev26FenceMatch2 = /^(`{3,})python$/m.exec(rev26Quote ?? '')
+check('reverify D-1: a selection with one triple-backtick run uses a four-backtick fence',
+  rev26FenceMatch2?.[1] === '````' && (rev26Quote ?? '').includes('\n````python\n'),
+  `fence=${rev26FenceMatch2?.[1]}`)
+
+// D-2: end-at-line-start and full-selection line numbers.
+await rev26SetText('l1\nl2\nl3\nl4\n')
+rev26Quote = await rev26AddToChat(0, 3)
+check('reverify D-2: selecting the first line including its newline reports line 1',
+  rev26Quote?.startsWith('引用 module.py（第 1 行）：'), (rev26Quote ?? '').split('\n')[0])
+await rev26SetText('l1\nl2\nl3\nl4\n')
+rev26Quote = await rev26AddToChat(3, 9)
+check('reverify D-2: a selection ending at line 4 start reports lines 2–3',
+  rev26Quote?.startsWith('引用 module.py（第 2–3 行）：'), (rev26Quote ?? '').split('\n')[0])
+await rev26SetText('a\nb\nc')
+rev26Quote = await rev26AddToChat(0, 5)
+check('reverify D-2: selecting a file without a trailing newline reports all three lines',
+  rev26Quote?.startsWith('引用 module.py（第 1–3 行）：'), (rev26Quote ?? '').split('\n')[0])
+
+// O-2: undefined is success (no clipboard write); explicit false / throw fall back.
+await rev26SetText('void\nreturn\n')
+rev26Actions.mode = 'undefined'
+const rev26CopiedBeforeVoid = copiedTexts.length
+rev26Quote = await rev26AddToChat(0, 5)
+check('reverify O-2: a void-returning insertQuote counts as success (toast, no clipboard write)',
+  rev26Actions.calls.length > 0 && copiedTexts.length === rev26CopiedBeforeVoid
+  && labelOf(rev26Tree).includes('已添加到对话输入框'),
+  labelOf(rev26Tree).slice(-140))
+rev26Actions.mode = 'false'
+const rev26CopiedBeforeFalse = copiedTexts.length
+await rev26AddToChat(0, 5)
+check('reverify O-2: an explicit false still falls back to the clipboard',
+  copiedTexts.length === rev26CopiedBeforeFalse + 1 && labelOf(rev26Tree).includes('插入失败，已复制引用内容'),
+  labelOf(rev26Tree).slice(-140))
+rev26Actions.mode = 'throw'
+const rev26CopiedBeforeThrow = copiedTexts.length
+await rev26AddToChat(0, 5)
+check('reverify O-2: a thrown insertQuote still falls back to the clipboard',
+  copiedTexts.length === rev26CopiedBeforeThrow + 1 && labelOf(rev26Tree).includes('插入失败，已复制引用内容'))
+rev26Actions.mode = 'true'
+
+// task-25 menu: order, two separators, no-selection disabled states.
+await rev26SetText('menu\ncheck\n')
+await rev26Open(0, 4)
+const rev26Labels = rev26Rows().map((row) => labelOf(row).replace(/Ctrl\+[A-Z]/g, '').trim())
+check('reverify menu: items appear in the specified order',
+  JSON.stringify(rev26Labels) === JSON.stringify(['撤销', '重做', '剪切', '复制', '粘贴', '全选', '将内容添加到对话']),
+  JSON.stringify(rev26Labels))
+const rev26SepCount = find(rev26Menus()[0] ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length
+check('reverify menu: exactly two separators split the edit and chat groups', rev26SepCount === 2, `${rev26SepCount} separators`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev26Tree = await paint()
+await rev26Open(2, 2)
+check('reverify menu: a collapsed caret still opens the menu with selection items disabled',
+  rev26Menus().length === 1
+  && rev26Row('剪切')?.props?.disabled === true && rev26Row('复制')?.props?.disabled === true
+  && rev26Row('将内容添加到对话')?.props?.disabled === true
+  && rev26Row('粘贴')?.props?.disabled !== true && rev26Row('全选')?.props?.disabled !== true,
+  `menu=${rev26Menus().length}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev26Tree = await paint()
+
+// D-3 no-selection variant: shortcuts are blocked while the caret menu is open, restored after Esc.
+await rev26SetText('dirty\nshortcut\n')
+const rev26FilePosts = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const rev26Runs = () => calls.filter((call) => call.path.endsWith('/run')).length
+const rev26PostsBefore = rev26FilePosts()
+const rev26RunsBefore = rev26Runs()
+await rev26Open(2, 2)
+dispatchKey(rev26Tree, { key: 's', ctrlKey: true, preventDefault() {} })
+rev26Tree = await paint()
+check('reverify D-3: Ctrl+S is blocked while the caret menu is open',
+  rev26FilePosts() === rev26PostsBefore && rev26Menus().length === 1,
+  `saves=${rev26FilePosts() - rev26PostsBefore}`)
+dispatchKey(rev26Tree, { key: 'F5', preventDefault() {} })
+rev26Tree = await paint()
+check('reverify D-3: F5 is blocked while the caret menu is open',
+  rev26Runs() === rev26RunsBefore && rev26Menus().length === 1, `runs=${rev26Runs() - rev26RunsBefore}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+rev26Tree = await paint()
+dispatchKey(rev26Tree, { key: 's', ctrlKey: true, preventDefault() {} })
+rev26Tree = await paint()
+rev26Tree = await paint()
+check('reverify D-3: Ctrl+S saves again after the menu closes',
+  rev26FilePosts() === rev26PostsBefore + 1, `saves=${rev26FilePosts() - rev26PostsBefore}`)
+
+// Copy: writes the selection, toasts, leaves the buffer alone.
+await rev26ClearHistory()
+await rev26SetText('one\ntwo\nthree\n')
+const rev26CopiedBeforeCopy = copiedTexts.length
+await rev26OpenRow('复制', 0, 3)
+check('reverify menu: copy writes the selection to the clipboard and reports it',
+  copiedTexts.length === rev26CopiedBeforeCopy + 1 && copiedTexts[copiedTexts.length - 1] === 'one'
+  && rev26Value() === 'one\ntwo\nthree\n' && labelOf(rev26Tree).includes('已复制选中内容'),
+  JSON.stringify(copiedTexts[copiedTexts.length - 1]))
+
+// Cut then undo/redo through the menu, on the snapshot path (no execCommand in this stub).
+await rev26SetText('one\ntwo\nthree\n')
+const rev26CopiedBeforeCut = copiedTexts.length
+await rev26OpenRow('剪切', 0, 3)
+check('reverify menu: cut copies first and then removes the selection',
+  copiedTexts.length === rev26CopiedBeforeCut + 1 && copiedTexts[copiedTexts.length - 1] === 'one'
+  && rev26Value() === '\ntwo\nthree\n', JSON.stringify(rev26Value()))
+await rev26OpenRow('撤销', 0, 0)
+check('reverify menu: undo restores a cut selection', rev26Value() === 'one\ntwo\nthree\n', JSON.stringify(rev26Value()))
+await rev26OpenRow('重做', 0, 0)
+check('reverify menu: redo re-applies the cut', rev26Value() === '\ntwo\nthree\n', JSON.stringify(rev26Value()))
+
+// Paste: insert at caret, replace a selection, empty clipboard and denied permission.
+const rev26RealRead = globalThis.navigator.clipboard.readText
+globalThis.navigator.clipboard.readText = async () => 'ZZ'
+await rev26SetText('one\ntwo')
+await rev26OpenRow('粘贴', 3, 3)
+check('reverify menu: paste inserts the clipboard at the caret',
+  rev26Value() === 'oneZZ\ntwo', JSON.stringify(rev26Value()))
+globalThis.navigator.clipboard.readText = async () => 'ZZ'
+await rev26SetText('one\ntwo')
+await rev26OpenRow('粘贴', 0, 3)
+check('reverify menu: paste replaces the current selection',
+  rev26Value() === 'ZZ\ntwo', JSON.stringify(rev26Value()))
+globalThis.navigator.clipboard.readText = async () => ''
+await rev26SetText('one\ntwo')
+await rev26OpenRow('粘贴', 2, 2)
+check('reverify menu: an empty clipboard leaves the buffer untouched', rev26Value() === 'one\ntwo', JSON.stringify(rev26Value()))
+globalThis.navigator.clipboard.readText = async () => { throw new Error('denied') }
+await rev26SetText('one\ntwo')
+await rev26OpenRow('粘贴', 2, 2)
+check('reverify menu: a denied clipboard read toasts and leaves the buffer untouched',
+  rev26Value() === 'one\ntwo' && labelOf(rev26Tree).includes('无法读取剪贴板'),
+  labelOf(rev26Tree).slice(-120))
+globalThis.navigator.clipboard.readText = rev26RealRead
+
+// Select all via the caret menu, then add the whole file to chat.
+await rev26SetText('a\nb\nc\n')
+await rev26Open(0, 0)
+await rev26ClickRow('全选')
+await rev26Open(0, 0, {})
+check('reverify menu: select all enables the selection-only items on reopen',
+  rev26Row('剪切')?.props?.disabled !== true && rev26Row('复制')?.props?.disabled !== true
+  && rev26Row('将内容添加到对话')?.props?.disabled !== true)
+rev26Actions.mode = 'true'
+const rev26CallsBeforeAll = rev26Actions.calls.length
+await rev26ClickRow('将内容添加到对话')
+const rev26AllQuote = rev26LastQuote()
+check('reverify menu: select all then add-to-chat quotes the whole file with its line range',
+  rev26Actions.calls.length === rev26CallsBeforeAll + 1
+  && rev26AllQuote?.startsWith('引用 module.py（第 1–3 行）：')
+  && rev26AllQuote.includes('a\nb\nc'),
+  JSON.stringify((rev26AllQuote ?? '').slice(0, 50)))
+
+// Undo stack keeps at most 50 snapshots.
+await rev26ClearHistory()
+for (let index = 1; index <= 52; index += 1) await rev26SetText(`v${index}`)
+const rev26Undo = async () => { await rev26OpenRow('撤销', 0, 0) }
+for (let index = 0; index < 50; index += 1) await rev26Undo()
+check('reverify menu: the undo stack stops after 50 steps and keeps the oldest retained state',
+  rev26Value() === 'v2', `value=${JSON.stringify(rev26Value())}`)
+await rev26Undo()
+check('reverify menu: undoing past the retained history reports an empty stack',
+  labelOf(rev26Tree).includes('没有可撤销的操作') && rev26Value() === 'v2',
+  labelOf(rev26Tree).slice(-80))
+
+// Redo stack is cleared by a new edit; undo does not leak across tabs.
+await rev26ClearHistory()
+await rev26SetText('base')
+await rev26SetText('edited')
+await rev26Undo()
+await rev26SetText('fresh')
+await rev26OpenRow('重做', 0, 0)
+check('reverify menu: a new edit clears the redo stack',
+  labelOf(rev26Tree).includes('没有可重做的操作') && rev26Value() === 'fresh',
+  `${labelOf(rev26Tree).slice(-60)} / ${rev26Value()}`)
+await rev26ClearHistory()
+await rev26SetText('tab-a')
+nodeByTitle(rev26Tree, 'script.py')?.props?.onClick?.()
+rev26Tree = await paint()
+const rev26ScriptBefore = rev26Value()
+await rev26OpenRow('撤销', 0, 0)
+check('reverify menu: undo after a tab switch is empty and leaves the new buffer alone',
+  labelOf(rev26Tree).includes('没有可撤销的操作') && rev26Value() === rev26ScriptBefore,
+  `${labelOf(rev26Tree).slice(-60)} / ${rev26Value() === rev26ScriptBefore}`)
+
+// execCommand: throwing and true-but-no-DOM-area both fall back to the snapshot stack.
+nodeByTitle(rev26Tree, 'module.py')?.props?.onClick?.()
+rev26Tree = await paint()
+await rev26ClearHistory()
+await rev26SetText('exe')
+await rev26SetText('exec')
+const rev26RealExecCommand = globalThis.document.execCommand
+globalThis.document.execCommand = () => { throw new Error('execCommand exploded') }
+await rev26OpenRow('撤销', 0, 0)
+check('reverify menu: a throwing execCommand degrades to the snapshot undo',
+  rev26Value() === 'exe', JSON.stringify(rev26Value()))
+globalThis.document.execCommand = () => true
+await rev26SetText('again')
+await rev26SetText('again2')
+const rev26ValueBeforeTrueExec = rev26Value()
+await rev26OpenRow('撤销', 0, 0)
+check('reverify menu: execCommand returning true without a DOM area still restores a snapshot',
+  rev26Value() === 'again' && rev26Value() !== rev26ValueBeforeTrueExec, JSON.stringify(rev26Value()))
+globalThis.document.execCommand = rev26RealExecCommand
+
+// Async clipboard race: the paste read must not land in a tab that became active meanwhile.
+await rev26ClearHistory()
+await rev26SetText('AAA')
+const rev26RaceRealRead = globalThis.navigator.clipboard.readText
+let rev26RaceResolve = null
+globalThis.navigator.clipboard.readText = () => new Promise((resolve) => { rev26RaceResolve = resolve })
+await rev26Open(1, 1)
+rev26Row('粘贴')?.props?.onClick?.()
+rev26Tree = await paint()
+nodeByTitle(rev26Tree, 'script.py')?.props?.onClick?.()
+rev26Tree = await paint()
+const rev26RaceTabBefore = rev26Value()
+rev26RaceResolve?.('RACE')
+await paint()
+await paint()
+await paint()
+const rev26RaceAfter = rev26Value()
+// The captured render's replaceActiveText still targets the tab that was active when
+// the menu opened; check that buffer too (the new tab looks untouched either way).
+nodeByTitle(rev26Tree, 'module.py')?.props?.onClick?.()
+rev26Tree = await paint()
+await paint()
+const rev26RaceOriginAfter = rev26Value()
+const rev26RaceToast = labelOf(rev26Tree)
+globalThis.navigator.clipboard.readText = rev26RaceRealRead
+check('reverify menu: an async paste never lands in a tab that became active after the menu opened',
+  rev26RaceAfter === rev26RaceTabBefore && rev26RaceOriginAfter === 'AAA'
+  && rev26RaceToast.includes('已切换文件，操作已取消'),
+  `newTab ${JSON.stringify(rev26RaceTabBefore)} -> ${JSON.stringify(rev26RaceAfter)}, oldTab "AAA" -> ${JSON.stringify(rev26RaceOriginAfter)}, toast=${JSON.stringify(rev26RaceToast.slice(-80))}`)
+
+// Same race for cut: the clipboard write may resolve after a tab switch, and the
+// deletion must not touch either buffer.
+await rev26ClearHistory()
+await rev26SetText('AAA')
+const rev26CutRealWrite = globalThis.navigator.clipboard.writeText
+let rev26CutResolve = null
+globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => { rev26CutResolve = resolve })
+await rev26Open(0, 3)
+rev26Row('剪切')?.props?.onClick?.()
+rev26Tree = await paint()
+nodeByTitle(rev26Tree, 'script.py')?.props?.onClick?.()
+rev26Tree = await paint()
+const rev26CutScriptBefore = rev26Value()
+rev26CutResolve?.(true)
+await paint()
+await paint()
+const rev26CutScriptAfter = rev26Value()
+const rev26CutToast = labelOf(rev26Tree)
+nodeByTitle(rev26Tree, 'module.py')?.props?.onClick?.()
+rev26Tree = await paint()
+const rev26CutOriginAfter = rev26Value()
+globalThis.navigator.clipboard.writeText = rev26CutRealWrite
+check('reverify menu: an async cut never deletes from a tab that became active after the menu opened',
+  rev26CutScriptAfter === rev26CutScriptBefore && rev26CutOriginAfter === 'AAA'
+  && rev26CutToast.includes('已切换文件，操作已取消'),
+  `newTab ${JSON.stringify(rev26CutScriptBefore)} -> ${JSON.stringify(rev26CutScriptAfter)}, oldTab "AAA" -> ${JSON.stringify(rev26CutOriginAfter)}`)
+
+props.inputActions = quoteActions
+rev26Tree = await paint()
+}
+
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

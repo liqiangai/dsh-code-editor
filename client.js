@@ -426,6 +426,23 @@ window.__ModuleLoader__.load({
       'tab.copyBreadcrumb': '复制痕迹导航路径',
       'tab.reopen': '重新打开编辑器的方式…',
       'tab.addToChat': '复制为聊天引用',
+      'selection.menuLabel': '选区菜单',
+      'selection.addToChat': '将内容添加到对话',
+      'selection.added': '已添加到对话输入框',
+      'selection.copied': '已复制引用内容，可粘贴到对话',
+      'selection.fallbackCopied': '插入失败，已复制引用内容，可粘贴到对话',
+      'selection.copyFailed': '复制引用失败',
+      'selection.undo': '撤销',
+      'selection.redo': '重做',
+      'selection.cut': '剪切',
+      'selection.copy': '复制',
+      'selection.paste': '粘贴',
+      'selection.selectAll': '全选',
+      'selection.undoEmpty': '没有可撤销的操作',
+      'selection.redoEmpty': '没有可重做的操作',
+      'selection.pasteUnavailable': '无法读取剪贴板，请用 Ctrl+V',
+      'selection.copiedText': '已复制选中内容',
+      'selection.tabChanged': '已切换文件，操作已取消',
       'tab.copyDone': '已复制{label}',
       'tab.copyFailed': '无法访问剪贴板，请手动复制路径',
       'tab.closingDirty': '有 {count} 个未保存的标签，仍要关闭吗？',
@@ -689,6 +706,23 @@ window.__ModuleLoader__.load({
       'tab.copyBreadcrumb': 'Copy breadcrumb path',
       'tab.reopen': 'Reopen editor with…',
       'tab.addToChat': 'Copy as chat reference',
+      'selection.menuLabel': 'Selection menu',
+      'selection.addToChat': 'Add selection to chat',
+      'selection.added': 'Added to the chat input',
+      'selection.copied': 'Quote copied; paste it into the chat',
+      'selection.fallbackCopied': 'Insert failed; the quote was copied for pasting',
+      'selection.copyFailed': 'Could not copy the quote',
+      'selection.undo': 'Undo',
+      'selection.redo': 'Redo',
+      'selection.cut': 'Cut',
+      'selection.copy': 'Copy',
+      'selection.paste': 'Paste',
+      'selection.selectAll': 'Select all',
+      'selection.undoEmpty': 'Nothing to undo',
+      'selection.redoEmpty': 'Nothing to redo',
+      'selection.pasteUnavailable': 'Cannot read the clipboard; use Ctrl+V',
+      'selection.copiedText': 'Copied the selection',
+      'selection.tabChanged': 'Switched files; the action was cancelled',
       'tab.copyDone': 'Copied {label}',
       'tab.copyFailed': 'Clipboard unavailable; copy the path manually',
       'tab.closingDirty': '{count} tab(s) have unsaved changes. Close anyway?',
@@ -846,6 +880,83 @@ window.__ModuleLoader__.load({
       if (language === 'py' || language === 'sh' || language === 'yaml' || language === 'docker') return 'hash'
       if (language === 'diff') return 'diff'
       return 'text'
+    }
+
+    // Markdown fence info strings for the languages languageOf() can return.
+    const QUOTE_FENCE_LANGUAGES = {
+      py: 'python',
+      sh: 'bash',
+      md: 'markdown',
+      js: 'javascript',
+      ts: 'typescript',
+      c: 'c',
+      java: 'java',
+      go: 'go',
+      rust: 'rust',
+      yaml: 'yaml',
+      json: 'json',
+      css: 'css',
+      html: 'html',
+      sql: 'sql',
+      docker: 'dockerfile',
+      diff: 'diff',
+      text: 'text',
+    }
+
+    function quoteFenceLanguage(language) {
+      const key = String(language ?? '').toLowerCase()
+      return QUOTE_FENCE_LANGUAGES[key] ?? 'text'
+    }
+
+    /** 1-based inclusive line numbers for a [start, end) text selection. */
+    function selectionLineRange(text, start, end) {
+      const source = String(text ?? '')
+      const safeStart = Math.max(0, Math.min(Number(start) || 0, source.length))
+      const safeEnd = Math.max(safeStart, Math.min(Number(end) || 0, source.length))
+      const startLine = source.slice(0, safeStart).split('\n').length
+      // A selection that ends exactly at the next line's first character (its last
+      // selected character is `\n`) stops on the previous line: selecting line 4 up to
+      // the beginning of line 5 is still "line 4", and selecting to EOF after a final
+      // newline must not add an empty last line.
+      let endLine
+      if (safeEnd > safeStart) {
+        endLine = source.slice(0, safeEnd).split('\n').length
+        if (safeEnd > 0 && source[safeEnd - 1] === '\n') endLine -= 1
+      } else {
+        endLine = startLine
+      }
+      const totalLines = source.split('\n').length
+      return {
+        startLine,
+        endLine: Math.max(startLine, Math.min(endLine, totalLines)),
+        text: source.slice(safeStart, safeEnd),
+      }
+    }
+
+    /** Fence length: one more backtick than the longest run in the selected text. */
+    function quoteFenceLength(selectedText) {
+      let longest = 0
+      for (const match of String(selectedText ?? '').matchAll(/`+/g)) {
+        longest = Math.max(longest, match[0].length)
+      }
+      return Math.max(3, longest + 1)
+    }
+
+    function buildSelectionQuote({ path, text, start, end, language }) {
+      const range = selectionLineRange(text, start, end)
+      const fence = '`'.repeat(quoteFenceLength(range.text))
+      const header = range.startLine === range.endLine
+        ? `引用 ${path}（第 ${range.startLine} 行）：`
+        : `引用 ${path}（第 ${range.startLine}–${range.endLine} 行）：`
+      return {
+        path,
+        startLine: range.startLine,
+        endLine: range.endLine,
+        selected: range.text,
+        language: quoteFenceLanguage(language),
+        fence,
+        markdown: `${header}\n\n${fence}${quoteFenceLanguage(language)}\n${range.text}\n${fence}\n`,
+      }
     }
 
     const JS_KEYWORDS = 'const let var function return if else for while do switch case break continue class extends new this super typeof instanceof in of delete void yield await async import export from as default try catch finally throw static get set interface type enum implements readonly public private protected abstract namespace declare'
@@ -2356,7 +2467,7 @@ window.__ModuleLoader__.load({
         : h('span', { key: index }, token.text))
     }
 
-    function CodeEditor({ text, language, onChange, onScrollState, textareaRef, preRef: injectedPreRef }) {
+    function CodeEditor({ text, language, onChange, onScrollState, textareaRef, preRef: injectedPreRef, onSelectionChange, onSelectionClear, onSelectionContextMenu }) {
       const internalPreRef = useRef(null)
       const gutterRef = useRef(null)
       // Tests can inject a pre ref to observe the scroll bridge without a real DOM.
@@ -2393,6 +2504,20 @@ window.__ModuleLoader__.load({
         for (let line = 1; line <= lineCount; line += 1) rows.push(line)
         return rows.join('\n')
       }, [lineCount])
+
+      const readSelection = (event) => {
+        const area = event?.target ?? event?.currentTarget ?? textareaRef.current
+        if (area === null || area === undefined) return null
+        const start = Number(area.selectionStart)
+        const end = Number(area.selectionEnd)
+        if (!Number.isFinite(start) || !Number.isFinite(end)) return null
+        return { start, end }
+      }
+      const notifySelection = (event) => {
+        const range = readSelection(event)
+        if (range === null) return
+        if (typeof onSelectionChange === 'function') onSelectionChange(range)
+      }
 
       const handleKeyDown = useCallback((event) => {
         const area = event.currentTarget
@@ -2455,6 +2580,11 @@ window.__ModuleLoader__.load({
             onChange: (event) => onChange(event.target.value),
             onScroll: sync,
             onKeyDown: handleKeyDown,
+            onSelect: notifySelection,
+            onMouseUp: notifySelection,
+            onKeyUp: notifySelection,
+            onBlur: () => { if (typeof onSelectionClear === 'function') onSelectionClear() },
+            onContextMenu: (event) => { if (typeof onSelectionContextMenu === 'function') onSelectionContextMenu(event) },
           }),
         ),
       )
@@ -2487,6 +2617,7 @@ window.__ModuleLoader__.load({
       const cwd = typeof useSessions === 'function'
         ? useSessions((sessions) => sessions?.byId?.[sessionId]?.cwd ?? '')
         : ''
+      const inputActions = props !== null && typeof props === 'object' ? props.inputActions : undefined
 
       const [root, setRoot] = useState('')
       const [rootDraft, setRootDraft] = useState('')
@@ -2555,6 +2686,8 @@ window.__ModuleLoader__.load({
       if (ansiStripperRef.current === null) ansiStripperRef.current = createAnsiStripper()
       const tabsRef = useRef([])
       tabsRef.current = tabs
+      const activeIndexRef = useRef(activeIndex)
+      activeIndexRef.current = activeIndex
       const storedRef = useRef(null)
 
       const active = tabs[activeIndex] ?? null
@@ -2737,7 +2870,307 @@ window.__ModuleLoader__.load({
       }, [activeIndex])
 
       // Tab context menu: the same actions a VS Code tab offers, minus sharing.
+      const flashTimer = useRef(0)
+      const flash = useCallback((message) => {
+        setToast(message)
+        window.clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
+      }, [])
+
       const [tabMenu, setTabMenu] = useState(null)
+      const [selection, setSelection] = useState({ start: 0, end: 0 })
+      const [selectionMenu, setSelectionMenu] = useState(null)
+      const undoStackRef = useRef([])
+      const redoStackRef = useRef([])
+
+      const recordSelection = useCallback((range) => {
+        if (range === null || range === undefined || typeof range !== 'object') return
+        const start = Number(range.start)
+        const end = Number(range.end)
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+          setSelection({ start: 0, end: 0 })
+          return
+        }
+        setSelection({ start, end })
+      }, [])
+
+      const clearSelection = useCallback(() => {
+        setSelection({ start: 0, end: 0 })
+      }, [])
+
+      const openSelectionMenu = useCallback((event) => {
+        if (event === null || event === undefined) return
+        const area = event.target ?? event.currentTarget ?? null
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (tab === null) return
+        const areaStart = area !== null && area !== undefined ? Number(area.selectionStart) : Number.NaN
+        const areaEnd = area !== null && area !== undefined ? Number(area.selectionEnd) : Number.NaN
+        const rawStart = Number.isFinite(areaStart) ? areaStart : selection.start
+        const rawEnd = Number.isFinite(areaEnd) ? areaEnd : selection.end
+        // The standard edit items (paste/select-all) need the collapsed caret too, so the
+        // menu opens with no selection as well; selection-only items are disabled inside.
+        const start = Math.max(0, Math.min(rawStart, rawEnd, tab.text.length))
+        const end = Math.max(start, Math.min(Math.max(rawStart, rawEnd), tab.text.length))
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        if (typeof event.stopPropagation === 'function') event.stopPropagation()
+        const x = Number(event.clientX) || 24
+        const y = Number(event.clientY) || 52
+        const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - 224))
+        const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - 48))
+        setTabMenu(null)
+        setSelection({ start, end })
+        setSelectionMenu({ left, top, start, end, path: tab.path })
+      }, [activeIndex, selection.end, selection.start])
+
+      const writeClipboard = useCallback(async (text) => {
+        try {
+          if (navigator !== undefined && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text)
+            return true
+          }
+        } catch {
+          /* fall through to the failure toast */
+        }
+        return false
+      }, [])
+
+      const addSelectionToChat = useCallback(async () => {
+        const menu = selectionMenu
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (menu === null || tab === null) {
+          setSelectionMenu(null)
+          return
+        }
+        const start = Math.max(0, Math.min(menu.start, tab.text.length))
+        const end = Math.max(start, Math.min(menu.end, tab.text.length))
+        const language = tab.mode === MODE_TEXT ? 'text' : languageOf(tab.path)
+        const quote = buildSelectionQuote({ path: tab.path, text: tab.text, start, end, language })
+        setSelectionMenu(null)
+        const restoreFocus = () => {
+          const area = textareaRef.current
+          if (area === null || area === undefined) return
+          if (typeof area.focus === 'function') area.focus()
+          try {
+            if (typeof area.setSelectionRange === 'function') area.setSelectionRange(start, end)
+          } catch {
+            /* selection restore is best-effort */
+          }
+        }
+        if (inputActions !== null && inputActions !== undefined && typeof inputActions.insertQuote === 'function') {
+          let accepted = false
+          try {
+            accepted = inputActions.insertQuote(quote.markdown) !== false
+          } catch {
+            accepted = false
+          }
+          if (accepted) {
+            flash(t('selection.added'))
+            restoreFocus()
+            return
+          }
+          const copied = await writeClipboard(quote.markdown)
+          flash(copied ? t('selection.fallbackCopied') : t('selection.copyFailed'))
+          restoreFocus()
+          return
+        }
+        const copied = await writeClipboard(quote.markdown)
+        flash(copied ? t('selection.copied') : t('selection.copyFailed'))
+        restoreFocus()
+      }, [activeIndex, flash, inputActions, selectionMenu, writeClipboard])
+
+      const pushUndoSnapshot = useCallback((previousText) => {
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (tab === null) return
+        const area = textareaRef.current
+        const rawStart = area !== null && area !== undefined ? Number(area.selectionStart) : 0
+        const rawEnd = area !== null && area !== undefined ? Number(area.selectionEnd) : rawStart
+        const start = Number.isFinite(rawStart) ? rawStart : 0
+        const end = Number.isFinite(rawEnd) ? rawEnd : start
+        undoStackRef.current = [...undoStackRef.current, { path: tab.path, text: previousText, start, end }].slice(-50)
+        redoStackRef.current = []
+      }, [activeIndex])
+
+      const restoreAreaSelection = useCallback((start, end) => {
+        const apply = () => {
+          const area = textareaRef.current
+          if (area === null || area === undefined) return
+          try {
+            if (typeof area.focus === 'function') area.focus()
+            if (typeof area.setSelectionRange === 'function') area.setSelectionRange(start, end)
+          } catch {
+            /* focus/selection restore is best-effort */
+          }
+        }
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply)
+        else apply()
+      }, [])
+
+      const replaceActiveText = useCallback((nextText, selectionStart, selectionEnd) => {
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (tab === null) return
+        updateActive({ text: nextText, dirty: nextText !== tab.savedText })
+        setSelection({ start: selectionStart, end: selectionEnd })
+        restoreAreaSelection(selectionStart, selectionEnd)
+      }, [activeIndex, restoreAreaSelection, updateActive])
+
+      // execCommand first (it preserves the browser's native undo grouping), then the
+      // lightweight snapshot stack for environments where the controlled textarea does
+      // not reflect the DOM edit in React state.
+      const applyHistory = useCallback((direction) => {
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (tab === null) {
+          setSelectionMenu(null)
+          return
+        }
+        setSelectionMenu(null)
+        // A tab switch (or tab close) during the synchronous execCommand call is not
+        // expected, but the same path check keeps the snapshot stack honest.
+        const activeTab = tabsRef.current[activeIndexRef.current] ?? null
+        if (activeTab === null || activeTab.path !== tab.path) {
+          undoStackRef.current = []
+          redoStackRef.current = []
+          flash(t('selection.tabChanged'))
+          return
+        }
+        const area = textareaRef.current
+        try {
+          if (area !== null && area !== undefined && typeof area.focus === 'function') area.focus()
+          if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+            const handled = document.execCommand(direction === 'undo' ? 'undo' : 'redo') === true
+            const domText = area !== null && area !== undefined && typeof area.value === 'string' ? area.value : null
+            if (handled && domText !== null && domText !== tab.text) {
+              const rawStart = Number(area.selectionStart)
+              const rawEnd = Number(area.selectionEnd)
+              const start = Number.isFinite(rawStart) ? rawStart : 0
+              const end = Number.isFinite(rawEnd) ? rawEnd : start
+              replaceActiveText(domText, start, end)
+              return
+            }
+          }
+        } catch {
+          /* fall through to the snapshot stack */
+        }
+        const stack = direction === 'undo' ? undoStackRef : redoStackRef
+        const other = direction === 'undo' ? redoStackRef : undoStackRef
+        const entry = stack.current[stack.current.length - 1]
+        if (entry === undefined || entry.path !== tab.path) {
+          flash(t(direction === 'undo' ? 'selection.undoEmpty' : 'selection.redoEmpty'))
+          return
+        }
+        stack.current = stack.current.slice(0, -1)
+        other.current = [...other.current, { path: tab.path, text: tab.text, start: selection.start, end: selection.end }].slice(-50)
+        replaceActiveText(entry.text, entry.start, entry.end)
+      }, [activeIndex, flash, replaceActiveText, selection.end, selection.start])
+
+      const cutSelection = useCallback(async () => {
+        const menu = selectionMenu
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (menu === null || tab === null) {
+          setSelectionMenu(null)
+          return
+        }
+        const start = Math.max(0, Math.min(menu.start, tab.text.length))
+        const end = Math.max(start, Math.min(menu.end, tab.text.length))
+        if (end <= start) return
+        setSelectionMenu(null)
+        const copied = await writeClipboard(tab.text.slice(start, end))
+        if (!copied) {
+          flash(t('selection.copyFailed'))
+          return
+        }
+        // The clipboard write is async: never edit a background buffer if the user
+        // switched tabs while waiting.
+        const activeTab = tabsRef.current[activeIndexRef.current] ?? null
+        if (activeTab === null || activeTab.path !== tab.path) {
+          flash(t('selection.tabChanged'))
+          return
+        }
+        pushUndoSnapshot(tab.text)
+        replaceActiveText(`${tab.text.slice(0, start)}${tab.text.slice(end)}`, start, start)
+      }, [activeIndex, flash, pushUndoSnapshot, replaceActiveText, selectionMenu, writeClipboard])
+
+      const copySelection = useCallback(async () => {
+        const menu = selectionMenu
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (menu === null || tab === null) {
+          setSelectionMenu(null)
+          return
+        }
+        const start = Math.max(0, Math.min(menu.start, tab.text.length))
+        const end = Math.max(start, Math.min(menu.end, tab.text.length))
+        if (end <= start) return
+        setSelectionMenu(null)
+        const copied = await writeClipboard(tab.text.slice(start, end))
+        flash(copied ? t('selection.copiedText') : t('selection.copyFailed'))
+      }, [activeIndex, flash, selectionMenu, writeClipboard])
+
+      const pasteSelection = useCallback(async () => {
+        const menu = selectionMenu
+        const tab = tabsRef.current[activeIndex] ?? null
+        if (menu === null || tab === null) {
+          setSelectionMenu(null)
+          return
+        }
+        const start = Math.max(0, Math.min(menu.start, tab.text.length))
+        const end = Math.max(start, Math.min(menu.end, tab.text.length))
+        setSelectionMenu(null)
+        let value = null
+        try {
+          if (navigator !== undefined && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+            value = await navigator.clipboard.readText()
+          }
+        } catch {
+          value = null
+        }
+        if (typeof value !== 'string') {
+          flash(t('selection.pasteUnavailable'))
+          return
+        }
+        if (value === '') return
+        // readText is async: the active tab may have changed while waiting.
+        const activeTab = tabsRef.current[activeIndexRef.current] ?? null
+        if (activeTab === null || activeTab.path !== tab.path) {
+          flash(t('selection.tabChanged'))
+          return
+        }
+        pushUndoSnapshot(tab.text)
+        const caret = start + value.length
+        replaceActiveText(`${tab.text.slice(0, start)}${value}${tab.text.slice(end)}`, caret, caret)
+      }, [activeIndex, flash, pushUndoSnapshot, replaceActiveText, selectionMenu])
+
+      const selectAllText = useCallback(() => {
+        const tab = tabsRef.current[activeIndex] ?? null
+        setSelectionMenu(null)
+        if (tab === null) return
+        setSelection({ start: 0, end: tab.text.length })
+        restoreAreaSelection(0, tab.text.length)
+      }, [activeIndex, restoreAreaSelection])
+
+      // A tab switch invalidates any stored selection (the offsets belong to the old buffer).
+      useEffect(() => {
+        setSelection({ start: 0, end: 0 })
+        setSelectionMenu(null)
+        undoStackRef.current = []
+        redoStackRef.current = []
+      }, [activeIndex])
+
+      useEffect(() => {
+        if (selectionMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('.dsh-ce-selection-menu') !== null) return
+          setSelectionMenu(null)
+        }
+        const onEscape = (event) => {
+          if (event.key === 'Escape') setSelectionMenu(null)
+        }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onEscape)
+        }
+      }, [selectionMenu])
 
       const openTabMenu = useCallback((event, index) => {
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
@@ -2748,14 +3181,8 @@ window.__ModuleLoader__.load({
         const y = Number(event?.clientY) || 52
         const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - width - 8))
         const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - height - 8))
+        setSelectionMenu(null)
         setTabMenu({ index, left, top })
-      }, [])
-
-      const flashTimer = useRef(0)
-      const flash = useCallback((message) => {
-        setToast(message)
-        window.clearTimeout(flashTimer.current)
-        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
       }, [])
 
       const copyToClipboard = useCallback(async (text, label) => {
@@ -3958,7 +4385,7 @@ window.__ModuleLoader__.load({
         if (!event || typeof event.key !== 'string') return
         // While a dialog is open the dialog owns the keyboard (Enter/Esc handled there),
         // so F5/F12/Ctrl+S and friends must not fire behind it.
-        if (dialog !== null) return
+        if (dialog !== null || selectionMenu !== null) return
         const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
         const source = event.target !== null && typeof event.target === 'object' ? event.target : null
         const position = source !== null && typeof source.selectionStart === 'number' ? source.selectionStart : null
@@ -4023,7 +4450,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive, toggleTerminal])
+      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive, selectionMenu, toggleTerminal])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -4392,10 +4819,14 @@ window.__ModuleLoader__.load({
                         language: active.mode === MODE_TEXT ? 'text' : language,
                         textareaRef,
                         onChange: (next) => {
+                          pushUndoSnapshot(active.text)
                           updateActive({ text: next, dirty: next !== active.savedText })
                           updateCursor(next)
                         },
                         onScrollState: () => updateCursor(),
+                        onSelectionChange: recordSelection,
+                        onSelectionClear: clearSelection,
+                        onSelectionContextMenu: openSelectionMenu,
                       }),
                 ),
               tabMenu === null || tabs[tabMenu.index] === undefined
@@ -4453,6 +4884,35 @@ window.__ModuleLoader__.load({
                       closeMenu()
                       void copyToClipboard(`@${target.path}`, t('tab.addToChat'))
                     }),
+                  )
+                })(),
+              selectionMenu === null
+                ? null
+                : (() => {
+                  const hasSelection = selectionMenu.end > selectionMenu.start
+                  const closeMenu = () => setSelectionMenu(null)
+                  const row = (key, label, hint, action, disabled = false) => tabMenuItem(
+                    key,
+                    label,
+                    hint,
+                    () => { closeMenu(); action() },
+                    disabled,
+                  )
+                  return h('ul', {
+                    className: 'dsh-ce-menu dsh-ce-selection-menu',
+                    role: 'menu',
+                    'aria-label': t('selection.menuLabel'),
+                    style: { left: selectionMenu.left, top: selectionMenu.top },
+                  },
+                    row('undo', t('selection.undo'), 'Ctrl+Z', () => applyHistory('undo')),
+                    row('redo', t('selection.redo'), 'Ctrl+Y', () => applyHistory('redo')),
+                    h('li', { key: 'sep-edit', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                    row('cut', t('selection.cut'), 'Ctrl+X', () => { void cutSelection() }, !hasSelection),
+                    row('copy', t('selection.copy'), 'Ctrl+C', () => { void copySelection() }, !hasSelection),
+                    row('paste', t('selection.paste'), 'Ctrl+V', () => { void pasteSelection() }),
+                    row('selectAll', t('selection.selectAll'), 'Ctrl+A', selectAllText),
+                    h('li', { key: 'sep-chat', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                    row('addToChat', t('selection.addToChat'), '', () => { void addSelectionToChat() }, !hasSelection),
                   )
                 })(),
               modeMenu === null || active === null
@@ -5299,6 +5759,9 @@ window.__ModuleLoader__.load({
         terminalAbsolutePath,
         terminalPrompt,
         createAnsiStripper,
+        selectionLineRange,
+        quoteFenceLength,
+        buildSelectionQuote,
         OUTPUT_HEIGHT_KEY,
         OUTPUT_HEIGHT_MIN,
         OUTPUT_HEIGHT_DEFAULT,
