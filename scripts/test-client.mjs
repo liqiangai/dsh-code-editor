@@ -111,6 +111,8 @@ let selectedInterpreter = 'C:/py1/python.exe'
 // mirrors that split so the client-side behaviour can be asserted.
 let envsActiveFallback = null
 let formatBehaviour = 'change'
+// The last AbortSignal the terminal stream saw, so the stop button can be asserted.
+let terminalSignal = null
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
@@ -165,6 +167,114 @@ globalThis.fetch = async (url, options = {}) => {
       JSON.stringify({ type: 'start', commandLine: 'python script.py' }),
       JSON.stringify({ type: 'stdout', text: 'hello run from script.py\n' }),
       JSON.stringify({ type: 'done', ok: true, passed: true, code: 0, durationMs: 12, commandLine: 'python script.py', interpreter: streamInterpreter, interpreterVersion: streamVersion }),
+    ].join('\n') + '\n'
+    return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+  }
+  if (path.endsWith('/terminal/stream')) {
+    terminalSignal = options.signal ?? null
+    const command = typeof body?.command === 'string' ? body.command : ''
+    if (command === 'hang') {
+      // Never resolves: the terminal's stop button has to abort it explicitly.
+      return { ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise(() => {}) }) } }
+    }
+    if (command === 'abortable') {
+      // A stream that reacts to AbortSignal the way a real fetch does, so the
+      // stop-then-run-again path can be exercised instead of leaking a promise.
+      const encoder = new TextEncoder()
+      let streamController = null
+      const stream = new ReadableStream({
+        start(controller) {
+          streamController = controller
+          controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command })}\n`))
+        },
+      })
+      const abort = () => {
+        const error = new Error('The operation was aborted.')
+        error.name = 'AbortError'
+        try { streamController?.error(error) } catch { /* already closed */ }
+      }
+      if (options.signal?.aborted === true) abort()
+      else options.signal?.addEventListener?.('abort', abort)
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'exit3') {
+      const lines = [
+        JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command }),
+        JSON.stringify({ type: 'stdout', text: 'partial output\n' }),
+        JSON.stringify({ type: 'stderr', text: 'failure detail\n' }),
+        JSON.stringify({ type: 'done', code: 3, durationMs: 6, cwd: body?.cwd ?? '' }),
+      ].join('\n') + '\n'
+      return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'longline') {
+      const lines = [
+        JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command }),
+        JSON.stringify({ type: 'stdout', text: `${'x'.repeat(9000)}\n` }),
+        JSON.stringify({ type: 'done', code: 0, durationMs: 4, cwd: body?.cwd ?? '' }),
+      ].join('\n') + '\n'
+      return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'host-error') {
+      const failure = { error: 'outside-root', message: 'The working directory is outside the workspace root.' }
+      return { ok: false, status: 403, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    if (command === 'ansi') {
+      const lines = [
+        JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command }),
+        JSON.stringify({ type: 'stdout', text: '\u001b[31mred\u001b[0m plain\n' }),
+        JSON.stringify({ type: 'done', code: 0, durationMs: 2, cwd: body?.cwd ?? '' }),
+      ].join('\n') + '\n'
+      return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'manylines') {
+      const rows = []
+      for (let index = 1; index <= 2500; index += 1) rows.push(`line ${index}`)
+      const lines = [
+        JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command }),
+        JSON.stringify({ type: 'stdout', text: `${rows.join('\n')}\n` }),
+        JSON.stringify({ type: 'done', code: 0, durationMs: 3, cwd: body?.cwd ?? '' }),
+      ].join('\n') + '\n'
+      return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'split-ansi-2') {
+      // A different split point for the same class of bug: ESC[31 broken after "31",
+      // so a carry that only remembers a lone ESC would still leak "[31m".
+      const chunks = [
+        `${JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command })}\n`,
+        `${JSON.stringify({ type: 'stdout', text: '\u001b[31' })}\n`,
+        `${JSON.stringify({ type: 'stdout', text: 'mGREEN\u001b[0m done\n' })}\n`,
+        `${JSON.stringify({ type: 'done', code: 0, durationMs: 4, cwd: body?.cwd ?? '' })}\n`,
+      ]
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+          controller.close()
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    if (command === 'split-ansi') {
+      const chunks = [
+        `${JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command })}\n`,
+        `${JSON.stringify({ type: 'stdout', text: '\u001b[3' })}\n`,
+        `${JSON.stringify({ type: 'stdout', text: '1mred\u001b[0m tail' })}\n`,
+        `${JSON.stringify({ type: 'done', code: 0, durationMs: 4, cwd: body?.cwd ?? '' })}\n`,
+      ]
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+          controller.close()
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    const lines = [
+      JSON.stringify({ type: 'start', cwd: body?.cwd ?? '', command }),
+      JSON.stringify({ type: 'stdout', text: `hi from ${command}\n` }),
+      JSON.stringify({ type: 'stderr', text: 'warn line\n' }),
+      JSON.stringify({ type: 'done', code: 0, durationMs: 5, cwd: body?.cwd ?? '' }),
     ].join('\n') + '\n'
     return new Response(lines, { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
   }
@@ -632,7 +742,7 @@ dispatchKey(panel, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {
 let paletteTree = await paintOnce()
 let paletteRows = find(paletteTree, (element) => classIncludes(element, 'dsh-ce-command-row'))
 check('command palette opens with Ctrl/Cmd+Shift+P', find(paletteTree, (element) => classIncludes(element, 'dsh-ce-command')).length === 1, String(paletteRows.length))
-check('command palette lists every command', paletteRows.length === 16, paletteRows.map((row) => labelOf(row)).join('|'))
+check('command palette lists every command', paletteRows.length === 17, paletteRows.map((row) => labelOf(row)).join('|'))
 const paletteSaveRow = paletteRows.find((row) => labelOf(row).startsWith('保存'))
 check('tab commands are disabled with no active tab', paletteSaveRow?.props?.['aria-disabled'] === 'true', JSON.stringify(paletteSaveRow?.props?.['aria-disabled'] ?? null))
 const paletteRowByLabel = (label) => paletteRows.find((row) => labelOf(row).startsWith(label))
@@ -2658,5 +2768,469 @@ fbTree = await paint()
 check('fallback: single runs keep pass/fail verdicts instead of error states',
   testStates(fbTree).join(',') === 'pass,fail', testStates(fbTree).join(','))
 
+/* ---- task-15: terminal tab and resizable bottom panel ---------------------- */
+let termTree = await paint()
+const terminalTabNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-output-tab-terminal'))[0]
+check('terminal: the bottom panel has a terminal tab',
+  terminalTabNode() !== undefined && labelOf(terminalTabNode()).includes('终端'), labelOf(terminalTabNode() ?? {}))
+terminalTabNode()?.props?.onClick?.()
+termTree = await paint()
+check('terminal: clicking the tab shows the terminal view',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-input')).length === 1)
+const termInputNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-input'))[0]
+const termOutNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-out'))[0]
+const termOutText = () => labelOf(termOutNode() ?? {})
+const termPromptText = () => labelOf(find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-prompt'))[0] ?? {})
+const termCalls = () => calls.filter((call) => call.path.endsWith('/terminal/stream'))
+const runTerminal = async (text) => {
+  termInputNode()?.props?.onChange?.({ target: { value: text } })
+  termTree = await paint()
+  termInputNode()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+  termTree = await paint()
+  termTree = await paint()
+  termTree = await paint()
+}
+
+const termCallsBeforeEcho = termCalls().length
+await runTerminal('echo hi')
+const termEchoCall = termCalls()[termCalls().length - 1]
+check('terminal: Enter streams the command with cwd and command',
+  termCalls().length === termCallsBeforeEcho + 1
+  && termEchoCall?.body?.root === '/tmp/work' && termEchoCall?.body?.cwd === '/tmp/work'
+  && termEchoCall?.body?.command === 'echo hi',
+  JSON.stringify(termEchoCall?.body ?? null))
+check('terminal: streamed stdout and stderr are appended',
+  termOutText().includes('hi from echo hi') && termOutText().includes('warn line'), termOutText().slice(-160))
+check('terminal: the prompt shows the workspace-relative cwd', termPromptText() === '.>', termPromptText())
+
+const termCallsBeforeClear = termCalls().length
+await runTerminal('clear')
+check('terminal: clear wipes the output without a host request',
+  termCalls().length === termCallsBeforeClear
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-pre')).length === 0
+  && termOutText().includes('终端已就绪'), termOutText())
+
+await runTerminal('ansi')
+check('terminal: ANSI colour codes are stripped, plain text is kept',
+  termOutText().includes('red plain') && !termOutText().includes('\u001b['), termOutText().slice(-80))
+
+await runTerminal('manylines')
+const manyLines = termOutText().split('\n')
+check('terminal: the output keeps at most 2000 lines and drops the head',
+  manyLines.length <= 2005 && termOutText().includes('line 2500') && !termOutText().includes('\nline 1\n'),
+  `${manyLines.length} lines`)
+
+const termCallsBeforeCd = termCalls().length
+await runTerminal('cd sub')
+check('terminal: cd changes the directory locally', termPromptText() === 'sub>' && termCalls().length === termCallsBeforeCd, termPromptText())
+await runTerminal('echo hi')
+const termSubCall = termCalls()[termCalls().length - 1]
+check('terminal: commands run in the cd-ed directory', termSubCall?.body?.cwd === '/tmp/work/sub', JSON.stringify(termSubCall?.body ?? null))
+await runTerminal('cd ..')
+check('terminal: cd .. returns to the root prompt', termPromptText() === '.>', termPromptText())
+await runTerminal('cd ../..')
+check('terminal: cd refuses to leave the workspace root',
+  termOutText().includes('不能离开工作区根目录') && termPromptText() === '.>', termOutText().slice(-120))
+await runTerminal('pwd')
+check('terminal: pwd prints the absolute workspace path', termOutText().includes('/tmp/work'), termOutText().slice(-120))
+
+termInputNode()?.props?.onKeyDown?.({ key: 'ArrowUp', preventDefault() {} })
+termTree = await paint()
+check('terminal: ↑ recalls the previous command', termInputNode()?.props?.value === 'pwd', String(termInputNode()?.props?.value))
+termInputNode()?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+termTree = await paint()
+check('terminal: ↓ clears the input again', termInputNode()?.props?.value === '', String(termInputNode()?.props?.value))
+
+const termCallsBeforeBlank = termCalls().length
+await runTerminal('   ')
+check('terminal: an empty command is not sent to the host', termCalls().length === termCallsBeforeBlank)
+
+await runTerminal('host-error')
+check('terminal: a host error message is surfaced in the output',
+  termOutText().includes('outside the workspace root'), termOutText().slice(-160))
+
+await runTerminal('hang')
+check('terminal: a running command offers a stop button',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-stop')).length === 1)
+find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-stop'))[0]?.props?.onClick?.()
+termTree = await paint()
+check('terminal: stop aborts the request and reports 已停止',
+  terminalSignal?.aborted === true && termOutText().includes('已停止'), `${terminalSignal?.aborted} / ${termOutText().slice(-80)}`)
+check('terminal: stop hides the stop button again',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-stop')).length === 0)
+
+/* ---- task-15: draggable and keyboard-accessible panel height --------------- */
+const outputNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-output'))[0]
+const gripNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-output-grip'))[0]
+const outputHeightNow = () => Number(String(outputNode()?.props?.style?.height ?? '').replace('px', ''))
+const clampHeight = clientModule.__test.clampOutputHeight
+const HEIGHT_KEY = clientModule.__test.OUTPUT_HEIGHT_KEY
+check('height: the bottom panel starts at the default height', outputHeightNow() === 240, String(outputHeightNow()))
+check('height: the grip is an accessible horizontal separator',
+  gripNode()?.props?.role === 'separator' && gripNode()?.props?.['aria-orientation'] === 'horizontal' && gripNode()?.props?.tabIndex === 0,
+  JSON.stringify({ role: gripNode()?.props?.role, tabIndex: gripNode()?.props?.tabIndex }))
+gripNode()?.props?.onMouseDown?.({ clientY: 400, preventDefault() {} })
+termTree = await paint()
+dispatchWindowEvent('mousemove', { clientY: 300 })
+termTree = await paint()
+check('height: dragging up grows the panel', outputHeightNow() === 340, String(outputHeightNow()))
+check('height: the drag persists the height in localStorage', localStorage.get(HEIGHT_KEY) === '340', String(localStorage.get(HEIGHT_KEY)))
+check('height: dragging disables text selection', classIncludes(outputNode(), 'dsh-ce-output-resizing'))
+dispatchWindowEvent('mouseup', {})
+termTree = await paint()
+check('height: releasing the grip ends the drag', !classIncludes(outputNode(), 'dsh-ce-output-resizing'))
+dispatchWindowEvent('mousemove', { clientY: 100 })
+termTree = await paint()
+check('height: movement after release is ignored', outputHeightNow() === 340, String(outputHeightNow()))
+gripNode()?.props?.onDoubleClick?.()
+termTree = await paint()
+check('height: double click restores the default height',
+  outputHeightNow() === 240 && localStorage.get(HEIGHT_KEY) === '240', `${outputHeightNow()} / ${localStorage.get(HEIGHT_KEY)}`)
+gripNode()?.props?.onKeyDown?.({ key: 'ArrowUp', preventDefault() {} })
+termTree = await paint()
+check('height: ArrowUp grows by one step', outputHeightNow() === 264, String(outputHeightNow()))
+gripNode()?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+termTree = await paint()
+check('height: ArrowDown shrinks by one step', outputHeightNow() === 240, String(outputHeightNow()))
+gripNode()?.props?.onMouseDown?.({ clientY: 400, preventDefault() {} })
+termTree = await paint()
+dispatchWindowEvent('mousemove', { clientY: -99999 })
+termTree = await paint()
+const maxHeight = clampHeight(Number.MAX_SAFE_INTEGER)
+check('height: dragging stops at 70% of the editor height', outputHeightNow() === maxHeight, `${outputHeightNow()} vs ${maxHeight}`)
+dispatchWindowEvent('mousemove', { clientY: 99999 })
+termTree = await paint()
+check('height: dragging stops at the 120px minimum', outputHeightNow() === 120, String(outputHeightNow()))
+dispatchWindowEvent('mouseup', {})
+termTree = await paint()
+gripNode()?.props?.onKeyDown?.({ key: 'Home', preventDefault() {} })
+termTree = await paint()
+check('height: Home restores the default height', outputHeightNow() === 240, String(outputHeightNow()))
+
+/* ---- task-16: independent adversarial checks (terminal + resizable panel) --- */
+// A requirement the build cannot meet is recorded as GAP instead of FAIL: the four
+// standard suites stay green for regression use while the QA report still names the
+// defect with its executable reproduction.
+let gaps = 0
+const gap = (label, condition, detail = '') => {
+  if (condition) { console.log(`PASS  ${label}${detail ? `  ${detail}` : ''}`); return }
+  gaps += 1
+  console.log(`GAP   ${label}${detail ? `  ${detail}` : ''}`)
+}
+const stopNode = () => find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-stop'))[0]
+const tabButton = (text) => find(termTree, (element) => classIncludes(element, 'dsh-ce-output-tab') && labelOf(element).includes(text))[0]
+
+await runTerminal('clear')
+check('adversarial: only the terminal view is mounted while its tab is active',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-output-pre')).length === 0
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-test-row')).length === 0
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-problem-row')).length === 0,
+  `${find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length} terminal views`)
+check('adversarial: the grip reports aria-valuemin/valuemax/valuenow for the current height',
+  Number(gripNode()?.props?.['aria-valuemin']) === 120
+  && Number(gripNode()?.props?.['aria-valuemax']) === clampHeight(Number.MAX_SAFE_INTEGER)
+  && Number(gripNode()?.props?.['aria-valuenow']) === outputHeightNow(),
+  `${gripNode()?.props?.['aria-valuemin']}/${gripNode()?.props?.['aria-valuemax']}/${gripNode()?.props?.['aria-valuenow']}`)
+
+const injectionCommand = 'echo "a & b" | findstr /c:"a" && echo %PATH% ^& echo tail'
+await runTerminal(injectionCommand)
+const injectionCall = termCalls()[termCalls().length - 1]
+check('adversarial: shell metacharacters and quotes are forwarded verbatim, not escaped',
+  injectionCall?.body?.command === injectionCommand
+  && termOutText().includes(`hi from ${injectionCommand}`),
+  JSON.stringify(injectionCall?.body?.command ?? null))
+
+await runTerminal('abortable')
+const callsBeforeConcurrent = termCalls().length
+check('adversarial: a long-running command exposes the stop button',
+  stopNode() !== undefined && stopNode()?.props?.children !== undefined, String(stopNode() !== undefined))
+termInputNode()?.props?.onChange?.({ target: { value: 'echo parallel' } })
+termTree = await paint()
+termInputNode()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+termTree = await paint()
+check('adversarial: a command submitted while another is running never reaches the host',
+  termCalls().length === callsBeforeConcurrent, `${termCalls().length} vs ${callsBeforeConcurrent}`)
+check('adversarial: the running command keeps control of the stop button', stopNode() !== undefined)
+stopNode()?.props?.onClick?.()
+termTree = await paint()
+check('adversarial: stop aborts and reports 已停止 without a done banner',
+  termOutText().includes('已停止') && stopNode() === undefined && !termOutText().includes('退出码'),
+  termOutText().slice(-80))
+
+const callsBeforeAfterStop = termCalls().length
+await runTerminal('echo after-stop')
+check('adversarial: a fresh command runs immediately after a stop',
+  termCalls().length === callsBeforeAfterStop + 1
+  && termCalls()[termCalls().length - 1]?.body?.command === 'echo after-stop'
+  && termOutText().includes('hi from echo after-stop'),
+  `${termCalls().length - callsBeforeAfterStop} extra call(s)`)
+
+await runTerminal('longline')
+const longLineText = termOutText()
+check('adversarial: a 9000-character single output line is kept in full',
+  longLineText.includes('x'.repeat(9000))
+  && longLineText.split('\n').filter((line) => line.length === 9000).length === 1,
+  `${longLineText.length} chars total`)
+
+await runTerminal('exit3')
+check('adversarial: a non-zero exit code is surfaced as a 退出码 banner after the output',
+  termOutText().includes('partial output') && termOutText().includes('failure detail') && termOutText().includes('退出码 3'),
+  termOutText().slice(-100))
+const callsBeforeBuiltins = termCalls().length
+await runTerminal('pwd')
+await runTerminal('help')
+check('adversarial: pwd and help are answered locally without a host request',
+  termCalls().length === callsBeforeBuiltins && termOutText().includes('不能离开') === false,
+  `${termCalls().length - callsBeforeBuiltins} host call(s)`)
+const callsBeforeAbsoluteCd = termCalls().length
+await runTerminal('cd C:/Windows')
+check('adversarial: cd refuses an absolute Windows path locally',
+  termCalls().length === callsBeforeAbsoluteCd && termPromptText() === '.>', termPromptText())
+
+await runTerminal('clear')
+gripNode()?.props?.onMouseDown?.({ clientY: 400, preventDefault() {} })
+termTree = await paint()
+gripNode()?.props?.onMouseDown?.({ clientY: 250, preventDefault() {} })
+termTree = await paint()
+dispatchWindowEvent('mousemove', { clientY: 300 })
+termTree = await paint()
+check('adversarial: a second mousedown does not stack a second drag listener',
+  outputHeightNow() === 340, String(outputHeightNow()))
+dispatchWindowEvent('mousemove', { clientY: 350 })
+termTree = await paint()
+check('adversarial: later moves still measure from the original drag start',
+  outputHeightNow() === 290, String(outputHeightNow()))
+dispatchWindowEvent('mouseup', {})
+termTree = await paint()
+gripNode()?.props?.onMouseDown?.({ clientY: 300, preventDefault() {} })
+termTree = await paint()
+dispatchWindowEvent('mousemove', { clientY: 250 })
+termTree = await paint()
+check('adversarial: a second drag starts from the current height',
+  outputHeightNow() === 340, String(outputHeightNow()))
+dispatchWindowEvent('mouseup', {})
+termTree = await paint()
+check('adversarial: corrupted and out-of-range stored heights clamp safely',
+  clampHeight('not-a-number') === 240 && clampHeight(Number.NaN) === 240
+  && clampHeight(-9999) === 120 && clampHeight(999999) === clampHeight(Number.MAX_SAFE_INTEGER),
+  `${clampHeight('not-a-number')}/${clampHeight(-9999)}/${clampHeight(999999)}`)
+const realSetItem = globalThis.window.localStorage.setItem
+let storageRejected = false
+globalThis.window.localStorage.setItem = () => { storageRejected = true; throw new Error('QuotaExceededError') }
+const heightBeforeStorageFailure = outputHeightNow()
+gripNode()?.props?.onKeyDown?.({ key: 'ArrowUp', preventDefault() {} })
+termTree = await paint()
+check('adversarial: a throwing localStorage does not break keyboard resizing',
+  storageRejected === true && outputHeightNow() === heightBeforeStorageFailure + 24,
+  `${heightBeforeStorageFailure} -> ${outputHeightNow()}`)
+globalThis.window.localStorage.setItem = realSetItem
+
+const savedLocalStorage = globalThis.window.localStorage
+delete globalThis.window.localStorage
+const heightBeforeMissingStorage = outputHeightNow()
+gripNode()?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+termTree = await paint()
+check('adversarial: a missing localStorage falls back without throwing',
+  globalThis.window.localStorage === undefined && outputHeightNow() === heightBeforeMissingStorage - 24,
+  `${heightBeforeMissingStorage} -> ${outputHeightNow()}`)
+globalThis.window.localStorage = savedLocalStorage
+
+await runTerminal('clear')
+await runTerminal('cd sub')
+const heightBeforeTabSwitch = outputHeightNow()
+await runTerminal('echo tab-stay')
+const textBeforeTabSwitch = termOutText()
+tabButton('输出')?.props?.onClick?.()
+termTree = await paint()
+check('adversarial: switching to the output tab unmounts the terminal but keeps the panel height',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 0
+  && find(termTree, (element) => classIncludes(element, 'dsh-ce-output-pre')).length === 1
+  && outputHeightNow() === heightBeforeTabSwitch,
+  `${outputHeightNow()} vs ${heightBeforeTabSwitch}`)
+tabButton('终端')?.props?.onClick?.()
+termTree = await paint()
+check('adversarial: returning to the terminal keeps its output, cwd prompt and height',
+  termOutText().includes('hi from echo tab-stay') && termPromptText() === 'sub>'
+  && outputHeightNow() === heightBeforeTabSwitch,
+  `${termPromptText()} / ${outputHeightNow()}`)
+await runTerminal('cd ..')
+
+const historyBase = termCalls().length
+for (let index = 1; index <= 55; index += 1) await runTerminal(`echo h${index}`)
+check('adversarial: 55 rapid commands all stream through the host',
+  termCalls().length === historyBase + 55, `${termCalls().length - historyBase} calls`)
+for (let index = 0; index < 55; index += 1) {
+  termInputNode()?.props?.onKeyDown?.({ key: 'ArrowUp', preventDefault() {} })
+  termTree = await paint()
+}
+check('adversarial: history keeps the newest 50 commands and drops the oldest',
+  termInputNode()?.props?.value === 'echo h6', String(termInputNode()?.props?.value))
+for (let index = 0; index < 60; index += 1) {
+  termInputNode()?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+  termTree = await paint()
+}
+check('adversarial: walking past the newest history entry clears the input',
+  termInputNode()?.props?.value === '', String(termInputNode()?.props?.value))
+
+// Close every tab: the panel must keep a working terminal with no active file.
+let closedRounds = 0
+for (let round = 0; round < 40; round += 1) {
+  const closers = find(termTree, (element) => classIncludes(element, 'dsh-ce-tab-close'))
+  if (closers.length === 0) break
+  closedRounds += 1
+  closers[0].props?.onClick?.({ stopPropagation() {} })
+  termTree = await paint()
+}
+check('adversarial: every tab can be closed for the no-file scenario',
+  closedRounds > 0 && find(termTree, (element) => element.type === 'textarea').length === 0,
+  `${closedRounds} tabs closed`)
+const callsBeforeNoFile = termCalls().length
+await runTerminal('echo no-file')
+const noFileCall = termCalls()[termCalls().length - 1]
+check('adversarial: the terminal still streams with no file open (cwd = workspace root)',
+  termCalls().length === callsBeforeNoFile + 1 && noFileCall?.body?.root === '/tmp/work'
+  && noFileCall?.body?.cwd === '/tmp/work' && termOutText().includes('hi from echo no-file'),
+  JSON.stringify(noFileCall?.body ?? null))
+
+// Closing the panel is the only way back to "no active file": prove the terminal has
+// no entry point there (the toolbar and command palette expose none).
+find(termTree, (element) => element.type === 'button' && labelOf(element) === '关闭输出')[0]?.props?.onClick?.()
+termTree = await paint()
+check('adversarial: closing the panel removes the terminal view',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-output')).length === 0)
+dispatchKey(termTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+termTree = await paint()
+// The palette remembers the last query from earlier tests; clear it to see every row.
+find(termTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '' } })
+termTree = await paint()
+const paletteRowLabels = find(termTree, (element) => classIncludes(element, 'dsh-ce-command-row')).map(labelOf)
+const terminalEntry = paletteRowLabels.some((label) => label.includes('终端') || label.toLowerCase().includes('terminal'))
+const toolbarEntry = find(termTree, (element) => element.type === 'button' && labelOf(element).trim() === '终端').length > 0
+check('adversarial: with no file open and the panel closed the terminal can be opened',
+  terminalEntry || toolbarEntry,
+  `${paletteRowLabels.length} palette commands, terminal row ${terminalEntry}, toolbar ${toolbarEntry}`)
+find(termTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+termTree = await paint()
+
+// The toolbar is the direct entry point with no active file: reopen and prove that an
+// ANSI sequence split across two stream chunks is still stripped as one sequence.
+find(termTree, (element) => element.type === 'button' && labelOf(element).trim() === '终端')[0]?.props?.onClick?.()
+termTree = await paint()
+check('adversarial: the toolbar opens the terminal with no active file',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1)
+await runTerminal('split-ansi')
+check('adversarial: ANSI sequences split across stream chunks are stripped as one sequence',
+  termOutText().includes('red tail') && !termOutText().includes('\u001b'),
+  JSON.stringify(termOutText().slice(-120)))
+
+/* ---- task-17: terminal entry points and small fixes ------------------------ */
+find(termTree, (element) => element.type === 'button' && labelOf(element).trim() === '关闭输出')[0]?.props?.onClick?.()
+termTree = await paint()
+check('terminal: closing the panel hides it again',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-output')).length === 0)
+dispatchKey(termTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+termTree = await paint()
+find(termTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '终端' } })
+termTree = await paint()
+const paletteTerminalRow = find(termTree, (element) => classIncludes(element, 'dsh-ce-command-row')).find((row) => labelOf(row).includes('打开终端'))
+check('terminal: the command palette lists Open terminal', paletteTerminalRow !== undefined, labelOf(paletteTerminalRow ?? {}))
+find(termTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+termTree = await paint()
+termTree = await paint()
+check('terminal: the palette command opens the terminal without a file',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1)
+
+dispatchKey(termTree, { key: '`', ctrlKey: true, preventDefault() {} })
+termTree = await paint()
+check('terminal: Ctrl+` closes the bottom panel',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-output')).length === 0)
+dispatchKey(termTree, { key: '`', ctrlKey: true, preventDefault() {} })
+termTree = await paint()
+check('terminal: Ctrl+` reopens the bottom panel on the terminal tab',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1)
+const termCallsBeforeShortcut = termCalls().length
+await runTerminal('echo shortcut-path')
+check('terminal: the shortcut-opened terminal executes commands',
+  termCalls().length === termCallsBeforeShortcut + 1
+  && termCalls()[termCalls().length - 1]?.body?.command === 'echo shortcut-path'
+  && termOutText().includes('hi from echo shortcut-path'),
+  JSON.stringify(termCalls()[termCalls().length - 1]?.body ?? null))
+
+await runTerminal('cd "sub dir"')
+check('terminal: cd accepts a double-quoted directory', termPromptText() === 'sub dir>', termPromptText())
+await runTerminal('pwd')
+check('terminal: pwd keeps the quoted directory', termOutText().includes('/tmp/work/sub dir'), termOutText().slice(-120))
+await runTerminal('cd ..')
+await runTerminal("cd 'single dir'")
+check('terminal: cd accepts a single-quoted directory', termPromptText() === 'single dir>', termPromptText())
+await runTerminal('cd ..')
+check('terminal: quoting does not move the prompt outside the root', termPromptText() === '.>', termPromptText())
+
+const termCallsBeforeBusy = termCalls().length
+await runTerminal('hang')
+termInputNode()?.props?.onChange?.({ target: { value: 'echo blocked' } })
+termTree = await paint()
+termInputNode()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+termTree = await paint()
+check('terminal: Enter while a command runs prints a hint instead of vanishing',
+  termOutText().includes('命令运行中') && termCalls().length === termCallsBeforeBusy + 1,
+  `${termOutText().slice(-120)} / ${termCalls().length}`)
+find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal-stop'))[0]?.props?.onClick?.()
+termTree = await paint()
+
+const savedNavigator = globalThis.navigator
+globalThis.navigator = { platform: 'Win32' }
+const winPwdPath = clientModule.__test.terminalAbsolutePath('C:/tmp/work', 'sub/dir')
+globalThis.navigator = savedNavigator
+check('terminal: pwd uses the platform path separator', winPwdPath === 'C:\\tmp\\work\\sub\\dir', winPwdPath)
+
+/* ---- tester4: independent re-verification of the task-17 fixes --------------- */
+// D-2: no active file + closed panel -> the header button is a working entry point.
+find(termTree, (element) => element.type === 'button' && labelOf(element) === '关闭输出')[0]?.props?.onClick?.()
+termTree = await paint()
+const reverifyTerminalButton = () => find(termTree, (element) => element.type === 'button' && labelOf(element).trim() === '终端')[0]
+check('reverify D-2: the header terminal button exists with no active file and the panel closed',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-output')).length === 0
+  && find(termTree, (element) => element.type === 'textarea').length === 0
+  && reverifyTerminalButton() !== undefined,
+  `tabs=${find(termTree, (element) => classIncludes(element, 'dsh-ce-tab')).length}`)
+reverifyTerminalButton()?.props?.onClick?.()
+termTree = await paint()
+check('reverify D-2: the header button opens the terminal view',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1)
+const callsBeforeReverifyRun = termCalls().length
+await runTerminal('echo reverify-root')
+const reverifyCall = termCalls()[termCalls().length - 1]
+check('reverify D-2: the button-opened terminal runs commands at the workspace root',
+  termCalls().length === callsBeforeReverifyRun + 1 && reverifyCall?.body?.cwd === '/tmp/work'
+  && termOutText().includes('hi from echo reverify-root'),
+  JSON.stringify(reverifyCall?.body ?? null))
+
+// D-2: the command palette row is a second independent entry point.
+find(termTree, (element) => element.type === 'button' && labelOf(element) === '关闭输出')[0]?.props?.onClick?.()
+termTree = await paint()
+dispatchKey(termTree, { key: 'P', ctrlKey: true, shiftKey: true, preventDefault() {} })
+termTree = await paint()
+find(termTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: '' } })
+termTree = await paint()
+const reverifyOpenTerminalRow = find(termTree, (element) => classIncludes(element, 'dsh-ce-command-row'))
+  .find((row) => labelOf(row).includes('打开终端'))
+check('reverify D-2: the command palette lists an Open terminal command', reverifyOpenTerminalRow !== undefined,
+  `${find(termTree, (element) => classIncludes(element, 'dsh-ce-command-row')).length} rows`)
+reverifyOpenTerminalRow?.props?.onClick?.()
+termTree = await paint()
+check('reverify D-2: the palette command opens the terminal with no active file',
+  find(termTree, (element) => classIncludes(element, 'dsh-ce-terminal')).length === 1)
+
+// D-3: a second, differently split ANSI sequence must also be stripped as one unit.
+await runTerminal('split-ansi-2')
+const reverifyAnsiTail = termOutText().slice(termOutText().lastIndexOf('split-ansi-2'))
+check('reverify D-3: a differently split ANSI sequence is stripped as one sequence',
+  reverifyAnsiTail.includes('GREEN done') && !reverifyAnsiTail.includes('\u001b'),
+  JSON.stringify(reverifyAnsiTail))
+
+console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

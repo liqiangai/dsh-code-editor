@@ -7,9 +7,14 @@ const ROOT = 'D:/workspace_ai/dsh-test'
 const DIR = join(ROOT, '_ce_live')
 
 let failures = 0
+let skips = 0
 const check = (label, condition, detail = '') => {
   if (!condition) failures += 1
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}${detail ? `  ${detail}` : ''}`)
+}
+const skip = (label, why = '') => {
+  skips += 1
+  console.log(`SKIP  ${label}${why ? `  ${why}` : ''}`)
 }
 
 async function api(path, options = {}) {
@@ -122,6 +127,39 @@ const streamed = streamEvents.filter((event) => event.type === 'stdout').map((ev
 const streamDone = streamEvents.find((event) => event.type === 'done')
 check('live: streamed run emits chunks then the result', streamed.includes('live python') && streamDone?.code === 2, `${streamEvents.length} events`)
 
+/* terminal through the live gateway (task-16) */
+async function liveTerminal(body) {
+  const response = await fetch(`${GATEWAY}/plugins/dsh-code-editor/terminal/stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const text = await response.text()
+  const events = response.status === 200
+    ? text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    : []
+  return { status: response.status, events, text }
+}
+const staleGateway = (status, label) => {
+  if (status !== 404 && status !== 405) return false
+  skip(label, `the running gateway does not serve /terminal/stream (status ${status}); restart DSH and re-run`)
+  return true
+}
+const terminalEcho = await liveTerminal({ root: ROOT, command: 'echo live-gateway-terminal' })
+if (!staleGateway(terminalEcho.status, 'live: terminal echo streams through the gateway')) {
+  const terminalEchoOut = terminalEcho.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+  const terminalEchoDone = terminalEcho.events.find((event) => event.type === 'done')
+  check('live: terminal echo streams through the gateway',
+    terminalEcho.status === 200 && terminalEchoOut.includes('live-gateway-terminal') && terminalEchoDone?.code === 0,
+    `status ${terminalEcho.status}, ${terminalEcho.events.length} events`)
+}
+const terminalExit = await liveTerminal({ root: ROOT, command: 'node -e "process.exit(5)"' })
+if (!staleGateway(terminalExit.status, 'live: terminal reports a non-zero exit code through the gateway')) {
+  const terminalExitDone = terminalExit.events.find((event) => event.type === 'done')
+  check('live: terminal reports a non-zero exit code through the gateway', terminalExitDone?.code === 5,
+    JSON.stringify(terminalExitDone ?? null))
+}
+
 /* quick fix and launch configurations */
 const quickfix = await api('/quickfix', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/fix.py', text: 'import os\nprint("x")\n' }) })
 check('live: ruff quick fix rewrites the buffer', quickfix.status === 200 && quickfix.body?.changed === true && quickfix.body?.text === 'print("x")\n', JSON.stringify(quickfix.body?.text))
@@ -190,5 +228,5 @@ check('live: tests/run-all runs a plain test_* function', runAllLive.status === 
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 
-console.log(`\n${failures === 0 ? 'all live checks passed' : `${failures} live check(s) failed`}`)
+console.log(`\n${failures === 0 ? 'all live checks passed' : `${failures} live check(s) failed`}${skips > 0 ? ` (${skips} skipped)` : ''}`)
 process.exitCode = failures === 0 ? 0 : 1

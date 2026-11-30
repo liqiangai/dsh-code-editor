@@ -20,6 +20,165 @@ window.__ModuleLoader__.load({
     const INDENT = '  '
 
     /* ------------------------------------------------------------------ */
+    /* Terminal and bottom-panel geometry                                  */
+    /* ------------------------------------------------------------------ */
+
+    const OUTPUT_HEIGHT_KEY = 'dsh-code-editor:output-height'
+    const OUTPUT_HEIGHT_MIN = 120
+    const OUTPUT_HEIGHT_DEFAULT = 240
+    const OUTPUT_HEIGHT_MAX_RATIO = 0.7
+    const OUTPUT_HEIGHT_STEP = 24
+    // Used when the editor host height cannot be measured (headless tests, first paint).
+    const OUTPUT_HEIGHT_FALLBACK_HOST = 800
+    const TERMINAL_MAX_LINES = 2000
+    const TERMINAL_HISTORY_LIMIT = 50
+    const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g
+
+    /** Clamp the bottom-panel height to [120px, 70% of the editor host]. */
+    function clampOutputHeight(value, hostHeight) {
+      const numeric = Number(value)
+      if (!Number.isFinite(numeric)) return OUTPUT_HEIGHT_DEFAULT
+      const host = Number(hostHeight)
+      const available = Number.isFinite(host) && host > 0 ? host : OUTPUT_HEIGHT_FALLBACK_HOST
+      const max = Math.max(OUTPUT_HEIGHT_MIN, Math.round(available * OUTPUT_HEIGHT_MAX_RATIO))
+      return Math.max(OUTPUT_HEIGHT_MIN, Math.min(max, Math.round(numeric)))
+    }
+
+    function readStoredOutputHeight() {
+      try {
+        const raw = window.localStorage?.getItem(OUTPUT_HEIGHT_KEY)
+        if (raw === null || raw === undefined || raw === '') return OUTPUT_HEIGHT_DEFAULT
+        return clampOutputHeight(Number(raw))
+      } catch {
+        return OUTPUT_HEIGHT_DEFAULT
+      }
+    }
+
+    function storeOutputHeight(value) {
+      try {
+        window.localStorage?.setItem(OUTPUT_HEIGHT_KEY, String(value))
+      } catch {
+        /* private mode or a missing localStorage: the panel still resizes this session */
+      }
+    }
+
+    /** Terminal output stays plain text: ANSI colour codes are removed, not parsed. */
+    function stripAnsi(text) {
+      return String(text ?? '').replace(ANSI_PATTERN, '')
+    }
+
+    function normalizeTerminalText(text) {
+      return stripAnsi(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    }
+
+    function terminalPrompt(cwdRelative) {
+      return cwdRelative === '' ? '.' : cwdRelative
+    }
+
+    /** Windows clients show `\` separators in pwd output; other platforms use `/`. */
+    function terminalSeparator() {
+      try {
+        const platform = String(navigator?.platform ?? '')
+        const agent = String(navigator?.userAgent ?? '')
+        return /^Win/i.test(platform) || /Windows/i.test(agent) ? '\\' : '/'
+      } catch {
+        return '/'
+      }
+    }
+
+    function terminalAbsolutePath(root, cwdRelative) {
+      const separator = terminalSeparator()
+      const trimmed = String(root).replace(/[\\/]+$/, '')
+      const base = separator === '\\' ? trimmed.replace(/\//g, '\\') : trimmed.replace(/\\/g, '/')
+      if (cwdRelative === '') return base
+      return `${base}${separator}${cwdRelative.split('/').join(separator)}`
+    }
+
+    function stripMatchingQuotes(value) {
+      const text = String(value ?? '').trim()
+      if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) {
+        return text.slice(1, -1).trim()
+      }
+      return text
+    }
+
+    /**
+     * Stateful ANSI stripper. A CSI sequence can straddle two stream chunks
+     * (`\u001b[3` + `1m`), so a trailing partial escape is carried into the next
+     * append instead of leaking ESC characters into the terminal.
+     */
+    function createAnsiStripper() {
+      let pending = ''
+      const couldComplete = (rest) => {
+        if (rest === '\u001b') return true
+        if (rest.startsWith('\u001b[')) return /^\u001b\[[0-9;?]*[ -/]*$/.test(rest)
+        if (rest.startsWith('\u001b]')) return !rest.includes('\u0007') && !rest.includes('\u001b\\')
+        return false
+      }
+      const completeAt = (rest) => {
+        const match = /^\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/.exec(rest)
+        return match === null ? null : match[0]
+      }
+      return {
+        push(text) {
+          const combined = pending + String(text ?? '')
+          pending = ''
+          let output = ''
+          let index = 0
+          while (index < combined.length) {
+            const escape = combined.indexOf('\u001b', index)
+            if (escape < 0) {
+              output += combined.slice(index)
+              break
+            }
+            output += combined.slice(index, escape)
+            const rest = combined.slice(escape)
+            const sequence = completeAt(rest)
+            if (sequence !== null) {
+              index = escape + sequence.length
+              continue
+            }
+            if (couldComplete(rest)) {
+              pending = rest
+              break
+            }
+            // A lone/unknown ESC is dropped so it cannot corrupt the rendered text.
+            index = escape + 1
+          }
+          return output
+        },
+        flush() {
+          const rest = pending
+          pending = ''
+          return rest
+        },
+        reset() {
+          pending = ''
+        },
+      }
+    }
+
+    /**
+     * Resolve `cd <dir>` against the current root-relative cwd. Only relative paths
+     * are accepted and `..` may never climb above the workspace root.
+     */
+    function resolveTerminalDirectory(cwdRelative, argument) {
+      const raw = String(argument ?? '').replace(/\\/g, '/').trim()
+      if (raw.startsWith('/') || /^[a-zA-Z]:/.test(raw)) return null
+      const parts = cwdRelative === '' ? [] : cwdRelative.split('/').filter((part) => part !== '')
+      for (const segment of raw.split('/')) {
+        if (segment === '' || segment === '.') continue
+        if (segment === '..') {
+          if (parts.length === 0) return null
+          parts.pop()
+          continue
+        }
+        parts.push(segment)
+      }
+      return parts.join('/')
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Dictionaries                                                        */
     /* ------------------------------------------------------------------ */
 
@@ -79,6 +238,7 @@ window.__ModuleLoader__.load({
       'cmd.closeTab': '关闭标签',
       'cmd.switchMode': '切换查看方式',
       'cmd.toggleFormatOnSave': '切换保存时格式化',
+      'cmd.terminal': '打开终端',
       'outline.label': '大纲',
       'outline.loading': '正在解析符号…',
       'outline.notPython': '只有 Python 文件有符号大纲',
@@ -167,6 +327,19 @@ window.__ModuleLoader__.load({
       'problems.empty': '没有发现问题',
       'problems.unavailable': '未安装 ruff，无法检查',
       'problems.count': '{count}',
+      'terminal.tab': '终端',
+      'terminal.label': '终端命令',
+      'terminal.placeholder': '输入命令，Enter 执行，↑↓ 历史',
+      'terminal.empty': '终端已就绪',
+      'terminal.stop': '■ 停止',
+      'terminal.stopped': '已停止',
+      'terminal.hint': '内置命令：clear、cd、pwd、help；其余命令以 Host 用户权限执行',
+      'terminal.helpText': '内置命令：clear 清空输出 / cd <目录> 切换目录 / pwd 显示当前目录 / help 显示帮助。其余命令通过 Host shell 执行。',
+      'terminal.cdEscapes': 'cd: 不能离开工作区根目录',
+      'terminal.exit': '退出码 {code}',
+      'terminal.commandFailed': '命令失败',
+      'terminal.busy': '命令运行中，按「停止」或等待完成',
+      'terminal.resize': '调整底部面板高度',
       'format.label': '格式化',
       'format.done': '已格式化（记得保存）',
       'format.same': '无需格式化',
@@ -321,6 +494,7 @@ window.__ModuleLoader__.load({
       'cmd.closeTab': 'Close tab',
       'cmd.switchMode': 'Switch view mode',
       'cmd.toggleFormatOnSave': 'Toggle format on save',
+      'cmd.terminal': 'Open terminal',
       'outline.label': 'Outline',
       'outline.loading': 'Reading symbols…',
       'outline.notPython': 'Only Python files have an outline',
@@ -409,6 +583,19 @@ window.__ModuleLoader__.load({
       'problems.empty': 'No problems found',
       'problems.unavailable': 'ruff is not installed; nothing to check with',
       'problems.count': '{count}',
+      'terminal.tab': 'Terminal',
+      'terminal.label': 'Terminal command',
+      'terminal.placeholder': 'Type a command; Enter runs it, ↑↓ history',
+      'terminal.empty': 'Terminal ready',
+      'terminal.stop': '■ Stop',
+      'terminal.stopped': 'Stopped',
+      'terminal.hint': 'Built-in: clear, cd, pwd, help; other commands run with the Host user permissions',
+      'terminal.helpText': 'Built-in: clear wipes the output / cd <dir> changes directory / pwd prints it / help shows this. Other commands run through the Host shell.',
+      'terminal.cdEscapes': 'cd: cannot leave the workspace root',
+      'terminal.exit': 'exit code {code}',
+      'terminal.commandFailed': 'Command failed',
+      'terminal.busy': 'A command is already running; press Stop or wait for it to finish',
+      'terminal.resize': 'Resize the bottom panel',
       'format.label': 'Format',
       'format.done': 'Formatted (remember to save)',
       'format.same': 'Already formatted',
@@ -1342,7 +1529,56 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OutputPanel({ output, tests, problems, runtime, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onFix, onClose, onRunAgain }) {
+    function TerminalView({ root, terminal, inputRef, outputRef, onInput, onKeyDown, onStop }) {
+      const stickToBottom = useRef(true)
+      const text = normalizeTerminalText(terminal.text)
+      useEffect(() => {
+        const node = outputRef.current
+        if (stickToBottom.current && node !== null && typeof node.scrollHeight === 'number') {
+          node.scrollTop = node.scrollHeight
+        }
+      }, [terminal.text, outputRef])
+      const onScroll = () => {
+        const node = outputRef.current
+        if (node === null || typeof node.scrollHeight !== 'number') return
+        const clientHeight = Number(node.clientHeight) || 0
+        stickToBottom.current = node.scrollHeight - node.scrollTop - clientHeight <= 24
+      }
+      return h('div', { className: 'dsh-ce-terminal' },
+        h('div', {
+          className: 'dsh-ce-terminal-out',
+          ref: outputRef,
+          role: 'log',
+          'aria-live': 'polite',
+          'aria-label': t('terminal.tab'),
+          onScroll,
+        },
+          text === ''
+            ? h('div', { className: 'dsh-ce-tree-msg' }, t('terminal.empty'))
+            : h('pre', { className: 'dsh-ce-terminal-pre' }, text)),
+        h('div', { className: 'dsh-ce-terminal-inputline' },
+          h('span', { className: 'dsh-ce-terminal-prompt' }, `${terminalPrompt(terminal.cwd)}>`),
+          h('input', {
+            ref: inputRef,
+            className: 'dsh-ce-terminal-input',
+            value: terminal.input,
+            spellCheck: false,
+            autoCapitalize: 'off',
+            autoCorrect: 'off',
+            'aria-label': t('terminal.label'),
+            placeholder: t('terminal.placeholder'),
+            onChange: (event) => onInput(event.target.value),
+            onKeyDown,
+          }),
+          terminal.running
+            ? h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-terminal-stop', onClick: onStop }, t('terminal.stop'))
+            : null,
+        ),
+        h('div', { className: 'dsh-ce-terminal-hint' }, t('terminal.hint')),
+      )
+    }
+
+    function OutputPanel({ root, output, tests, problems, runtime, activeTab, onTab, onRunTest, onRunAll, onCancel, onJump, onFix, onClose, onRunAgain, height, maxHeight, resizing, onGripMouseDown, onGripDoubleClick, onGripKeyDown, terminal, onTerminalInput, onTerminalKeyDown, onTerminalStop, terminalInputRef, terminalOutRef }) {
       const { result, error, running, mode, path, live } = output
       const problemCount = (problems?.items ?? []).length
       const body = running
@@ -1360,12 +1596,30 @@ window.__ModuleLoader__.load({
               result !== null && result !== undefined && result.stdout === undefined && result.stderr === undefined && !result?.error ? (live ?? '') : '',
             ].filter((part) => typeof part === 'string' && part !== '').join('\n') || t('run.empty')
       const failed = result !== null && result !== undefined && result.error !== 'pytest-missing' && (result.passed === false || (result.code !== 0 && result.code !== null))
-      return h('div', { className: 'dsh-ce-output' },
+      const valueMax = Number.isFinite(Number(maxHeight)) ? Number(maxHeight) : clampOutputHeight(Number.MAX_SAFE_INTEGER)
+      return h('div', {
+        className: resizing === true ? 'dsh-ce-output dsh-ce-output-resizing' : 'dsh-ce-output',
+        style: { height: `${Number.isFinite(Number(height)) ? Number(height) : OUTPUT_HEIGHT_DEFAULT}px` },
+      },
+        h('div', {
+          className: 'dsh-ce-output-grip',
+          role: 'separator',
+          'aria-orientation': 'horizontal',
+          'aria-label': t('terminal.resize'),
+          'aria-valuemin': OUTPUT_HEIGHT_MIN,
+          'aria-valuemax': valueMax,
+          'aria-valuenow': Number.isFinite(Number(height)) ? Number(height) : OUTPUT_HEIGHT_DEFAULT,
+          tabIndex: 0,
+          onMouseDown: onGripMouseDown,
+          onDoubleClick: onGripDoubleClick,
+          onKeyDown: onGripKeyDown,
+        }, h('span', { className: 'dsh-ce-output-grip-line' })),
         h('div', { className: 'dsh-ce-output-head' },
           h('span', { className: 'dsh-ce-output-tabs' },
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'output' ? 'true' : undefined, onClick: () => onTab('output') }, t('run.output')),
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'tests' ? 'true' : undefined, onClick: () => onTab('tests') }, `${t('tests.tab')}${(tests?.items ?? []).length > 0 ? ` ${tests.items.length}` : ''}`),
             h('button', { type: 'button', className: 'dsh-ce-output-tab', 'data-active': activeTab === 'problems' ? 'true' : undefined, onClick: () => onTab('problems') }, `${t('problems.tab')}${problemCount > 0 ? ` ${problemCount}` : ''}`),
+            h('button', { type: 'button', className: 'dsh-ce-output-tab dsh-ce-output-tab-terminal', 'data-active': activeTab === 'terminal' ? 'true' : undefined, onClick: () => onTab('terminal') }, t('terminal.tab')),
           ),
           h('span', null, fileName(path)),
           runtime === null || runtime === undefined
@@ -1392,14 +1646,28 @@ window.__ModuleLoader__.load({
           running
             ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onCancel }, t('run.cancel'))
             : null,
-          mode === 'test' || activeTab === 'tests' ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAll, disabled: running === true }, t('tests.all')) : h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
+          activeTab === 'terminal'
+            ? null
+            : mode === 'test' || activeTab === 'tests'
+              ? h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAll, disabled: running === true }, t('tests.all'))
+              : h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRunAgain }, t('run.label')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('run.close')),
         ),
-        activeTab === 'tests'
-          ? h(TestList, { tests: tests ?? { items: [] }, onRun: onRunTest, onRunAll, running })
-          : activeTab === 'problems'
-            ? h(ProblemList, { problems: problems ?? { items: [] }, onJump, onFix })
-            : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
+        activeTab === 'terminal'
+          ? h(TerminalView, {
+            root,
+            terminal: terminal ?? { text: '', cwd: '', input: '', running: false },
+            inputRef: terminalInputRef,
+            outputRef: terminalOutRef,
+            onInput: onTerminalInput,
+            onKeyDown: onTerminalKeyDown,
+            onStop: onTerminalStop,
+          })
+          : activeTab === 'tests'
+            ? h(TestList, { tests: tests ?? { items: [] }, onRun: onRunTest, onRunAll, running })
+            : activeTab === 'problems'
+              ? h(ProblemList, { problems: problems ?? { items: [] }, onJump, onFix })
+              : h('pre', { className: 'dsh-ce-output-pre', 'data-kind': failed || (error !== null && error !== undefined) ? 'stderr' : 'stdout' }, body),
       )
     }
 
@@ -1500,7 +1768,20 @@ window.__ModuleLoader__.load({
 .dsh-ce-md-empty{color:var(--dsw-alias-label-secondary);font-size:12px}
 .dsh-ce-runbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dsh-ce-run-on{color:var(--dsw-alias-state-success-primary)}
-.dsh-ce-output{flex:none;max-height:42%;display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-height:90px}
+.dsh-ce-output{flex:none;display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-height:90px;overflow:hidden}
+.dsh-ce-output-resizing{user-select:none}
+.dsh-ce-output-grip{height:4px;flex:none;display:flex;align-items:center;justify-content:center;cursor:ns-resize;background:transparent;touch-action:none}
+.dsh-ce-output-grip:hover{background:var(--dsw-alias-border-l2)}
+.dsh-ce-output-grip:focus-visible{outline:none;background:var(--dsw-alias-brand-primary)}
+.dsh-ce-output-grip-line{height:1px;width:28px;background:var(--dsw-alias-border-l2)}
+.dsh-ce-terminal{flex:1;min-height:0;display:flex;flex-direction:column}
+.dsh-ce-terminal-out{flex:1;min-height:0;overflow:auto;padding:6px 10px;font-family:var(--ce-mono);font-size:12px;line-height:1.5}
+.dsh-ce-terminal-pre{margin:0;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-primary)}
+.dsh-ce-terminal-inputline{display:flex;align-items:center;gap:6px;border-top:1px solid var(--dsw-alias-border-l1);padding:3px 10px;flex:none}
+.dsh-ce-terminal-prompt{font-family:var(--ce-mono);font-size:12px;color:var(--dsw-alias-brand-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.dsh-ce-terminal-input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font-family:var(--ce-mono);font-size:12px;padding:2px 0}
+.dsh-ce-terminal-stop{flex:none}
+.dsh-ce-terminal-hint{flex:none;padding:1px 10px 4px;font-size:10.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-output-head{display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);white-space:nowrap;overflow:hidden}
 .dsh-ce-output-title{color:var(--dsw-alias-label-primary);font-weight:600}
 .dsh-ce-output-ok{color:var(--dsw-alias-state-success-primary)}
@@ -2223,6 +2504,14 @@ window.__ModuleLoader__.load({
       const [findAt, setFindAt] = useState(0)
       const [searchOpen, setSearchOpen] = useState(false)
       const [dialog, setDialog] = useState(null)
+      const [outputHeight, setOutputHeight] = useState(() => readStoredOutputHeight())
+      const [resizingOutput, setResizingOutput] = useState(false)
+      const [terminalText, setTerminalText] = useState('')
+      const [terminalCwd, setTerminalCwd] = useState('')
+      const [terminalInput, setTerminalInput] = useState('')
+      const [terminalHistory, setTerminalHistory] = useState([])
+      const [terminalHistoryIndex, setTerminalHistoryIndex] = useState(-1)
+      const [terminalRunning, setTerminalRunning] = useState(false)
       const runAbortRef = useRef(null)
       const lintTimer = useRef(0)
       const savingRef = useRef(new Set())
@@ -2237,6 +2526,13 @@ window.__ModuleLoader__.load({
       const watchReloadTimer = useRef(0)
       const textareaRef = useRef(null)
       const rootRef = useRef(null)
+      const outputHeightRef = useRef(outputHeight)
+      const outputDragRef = useRef(null)
+      const terminalAbortRef = useRef(null)
+      const terminalInputRef = useRef(null)
+      const terminalOutRef = useRef(null)
+      const ansiStripperRef = useRef(null)
+      if (ansiStripperRef.current === null) ansiStripperRef.current = createAnsiStripper()
       const tabsRef = useRef([])
       tabsRef.current = tabs
       const storedRef = useRef(null)
@@ -3018,6 +3314,29 @@ window.__ModuleLoader__.load({
         void loadTests(target.path)
       }, [activeIndex, loadTests])
 
+      const resetTerminalOutput = useCallback(() => {
+        if (ansiStripperRef.current !== null) ansiStripperRef.current.reset()
+        setTerminalText('')
+      }, [])
+
+      const openTerminal = useCallback(() => {
+        setOutput((current) => ({ ...current, open: true }))
+        setOutputTab('terminal')
+      }, [])
+
+      const closeOutputPanel = useCallback(() => {
+        if (ansiStripperRef.current !== null) ansiStripperRef.current.reset()
+        setOutput((current) => ({ ...current, open: false }))
+      }, [])
+
+      const toggleTerminal = useCallback(() => {
+        if (outputTab === 'terminal' && output.open === true) {
+          closeOutputPanel()
+          return
+        }
+        openTerminal()
+      }, [closeOutputPanel, openTerminal, output.open, outputTab])
+
       const runTest = useCallback(async (id) => {
         const target = tabsRef.current[activeIndex]
         if (!target) return
@@ -3120,6 +3439,234 @@ window.__ModuleLoader__.load({
           setTests((current) => ({ ...current, items: current.items.map((item) => ({ ...item, status: 'error' })) }))
         }
       }, [activeIndex, envs.active, flash, root])
+
+      /* ---- bottom-panel height (drag / keyboard / persisted) ------------------ */
+
+      const applyOutputHeight = useCallback((value) => {
+        const host = rootRef.current
+        const hostHeight = host !== null && host !== undefined ? host.clientHeight : undefined
+        const next = clampOutputHeight(value, hostHeight)
+        outputHeightRef.current = next
+        setOutputHeight(next)
+        storeOutputHeight(next)
+        return next
+      }, [])
+
+      const beginOutputResize = useCallback((event) => {
+        if (event === null || event === undefined || typeof event !== 'object') return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        if (outputDragRef.current !== null) return
+        const startY = typeof event.clientY === 'number' ? event.clientY : 0
+        const drag = { startY, startHeight: outputHeightRef.current, cleanup: null }
+        const move = (moveEvent) => {
+          const currentY = moveEvent !== null && typeof moveEvent === 'object' && typeof moveEvent.clientY === 'number'
+            ? moveEvent.clientY
+            : drag.startY
+          applyOutputHeight(drag.startHeight + (drag.startY - currentY))
+        }
+        const up = () => {
+          if (typeof outputDragRef.current?.cleanup === 'function') outputDragRef.current.cleanup()
+        }
+        const cleanup = () => {
+          window.removeEventListener('mousemove', move)
+          window.removeEventListener('mouseup', up)
+          outputDragRef.current = null
+          setResizingOutput(false)
+        }
+        drag.cleanup = cleanup
+        outputDragRef.current = drag
+        setResizingOutput(true)
+        window.addEventListener('mousemove', move)
+        window.addEventListener('mouseup', up)
+      }, [applyOutputHeight])
+
+      const resetOutputHeight = useCallback(() => {
+        applyOutputHeight(OUTPUT_HEIGHT_DEFAULT)
+      }, [applyOutputHeight])
+
+      const handleOutputGripKeyDown = useCallback((event) => {
+        if (event === null || event === undefined || typeof event.key !== 'string') return
+        const adjust = event.key === 'ArrowUp'
+          ? outputHeightRef.current + OUTPUT_HEIGHT_STEP
+          : event.key === 'ArrowDown'
+            ? outputHeightRef.current - OUTPUT_HEIGHT_STEP
+            : null
+        if (adjust !== null) {
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          applyOutputHeight(adjust)
+          return
+        }
+        if (event.key === 'Home') {
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          resetOutputHeight()
+        }
+      }, [applyOutputHeight, resetOutputHeight])
+
+      useEffect(() => () => {
+        if (typeof outputDragRef.current?.cleanup === 'function') outputDragRef.current.cleanup()
+      }, [])
+
+      /* ---- terminal ----------------------------------------------------------- */
+
+      const appendTerminal = useCallback((text) => {
+        const stripper = ansiStripperRef.current
+        const stripped = stripper === null ? stripAnsi(text) : stripper.push(text)
+        const clean = normalizeTerminalText(stripped)
+        if (clean === '') return
+        setTerminalText((current) => {
+          const next = current + clean
+          const lines = next.split('\n')
+          if (lines.length <= TERMINAL_MAX_LINES) return next
+          return lines.slice(lines.length - TERMINAL_MAX_LINES).join('\n')
+        })
+      }, [])
+
+      const stopTerminal = useCallback(() => {
+        const controller = terminalAbortRef.current
+        terminalAbortRef.current = null
+        if (controller !== null && typeof controller.abort === 'function') controller.abort()
+        setTerminalRunning(false)
+        appendTerminal(`\n${t('terminal.stopped')}\n`)
+      }, [appendTerminal])
+
+      const runTerminalCommand = useCallback(async (rawCommand) => {
+        const command = String(rawCommand ?? '').trim()
+        if (command === '') return
+        setTerminalHistory((current) => [...current, command].slice(-TERMINAL_HISTORY_LIMIT))
+        setTerminalHistoryIndex(-1)
+        appendTerminal(`${terminalPrompt(terminalCwd)}> ${command}\n`)
+        if (command === 'clear' || command === 'cls') {
+          resetTerminalOutput()
+          return
+        }
+        if (command === 'help') {
+          appendTerminal(`${t('terminal.helpText')}\n`)
+          return
+        }
+        if (command === 'pwd') {
+          appendTerminal(`${terminalAbsolutePath(root, terminalCwd)}\n`)
+          return
+        }
+        const cdMatch = /^cd(?:\s+([\s\S]*))?$/.exec(command)
+        if (cdMatch !== null) {
+          const argument = stripMatchingQuotes(cdMatch[1] ?? '')
+          if (argument === '' || argument === '~' || argument === '/') {
+            setTerminalCwd('')
+            return
+          }
+          const directory = resolveTerminalDirectory(terminalCwd, argument)
+          if (directory === null) {
+            appendTerminal(`${t('terminal.cdEscapes')}\n`)
+            return
+          }
+          setTerminalCwd(directory)
+          return
+        }
+        if (terminalRunning) return
+        const controller = new AbortController()
+        terminalAbortRef.current = controller
+        setTerminalRunning(true)
+        try {
+          const response = await fetch(endpoint('terminal/stream'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+            body: JSON.stringify({ root, cwd: terminalAbsolutePath(root, terminalCwd), command }),
+            signal: controller.signal,
+          })
+          if (!response.ok || response.body === null || response.body === undefined) {
+            let message = `HTTP ${response.status}`
+            try {
+              const payload = await response.json()
+              message = payload?.message ?? payload?.error ?? message
+            } catch {
+              /* keep the HTTP status text */
+            }
+            appendTerminal(`${message}\n`)
+            return
+          }
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ''
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            let index = buffer.indexOf('\n')
+            while (index >= 0) {
+              const line = buffer.slice(0, index).trim()
+              buffer = buffer.slice(index + 1)
+              index = buffer.indexOf('\n')
+              if (line === '') continue
+              let event
+              try {
+                event = JSON.parse(line)
+              } catch {
+                continue
+              }
+              if (event.type === 'stdout' || event.type === 'stderr') appendTerminal(event.text)
+              else if (event.type === 'error') appendTerminal(`${event.message ?? event.code ?? 'error'}\n`)
+              else if (event.type === 'done' && typeof event.code === 'number' && event.code !== 0) {
+                appendTerminal(`\n${t('terminal.exit', { code: event.code })}\n`)
+              }
+            }
+          }
+        } catch (error) {
+          if (error?.name === 'AbortError') return
+          appendTerminal(`${t('terminal.commandFailed')}: ${errorText(error.code, error.message)}\n`)
+        } finally {
+          if (terminalAbortRef.current === controller) terminalAbortRef.current = null
+          setTerminalRunning(false)
+        }
+      }, [appendTerminal, resetTerminalOutput, root, terminalCwd, terminalRunning])
+
+      const handleTerminalKeyDown = useCallback((event) => {
+        if (event === null || event === undefined || typeof event.key !== 'string') return
+        const prevent = () => { if (typeof event.preventDefault === 'function') event.preventDefault() }
+        if (event.key === 'Enter') {
+          prevent()
+          if (terminalRunning) {
+            setTerminalInput('')
+            appendTerminal(`${t('terminal.busy')}\n`)
+            return
+          }
+          const command = terminalInput
+          setTerminalInput('')
+          void runTerminalCommand(command)
+          return
+        }
+        if (event.key === 'ArrowUp') {
+          prevent()
+          if (terminalHistory.length === 0) return
+          const nextIndex = terminalHistoryIndex === -1
+            ? terminalHistory.length - 1
+            : Math.max(0, terminalHistoryIndex - 1)
+          setTerminalHistoryIndex(nextIndex)
+          setTerminalInput(terminalHistory[nextIndex] ?? '')
+          return
+        }
+        if (event.key === 'ArrowDown') {
+          prevent()
+          if (terminalHistoryIndex === -1) return
+          const nextIndex = terminalHistoryIndex + 1
+          if (nextIndex >= terminalHistory.length) {
+            setTerminalHistoryIndex(-1)
+            setTerminalInput('')
+            return
+          }
+          setTerminalHistoryIndex(nextIndex)
+          setTerminalInput(terminalHistory[nextIndex] ?? '')
+        }
+      }, [appendTerminal, runTerminalCommand, terminalHistory, terminalHistoryIndex, terminalInput, terminalRunning])
+
+      useEffect(() => {
+        if (outputTab !== 'terminal') return undefined
+        const timer = window.setTimeout(() => {
+          const input = terminalInputRef.current
+          if (input !== null && typeof input?.focus === 'function') input.focus()
+        }, 0)
+        return () => window.clearTimeout(timer)
+      }, [outputTab])
 
       // Symbol outline: /symbols parses the live buffer, so unsaved edits show too.
       const loadOutline = useCallback(async (path, text) => {
@@ -3403,6 +3950,11 @@ window.__ModuleLoader__.load({
           else void runCurrent('file')
           return
         }
+        if (event.key === '`' && (event.ctrlKey === true || event.metaKey === true)) {
+          prevent()
+          toggleTerminal()
+          return
+        }
         if (event.key === 'Escape' && findOpen === true) {
           prevent()
           closeFind()
@@ -3441,7 +3993,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive])
+      }, [activeIndex, closeFind, closeTab, dialog, findOpen, findStep, goToDefinition, openFindBar, openTests, runCurrent, saveActive, toggleTerminal])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -3546,6 +4098,7 @@ window.__ModuleLoader__.load({
           { id: 'format', label: t('cmd.format'), disabled: !isPython, run: () => { void formatCurrent() } },
           { id: 'quickFix', label: t('cmd.quickFix'), disabled: !isPython, run: () => { void fixProblems() } },
           { id: 'problems', label: t('cmd.problems'), disabled: !hasTab, run: openProblems },
+          { id: 'terminal', label: t('cmd.terminal'), hint: 'Ctrl+`', disabled: root === '', run: openTerminal },
           { id: 'outline', label: t('cmd.outline'), disabled: false, run: () => setOutlineOpen((current) => !current) },
           { id: 'definition', label: t('cmd.definition'), hint: 'F12', disabled: !isPython, run: () => { void goToDefinition() } },
           { id: 'interpreter', label: t('cmd.interpreter'), disabled: root === '', run: () => { setEnvPicker(true); void loadEnvs() } },
@@ -3557,7 +4110,7 @@ window.__ModuleLoader__.load({
           { id: 'switchMode', label: t('cmd.switchMode'), disabled: !hasTab, run: () => setModeMenu({ left: 12, top: 64 }) },
           { id: 'toggleFormatOnSave', label: t('cmd.toggleFormatOnSave'), disabled: false, run: toggleFormatOnSave },
         ]
-      }, [active, activeIndex, closeTab, createFile, fixProblems, formatCurrent, goToDefinition, loadEnvs, loadLaunch, openProblems, openTests, root, runCurrent, saveActive, toggleFollow, toggleFormatOnSave])
+      }, [active, activeIndex, closeTab, createFile, fixProblems, formatCurrent, goToDefinition, loadEnvs, loadLaunch, openProblems, openTerminal, openTests, root, runCurrent, saveActive, toggleFollow, toggleFormatOnSave])
 
       const language = active ? languageOf(active.path) : 'text'
       const dirtyCount = tabs.filter((tab) => tab.dirty).length
@@ -3613,6 +4166,14 @@ window.__ModuleLoader__.load({
             'aria-pressed': searchOpen,
             onClick: () => setSearchOpen(true),
           }, t('search.label')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-terminal',
+            disabled: root === '',
+            title: `${t('terminal.tab')} (Ctrl+\`)`,
+            'aria-pressed': outputTab === 'terminal' && output.open === true,
+            onClick: () => openTerminal(),
+          }, t('terminal.tab')),
           h('button', {
             type: 'button',
             className: 'dsh-ce-btn dsh-ce-head-newfile',
@@ -3932,6 +4493,7 @@ window.__ModuleLoader__.load({
                 ),
               output.open
                 ? h(OutputPanel, {
+                  root,
                   output,
                   tests,
                   problems: active?.problems ?? { items: [], available: true, error: null },
@@ -3943,8 +4505,20 @@ window.__ModuleLoader__.load({
                   onCancel: cancelRun,
                   onJump: jumpTo,
                   onFix: () => void fixProblems(),
-                  onClose: () => setOutput((current) => ({ ...current, open: false })),
+                  onClose: closeOutputPanel,
                   onRunAgain: () => void runCurrent(output.mode),
+                  height: outputHeight,
+                  maxHeight: clampOutputHeight(Number.MAX_SAFE_INTEGER, rootRef.current?.clientHeight),
+                  resizing: resizingOutput,
+                  onGripMouseDown: beginOutputResize,
+                  onGripDoubleClick: resetOutputHeight,
+                  onGripKeyDown: handleOutputGripKeyDown,
+                  terminal: { text: terminalText, cwd: terminalCwd, input: terminalInput, running: terminalRunning },
+                  onTerminalInput: setTerminalInput,
+                  onTerminalKeyDown: handleTerminalKeyDown,
+                  onTerminalStop: stopTerminal,
+                  terminalInputRef,
+                  terminalOutRef,
                 })
                 : null,
               envPicker
@@ -4566,8 +5140,28 @@ window.__ModuleLoader__.load({
       }, EditorTitle)), 'dsh-code-editor: tab title')
     }
 
-    // `__test` exposes the alignment-critical CSS and component to the headless
+    // `__test` exposes the alignment- and terminal-critical internals to the headless
     // harness; the loader ignores unknown fields.
-    return { inject: ['slots', 'locale', 'sidebarRightTabs'], apply, __test: { CodeEditor, CSS } }
+    return {
+      inject: ['slots', 'locale', 'sidebarRightTabs'],
+      apply,
+      __test: {
+        CodeEditor,
+        CSS,
+        OutputPanel,
+        TerminalView,
+        clampOutputHeight,
+        resolveTerminalDirectory,
+        stripAnsi,
+        stripMatchingQuotes,
+        terminalAbsolutePath,
+        terminalPrompt,
+        createAnsiStripper,
+        OUTPUT_HEIGHT_KEY,
+        OUTPUT_HEIGHT_MIN,
+        OUTPUT_HEIGHT_DEFAULT,
+        OUTPUT_HEIGHT_STEP,
+      },
+    }
   },
 })

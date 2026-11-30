@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
 import { collectCandidates } from '../lib/envs.js'
 import { noTestsRan, testRanCount } from '../lib/exec.js'
+import { createTerminalDecoder } from '../lib/terminal.js'
 
 let failures = 0
 const check = (label, condition, detail = '') => {
@@ -762,6 +763,160 @@ const streamOut = streamEvents.filter((event) => event.type === 'stdout').map((e
 const streamDone = streamEvents.find((event) => event.type === 'done')
 check('stream: outputs stdout chunks before the result', streamOut.includes('hello from python'), `${streamEvents.length} events`)
 check('stream: final event carries the exit code', streamDone !== undefined && streamDone.code === 3, JSON.stringify(streamDone ?? null))
+
+/* ---- terminal stream ----------------------------------------------------------- */
+async function terminalStream(body) {
+  const response = await fetch(`${origin}/plugins/dsh-code-editor/terminal/stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify(body),
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    let json = null
+    try {
+      json = JSON.parse(text)
+    } catch {
+      json = null
+    }
+    return { status: response.status, events: [], json }
+  }
+  const events = text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+  return { status: response.status, events }
+}
+
+const termEcho = await terminalStream({ root, command: 'echo hello' })
+const termOut = termEcho.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+const termDone = termEcho.events.find((event) => event.type === 'done')
+check('terminal: streams stdout for echo', termEcho.status === 200 && termOut.includes('hello'), `${termEcho.events.length} events`)
+check('terminal: done event carries exit code 0 and a duration',
+  termDone !== undefined && termDone.code === 0 && termDone.durationMs >= 0, JSON.stringify(termDone ?? null))
+
+const termCwdDir = join(root, 'src')
+const termCwd = await terminalStream({ root, cwd: termCwdDir, command: process.platform === 'win32' ? 'cd' : 'pwd' })
+const termCwdOut = termCwd.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+check('terminal: runs inside the requested workspace directory',
+  termCwd.status === 200 && termCwdOut.toLowerCase().includes('src'), termCwdOut.replace(/\n/g, '|').slice(0, 120))
+
+const termExit = await terminalStream({ root, command: 'node -e "process.exit(3)"' })
+const termExitDone = termExit.events.find((event) => event.type === 'done')
+check('terminal: reports a non-zero exit code', termExitDone?.code === 3, JSON.stringify(termExitDone ?? null))
+
+const termEscape = await terminalStream({ root, cwd: tmpdir(), command: 'echo nope' })
+check('terminal: a cwd outside the root is 403 outside-root',
+  termEscape.status === 403 && termEscape.json?.error === 'outside-root', `${termEscape.status} ${termEscape.json?.error}`)
+const termEmpty = await terminalStream({ root, command: '   ' })
+check('terminal: an empty command is 400 invalid-request',
+  termEmpty.status === 400 && termEmpty.json?.error === 'invalid-request', `${termEmpty.status} ${termEmpty.json?.error}`)
+const termLong = await terminalStream({ root, command: 'x'.repeat(4001) })
+check('terminal: a command over 4000 characters is 400 invalid-request',
+  termLong.status === 400 && termLong.json?.error === 'invalid-request', `${termLong.status} ${termLong.json?.error}`)
+const termMissingCwd = await terminalStream({ root, cwd: join(root, 'no-such-dir'), command: 'echo nope' })
+check('terminal: a missing cwd is 400 not-found',
+  termMissingCwd.status === 400 && termMissingCwd.json?.error === 'not-found', `${termMissingCwd.status} ${termMissingCwd.json?.error}`)
+const termGet = await call('/plugins/dsh-code-editor/terminal/stream')
+check('terminal: GET is a method-not-allowed 405', termGet.status === 405, String(termGet.status))
+
+/* ---- task-17: Windows codepage decoding ---------------------------------------- */
+const terminalStdout = (run) => run.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+const termChinese = await terminalStream({ root, command: 'echo 中文输出测试' })
+const termChineseOut = terminalStdout(termChinese)
+check('terminal: cmd.exe GBK output is decoded instead of becoming U+FFFD',
+  termChinese.status === 200 && termChineseOut.includes('中文输出测试') && !termChineseOut.includes('\uFFFD'),
+  JSON.stringify(termChineseOut))
+const termNodeChinese = await terminalStream({ root, command: 'node -e "console.log(\'中文 from node\')"' })
+const termNodeChineseOut = terminalStdout(termNodeChinese)
+check('terminal: modern UTF-8 output is still decoded correctly',
+  termNodeChineseOut.includes('中文 from node') && !termNodeChineseOut.includes('\uFFFD'), JSON.stringify(termNodeChineseOut))
+const termMixedChinese = await terminalStream({ root, command: 'echo 中文 & node -e "console.log(\'中文 node\')"' })
+const termMixedOut = terminalStdout(termMixedChinese)
+check('terminal: GBK and UTF-8 chunks can mix in one command',
+  termMixedOut.includes('中文 node') && termMixedOut.split('中文').length - 1 >= 2 && !termMixedOut.includes('\uFFFD'),
+  JSON.stringify(termMixedOut))
+
+const splitDecoder = createTerminalDecoder()
+const splitFirst = splitDecoder.push(Buffer.from([0xe4, 0xb8]))
+const splitSecond = splitDecoder.push(Buffer.from([0xad]))
+check('terminal decoder: a UTF-8 character split across chunks stays pending', splitFirst === '' && splitSecond === '中', JSON.stringify([splitFirst, splitSecond]))
+const gbkDecoder = createTerminalDecoder()
+check('terminal decoder: GBK bytes fall back to gb18030', gbkDecoder.push(Buffer.from([0xd6, 0xd0])) === '中')
+const flushDecoder = createTerminalDecoder()
+const flushPartial = flushDecoder.push(Buffer.from([0xe4]))
+const flushTail = flushDecoder.flush()
+check('terminal decoder: pending bytes are flushed as a last resort', flushPartial === '' && typeof flushTail === 'string', JSON.stringify([flushPartial, flushTail]))
+
+/* ---- task-16: independent real-HTTP terminal checks --------------------------- */
+const termMulti = await terminalStream({ root, command: 'echo one & echo two' })
+const termMultiOut = termMulti.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+check('terminal: shell & runs both commands (multi-line output)', termMultiOut.includes('one') && termMultiOut.includes('two'),
+  JSON.stringify(termMultiOut))
+
+const termStderr = await terminalStream({ root, command: 'node -e "console.error(\'bad news\')"' })
+const termStderrText = termStderr.events.filter((event) => event.type === 'stderr').map((event) => event.text).join('')
+check('terminal: stderr is streamed as its own event kind', termStderrText.includes('bad news'), JSON.stringify(termStderrText))
+
+const termUtf8 = await terminalStream({ root, command: 'node -e "console.log(\'中文 from node\')"' })
+const termUtf8Out = termUtf8.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+check('terminal: UTF-8 output survives JSON streaming', termUtf8Out.includes('中文 from node') && !termUtf8Out.includes('\uFFFD'),
+  JSON.stringify(termUtf8Out))
+
+const termQuoted = await terminalStream({ root, command: 'echo "a & b" | findstr /c:"a & b"' })
+const termQuotedOut = termQuoted.events.filter((event) => event.type === 'stdout').map((event) => event.text).join('')
+check('terminal: quoted & is literal and pipes reach the shell', termQuotedOut.includes('a & b'), JSON.stringify(termQuotedOut))
+
+const termBoundary = await terminalStream({ root, command: `echo ${'y'.repeat(3995)}` })
+const termBoundaryDone = termBoundary.events.find((event) => event.type === 'done')
+check('terminal: a 4000-character command line is accepted', termBoundary.status === 200 && termBoundaryDone?.code === 0,
+  `${termBoundary.status} ${JSON.stringify(termBoundaryDone ?? null)}`)
+
+const termRelativeRoot = await terminalStream({ root: 'relative/path', command: 'echo nope' })
+check('terminal: a non-absolute root is 400 invalid-root',
+  termRelativeRoot.status === 400 && termRelativeRoot.json?.error === 'invalid-root', `${termRelativeRoot.status} ${termRelativeRoot.json?.error}`)
+
+const termNormal = await terminalStream({ root, command: 'ping -n 2 127.0.0.1' })
+const termNormalDone = termNormal.events.find((event) => event.type === 'done')
+check('terminal: a normal run is not cancelled by the response closing', termNormalDone?.cancelled === false && termNormalDone?.code === 0,
+  JSON.stringify(termNormalDone ?? null))
+
+// Closing the response mid-command must terminate the child process tree.
+const terminalPidFile = join(root, 'terminal-child.pid')
+const terminalPidPath = terminalPidFile.replace(/\\/g, '/')
+const disconnectController = new AbortController()
+const disconnectResponse = await fetch(`${origin}/plugins/dsh-code-editor/terminal/stream`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', origin },
+  body: JSON.stringify({
+    root,
+    command: `node -e "require('fs').writeFileSync('${terminalPidPath}', String(process.pid)); setTimeout(() => {}, 60000)"`,
+  }),
+  signal: disconnectController.signal,
+})
+const disconnectReader = disconnectResponse.body.getReader()
+const disconnectFirst = await disconnectReader.read()
+const disconnectStarted = new TextDecoder().decode(disconnectFirst.value ?? new Uint8Array()).includes('"start"')
+let terminalChildPid = 0
+const pidDeadline = Date.now() + 15000
+while (terminalChildPid === 0 && Date.now() < pidDeadline) {
+  if (existsSync(terminalPidFile)) {
+    const raw = readFileSync(terminalPidFile, 'utf8').trim()
+    terminalChildPid = Number(raw) || 0
+  }
+  if (terminalChildPid === 0) await new Promise((resolve) => setTimeout(resolve, 100))
+}
+disconnectController.abort()
+await new Promise((resolve) => setTimeout(resolve, 4000))
+let childAlive = false
+try {
+  if (process.platform === 'win32') {
+    childAlive = execFileSync('tasklist', ['/FI', `PID eq ${terminalChildPid}`, '/NH'], { encoding: 'utf8' }).trim().startsWith(String(terminalChildPid))
+  } else {
+    try { process.kill(terminalChildPid, 0); childAlive = true } catch { childAlive = false }
+  }
+} catch {
+  childAlive = false
+}
+check('terminal: a client disconnect kills the running child', disconnectStarted && terminalChildPid > 0 && childAlive === false,
+  `started=${disconnectStarted} pid=${terminalChildPid} alive=${childAlive}`)
 
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))

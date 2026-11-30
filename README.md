@@ -29,7 +29,8 @@
 - **运行配置**：工具栏「运行配置 ⌄」读取 `.vscode/launch.json` 里的 `python` / `debugpy` 配置（`program`、`args`、`env`、`cwd`、`python` 解释器，支持 `${workspaceFolder}`/`${file}`/`${env:NAME}`），可一键按配置运行；配置里的 `python` 会覆盖当前选中的解释器。没有配置时可「编辑运行参数…」保存参数与环境变量（按文件记忆）。
 - **格式化**：工具栏「格式化」用 `ruff format` 重排当前缓冲区（不直接落盘，保存后生效）。
 - **语法检查**：打开/保存 `.py` 后编译校验，出错时在编辑器顶部显示「第 N 行：消息」。
-- **输出面板**：三个标签「输出 / 测试 / 问题」，显示命令行、退出码、耗时与 stderr，失败行标红。
+- **输出面板**：四个标签「输出 / 测试 / 问题 / 终端」，显示命令行、退出码、耗时与 stderr，失败行标红；面板顶部有 4px 拖拽把手，可上下拖动调高度（120px ~ 编辑器高度 70%）、双击恢复默认 240px、`↑/↓` 键盘微调、`Home` 重置，高度记在 `localStorage`。
+- **终端**：面板内「终端」标签，输入命令按 Enter 执行（`cmd.exe /c`），输出流式显示、可停止；内置 `clear` / `cd`（限制在工作区内）/ `pwd` / `help`；`↑/↓` 翻最近 50 条历史；UTF-8 输出、ANSI 转义剥离为纯文本。**不是真 PTY**：每条命令是独立进程，不支持交互式 stdin / 全屏 TUI / 持久 shell 状态（详见「已知限制」）。
 - **界面风格**：按 VS Code 的排版与尺寸定制——UI 用 Segoe UI 13px、代码用 Consolas 14px/21px 行高、35px 高的标签栏（带文件图标与顶部强调线）、22px 状态栏、22px 文件树行高与 8px 缩进、细滚动条；颜色仍用 DSH 主题变量，深浅色随宿主。
 - **命令面板**：`Ctrl/Cmd+Shift+P` 打开，输入过滤、`↑`/`↓` 选择、`Enter` 执行、`Esc` 关闭；命令覆盖保存、运行、运行测试、格式化、快速修复、问题、大纲、转到定义、选择解释器、运行配置、跟随开关、新建文件、刷新文件树、关闭标签、切换查看方式、切换保存时格式化。没有活动标签时相关命令自动禁用。
 - **符号大纲**：工具栏「大纲」显示当前 Python 文件的类/函数/方法（AST 解析，缩进反映嵌套层级，带行号），点击跳到对应行；打开面板并停止输入 500ms 后自动刷新，未保存的缓冲区也参与解析。
@@ -104,6 +105,7 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
 | POST | `/run` | `{ root, path, mode: "file"\|"test" }` 或 `{ testId }` 执行 Python/单个测试；可选 `args`/`env`/`program`/`cwd` 覆盖运行参数，返回 `code/stdout/stderr/durationMs/commandLine` |
 | POST | `/run/stream` | NDJSON 流：`{"type":"stdout","text"}`…最后 `{"type":"done","code",...}`；客户端断开即结束进程 |
+| POST | `/terminal/stream` | NDJSON 流：`{"type":"start","cwd"}` → `stdout`/`stderr` → `{"type":"done","code","durationMs"}`；cwd 必须 realpath 在工作区内（越界 403、缺失 400），命令 1..4000 字符；客户端断开即终止子进程。**以 Host 用户权限执行任意命令** |
 | POST | `/tests/run-all` | `{ root, path, interpreter? }` 串行运行当前文件所有测试（≤50），返回 `{ results:[{id,passed,code,error,durationMs,stdout,stderr}], summary }`；无 pytest 时普通 `test_*` 返回 `pytest-missing`，0 用例返回 `no-tests-run`（都不会假报通过） |
 | GET | `/tests?root=&path=` | 用 `ast` 列出文件内的 `test*` 函数/方法（名称、行号） |
 | POST | `/check` | `{ root, path }` 编译校验，返回 `{ ok, line, message }` |
@@ -175,13 +177,14 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 175 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all + SSE
-node scripts/test-client.mjs                # 323 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索/对话框/刷新/SSE/标签右键菜单/回退 runner）
+node scripts/verify.mjs                     # 198 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
+node scripts/test-client.mjs                # 404 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 22 条路由注册与释放
-node scripts/verify-live.mjs                # 31 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
+node scripts/verify-live.mjs                # 32 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
 node docs/qa/probe-0.9.0.mjs                # 107 项独立真实 HTTP 探针（0.9.0 批次：22 条路由、stale/强制写、文件边界、envs、run/stream、tests/run-all、watch）
+node docs/qa/probe-0.10.0.mjs               # 30 项终端探针（GBK/UTF-8 混流、越界 cwd、子进程清理、断开杀进程等；23 条路由）
 node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 ```
 
@@ -204,6 +207,10 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 - 二进制文件（含图片）不提供「预览」查看方式；查看方式菜单目前仅覆盖 Markdown。
 - Python 执行使用 Host 的 `child_process`（不是 `ctx.subprocess`），因此不受 DSH 沙箱策略约束；只运行用户明确点击的文件或配置。
 - 输出面板有最大高度，长输出在面板内滚动；文件树不自动展开。
+- **终端不是 PTY**：每条命令是独立的 `cmd.exe /c` 进程，不保留 shell 状态（`export`、shell 内 `cd`、别名、后台作业都不延续）；没有交互式 stdin（不能输入密码 / REPL / `y/n` 确认）；停止是终止进程（不是发送 Ctrl+C）；ANSI 颜色被剥离成纯文本，`\r` 统一成换行（进度条会变成多行）；`cd` 只做路径解析与工作区边界检查，目录是否存在由下一条命令的 Host 校验返回。
+- **终端编码是启发式的**：优先 UTF-8，失败回退 GB18030（覆盖中文 Windows 的 cmd 内建输出）；Big5/Shift-JIS 等其它代码页不支持，GBK 双字节被 chunk 切断时可能显示替换字符，二进制输出会出现 `U+FFFD`。
+- 终端入口不依赖已打开文件：工具栏「终端」按钮、命令面板「打开终端」、`Ctrl/Cmd+\`` 都能直接打开（cwd = 工作区根）。
+- **终端安全边界**：命令以 **Host 用户权限**执行任意命令（无沙箱），仅限你自己在面板里输入；`cwd` 被限制在工作区内，但命令本身可以访问系统任意位置。不要把它当作隔离环境。
 - IntelliSense、类型检查、调试器、Jupyter 均未移植（见上表），不要期望达到 Pylance 的体验。
 - ruff 只应用安全修复（`--fix`），不做 `--unsafe-fixes`；修复结果进入缓冲区，仍需保存。
 - 运行配置是 `.vscode/launch.json` 的简化版：只取运行所需字段，不执行 `preLaunchTask`，也不启动调试会话。
@@ -229,6 +236,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.10.0**：底部面板新增「终端」标签（流式执行、停止、`clear`/`cd`/`pwd`/`help`、50 条历史、UTF-8、ANSI 剥离），新增 `/terminal/stream` 路由（22 → 23）；底部面板支持拖拽调高度（120px ~ 70%，双击/键盘/`localStorage` 持久化）；终端在无打开文件时也能通过工具栏/命令面板/`Ctrl+\`` 进入；Windows 中文输出用「UTF-8 优先、GB18030 兜底」的流式解码器修正乱码，ANSI 序列跨 chunk 也能剥离。终端不是 PTY、无交互式 stdin、以 Host 用户权限执行命令（详见「已知限制」）。
 - **0.9.1**：按用户要求移除运行配置菜单里的「编辑运行参数…」与「未找到 `.vscode/launch.json` 中的 Python 配置」两行——运行参数统一在 `launch.json` 里配置，菜单只保留当前解释器、`.vscode` 配置与「直接运行（当前文件）」。
 - **0.9.0**：把工具栏/文件树里的原生 `prompt`/`confirm` 全部换成**面板内对话框**（修复 Electron 下新建/重命名/手输解释器/运行参数无反应）；「刷新」保留展开状态并重列所有已展开目录（去重），跟随流（SSE）300ms 去抖后自动刷新文件树；工具栏新增「搜索」「快速打开」按钮；标签右键菜单（关闭/关闭其他/关闭右侧/关闭已保存/全部关闭、复制路径/相对路径/痕迹导航路径、重新打开方式、复制为聊天引用）；编辑器双层对齐加固（去掉 `<code>` 包裹、统一字体/连字/盒模型、隐藏占位滚动条、文本变化后主动同步滚动，真实 Chromium 实测底部线差 51.17px → 0.50px、空行点击 1.00 行 → 同一行）；测试运行不再假通过（`pytest-missing` / `no-tests-run`），新增 `/tests/run-all` 逐测状态（路由 21 → 22），并新增**无 pytest 的内置回退 runner** 让普通 `test_*` 真能跑；手输不在发现列表的解释器后 `/envs` 的 `active` 会立即同步并显示为「手动设置」。
 - **0.8.1**：修复切换 Python 解释器后 `/envs` 仍返回旧 active 的问题（环境发现缓存里带 `selected` 标记，保存设置时未失效，导致「提示已切换但再看还是旧环境」）；工具栏「工作区」一行新增「＋ 新建文件」「⊞ 新建文件夹」。
