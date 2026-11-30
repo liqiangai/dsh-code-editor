@@ -13,7 +13,7 @@
 - **保存**：`Ctrl/Cmd+S` 或工具栏按钮；写入是原子的（临时文件 + rename），并用打开时的 mtime 做冲突检测——磁盘上已被改过就提示「重新加载 / 强制保存」。
 - **快速打开**：`Ctrl/Cmd+P` 按文件名搜索（有界的目录遍历，跳过 `node_modules`、`.git` 等）。
 - **工作区根目录**：默认当前会话的 `cwd`，可手动输入其他绝对路径切换。
-- **新建文件/文件夹**：工具栏「新建文件」或文件树行的「＋」输入相对路径即可创建并打开；目录行的「⊞」新建文件夹（支持 `a/b` 逐段创建）。
+- **新建文件/文件夹**：工具栏「＋ 新建文件」「⊞ 新建文件夹」（相对工作区路径）或文件树行的「＋/⊞」（相对当前目录）；支持 `a/b` 逐段创建，创建文件后自动打开。
 - **重命名/删除**：文件树行 hover 出现「✎ 重命名」「✕ 删除」；重命名只改文件名并同步已打开标签，删除二次确认（非空目录再确认递归）后关闭相关标签。
 - **文件内查找替换**：`Ctrl/Cmd+F` 打开查找条，`Ctrl/Cmd+H` 直接聚焦替换；计数 `3/12`、上一个/下一个（`F3`/`Shift+F3`）、Aa 大小写、W 整词、`.*` 正则、替换/全部替换、Esc 关闭。
 - **工作区搜索**：`Ctrl/Cmd+Shift+F` 或工具栏「搜索」，按文件分组列出 `路径:行 文本`，点击打开并跳到行列；支持 Aa/W 开关与结果截断提示。
@@ -173,8 +173,8 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 151 项：文件接口/操作 + 配置 + 执行/流 + 环境/测试/语法/ruff/quickfix/launch/symbols/definition/grep + SSE
-node scripts/test-client.mjs                # 212 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化/树操作/查找替换/工作区搜索）
+node scripts/verify.mjs                     # 153 项：文件接口/操作 + 配置 + 执行/流 + 环境（含切换即时生效）/测试/语法/ruff/quickfix/launch/symbols/definition/grep + SSE
+node scripts/test-client.mjs                # 216 项：无头渲染（注册/树/编辑/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/转到定义/保存时格式化/树操作/工具栏新建/查找替换/工作区搜索）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 21 条路由注册与释放
 node scripts/verify-live.mjs                # 30 项：对运行中的网关做真实读写、执行、环境/测试/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次：BOM/docstring/越界/大小写等）
@@ -226,6 +226,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.8.1**：修复切换 Python 解释器后 `/envs` 仍返回旧 active 的问题（环境发现缓存里带 `selected` 标记，保存设置时未失效，导致「提示已切换但再看还是旧环境」）；工具栏「工作区」一行新增「＋ 新建文件」「⊞ 新建文件夹」。
 - **0.8.0**：文件树新建文件/文件夹（含 `a/b/c` 逐段创建）、重命名（仅 basename，同步标签）、删除（非空目录需二次确认）；文件内查找替换（`Ctrl+F`/`Ctrl+H`，大小写/整词/正则、`F3`/`Shift+F3`、替换/全部替换）；工作区搜索（`Ctrl+Shift+F`，Aa/W、按文件分组、点击跳转）。新增 `/mkdir`、`/rename`、`/delete`、`/grep` 四条路由（21 条）。安全加固：`..` 一律 400、root 保护 403 `root-protected`、Windows 保留名拒绝、路径不 trim（尾随空格拒绝）、删除走 `lstat` 不跟随软链接、重命名到自身返回 `unchanged`、文件夹移入自身子目录 400。修复查找替换的「替换一次不前进」与「非法正则无提示」。
 - **0.7.0**：命令面板（`Ctrl/Cmd+Shift+P`，16 条命令）、Python 符号大纲（AST，点击跳转）、转到定义（`F12`，同文件优先 + 有界工作区扫描）、保存时格式化（`formatOnSave`，失败不阻断保存）；新增 `/symbols`、`/definition` 两条路由，并修复设置写入不返回保存值的问题。
 - **0.6.2**：「运行配置」菜单右侧实时显示当前环境（名称 + 版本 + 展开箭头），每次打开菜单刷新列表；修复菜单依赖声明顺序导致的 TDZ 报错。

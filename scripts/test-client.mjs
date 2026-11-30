@@ -1504,8 +1504,8 @@ edgeTree = await paint()
 edgeTree = await paint()
 check('adversarial: an unbalanced regex degrades to 0/0 without throwing',
   find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1 && edgeFindCount() === '0/0', edgeFindCount())
-check('adversarial: an invalid regex has no visible "invalid pattern" hint (known gap: findInvalid is computed but never rendered)',
-  !labelOf(edgeTree).includes('无效') && !labelOf(edgeTree).includes('invalid'), labelOf(edgeTree).slice(-160))
+check('adversarial: an invalid regex shows a visible hint instead of a silent 0/0',
+  labelOf(edgeTree).includes('正则表达式无效'), labelOf(edgeTree).slice(-160))
 
 // 9. wholeWord and regex combine: \balpha\b with both toggles on.
 nodeByTitle(edgeTree, 'find.txt')?.props?.onClick?.()
@@ -1596,8 +1596,8 @@ const onceReplaceOne = replaceBuffer()
 find(edgeTree, (element) => classIncludes(element, 'dsh-ce-find-replace-one'))[0]?.props?.onClick?.()
 edgeTree = await paint()
 const twiceReplaceOne = replaceBuffer()
-check('adversarial: replace-one re-matches its own replacement instead of moving on (known gap: findAt never advances)',
-  beforeReplaceOne === 'a$&x a$&x\n' && onceReplaceOne === 'aa$&x a$&x\n' && twiceReplaceOne === 'aaa$&x a$&x\n',
+check('adversarial: replace-one advances to the next match instead of rewriting its own output',
+  beforeReplaceOne === 'a$&x a$&x\n' && onceReplaceOne === 'aa$&x a$&x\n' && twiceReplaceOne === 'aa$&x aa$&x\n',
   JSON.stringify({ beforeReplaceOne, onceReplaceOne, twiceReplaceOne }))
 dispatchKey(edgeTree, { key: 'Escape', preventDefault() {} })
 edgeTree = await paint()
@@ -1608,6 +1608,28 @@ check('adversarial: tree row actions are hidden until hover or focus',
   edgeCss.includes('.dsh-ce-node-actions{display:flex') && edgeCss.includes('opacity:0')
   && edgeCss.includes('.dsh-ce-node:hover .dsh-ce-node-actions,.dsh-ce-node:focus-within .dsh-ce-node-actions{opacity:1}'),
   edgeCss.includes('.dsh-ce-node:hover .dsh-ce-node-actions') ? 'hover rule present' : 'hover rule missing')
+
+// 15. The workspace toolbar offers new file / new folder next to the other root actions.
+promptAnswers.length = 0
+const headerTree = await paint()
+const headerFolderButton = find(headerTree, (element) => classIncludes(element, 'dsh-ce-head-newfolder'))[0]
+check('header: the toolbar offers a new-folder button', headerFolderButton !== undefined && labelOf(headerFolderButton).includes('新建文件夹'), labelOf(headerFolderButton ?? {}))
+promptAnswers.push('docs_from_header')
+const mkdirBeforeHeader = calls.filter((call) => call.path.endsWith('/mkdir')).length
+headerFolderButton?.props?.onClick?.()
+let headerAfter = await paint()
+const headerMkdir = calls.filter((call) => call.path.endsWith('/mkdir')).pop()
+check('header: new folder posts /mkdir from the toolbar', calls.filter((call) => call.path.endsWith('/mkdir')).length === mkdirBeforeHeader + 1
+  && headerMkdir?.body?.path === 'docs_from_header', JSON.stringify(headerMkdir?.body ?? null))
+const headerFileButton = find(headerAfter, (element) => classIncludes(element, 'dsh-ce-head-newfile'))[0]
+check('header: the toolbar offers a new-file button', headerFileButton !== undefined && labelOf(headerFileButton).includes('新建文件'), labelOf(headerFileButton ?? {}))
+promptAnswers.push('header_created.txt')
+const createBeforeHeader = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length
+headerFileButton?.props?.onClick?.()
+headerAfter = await paint()
+const headerCreate = calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).pop()
+check('header: new file posts a create to /file from the toolbar', calls.filter((call) => call.path.endsWith('/file') && call.body?.create === true).length === createBeforeHeader + 1
+  && headerCreate?.body?.path === 'header_created.txt', JSON.stringify(headerCreate?.body ?? null))
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
 process.exitCode = failures === 0 ? 0 : 1

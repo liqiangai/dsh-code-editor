@@ -523,6 +523,18 @@ const workspaceEnvs = created2.json?.workspaceEnvs ?? []
 check('envs: creates a workspace virtual environment', created2.status === 200 && workspaceEnvs.length === 1, String(created2.json?.created ?? created2.json?.message ?? '').slice(0, 120))
 check('envs: the new environment is selected', created2.json?.active === workspaceEnvs[0])
 
+/* The discovery cache embeds each interpreter's `selected` flag; switching the
+   interpreter must be visible on the next /envs read instead of after 60s. */
+const primed = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
+const otherInterpreter = (primed.json?.interpreters ?? []).find((item) => item.path !== primed.json?.active)
+check('envs: a second interpreter is available for the switch test', otherInterpreter !== undefined, (primed.json?.interpreters ?? []).length + ' candidates')
+if (otherInterpreter !== undefined) {
+  await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: otherInterpreter.path } })
+  const afterSwitch = await call(`/plugins/dsh-code-editor/envs?root=${encodeURIComponent(root)}`)
+  check('envs: a switched interpreter is reflected without waiting for the cache', afterSwitch.json?.active === otherInterpreter.path, `${afterSwitch.json?.active} !== ${otherInterpreter.path}`)
+  await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { interpreter: workspaceEnvs[0] } })
+}
+
 /* ---- ruff lint and format ------------------------------------------------------ */
 const lint = await call('/plugins/dsh-code-editor/lint', {
   method: 'POST',

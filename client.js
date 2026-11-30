@@ -34,6 +34,7 @@ window.__ModuleLoader__.load({
       'panel.refresh': '刷新',
       'panel.newFile': '新建文件',
       'panel.newFileName': '文件名（相对工作区）',
+      'panel.newFolderName': '文件夹名（相对工作区）',
       'panel.empty': '在左侧选择文件开始编辑',
       'panel.noRoot': '没有可用的工作区目录',
       'panel.loading': '加载中…',
@@ -208,6 +209,7 @@ window.__ModuleLoader__.load({
       'tree.newFolder': '新建文件夹',
       'tree.newFilePrompt': '文件名（相对当前目录）',
       'tree.newFolderPrompt': '文件夹名（相对当前目录）',
+      'tree.createdFolder': '已创建文件夹：{path}',
       'tree.rename': '重命名',
       'tree.delete': '删除',
       'tree.renamePrompt': '新名称或路径',
@@ -253,6 +255,7 @@ window.__ModuleLoader__.load({
       'panel.refresh': 'Refresh',
       'panel.newFile': 'New file',
       'panel.newFileName': 'File name (relative to the workspace)',
+      'panel.newFolderName': 'Folder name (relative to the workspace)',
       'panel.empty': 'Pick a file on the left to start editing',
       'panel.noRoot': 'No workspace folder available',
       'panel.loading': 'Loading…',
@@ -427,6 +430,7 @@ window.__ModuleLoader__.load({
       'tree.newFolder': 'New folder',
       'tree.newFilePrompt': 'File name (relative to this folder)',
       'tree.newFolderPrompt': 'Folder name (relative to this folder)',
+      'tree.createdFolder': 'Created folder: {path}',
       'tree.rename': 'Rename',
       'tree.delete': 'Delete',
       'tree.renamePrompt': 'New name or path',
@@ -3138,6 +3142,21 @@ window.__ModuleLoader__.load({
         }
       }, [root])
 
+      const createFolder = useCallback(async () => {
+        if (root === '') return
+        const name = window.prompt(t('panel.newFolderName'))
+        if (name === null) return
+        const path = name.replace(/\\/g, '/').replace(/^\/+/, '').trim()
+        if (path === '') return
+        try {
+          await callApi('mkdir', { method: 'POST', body: { root, path } })
+          setReloadToken((token) => token + 1)
+          flash(t('tree.createdFolder', { path }))
+        } catch (error) {
+          setStatus({ kind: 'error', message: errorText(error.code, error.message) })
+        }
+      }, [flash, root])
+
       // Every command reuses an existing handler; tab-only commands are disabled
       // (not hidden) while no file is open.
       const commands = useMemo(() => {
@@ -3188,6 +3207,20 @@ window.__ModuleLoader__.load({
             onClick: () => { if (cwd !== '') { setRootDraft(cwd); setRoot(cwd); setTabs([]); setActiveIndex(0) } },
           }, t('panel.reset')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-newfile',
+            disabled: root === '',
+            title: t('cmd.newFile'),
+            onClick: () => void createFile(),
+          }, `＋ ${t('cmd.newFile')}`),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-newfolder',
+            disabled: root === '',
+            title: t('tree.newFolder'),
+            onClick: () => void createFolder(),
+          }, `⊞ ${t('tree.newFolder')}`),
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: root === '' || active === null, onClick: () => void saveActive(false) }, t('panel.save')),
           h('button', {
             type: 'button',
