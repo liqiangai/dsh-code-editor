@@ -918,6 +918,140 @@ try {
 check('terminal: a client disconnect kills the running child', disconnectStarted && terminalChildPid > 0 && childAlive === false,
   `started=${disconnectStarted} pid=${terminalChildPid} alive=${childAlive}`)
 
+/* ---- reveal in file manager (dry run only; never opens a real window) ---------- */
+const revealFile = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'README.md', dryRun: true } })
+const revealFileArgs = Array.isArray(revealFile.json?.args) ? revealFile.json.args : []
+if (process.platform === 'win32') {
+  check('reveal: a Windows file reveals with explorer.exe /select',
+    revealFile.status === 200 && revealFile.json?.dryRun === true
+    && revealFile.json?.command === 'explorer.exe' && revealFileArgs.length === 1
+    && revealFileArgs[0].startsWith('/select,') && revealFileArgs[0].endsWith('README.md'),
+    JSON.stringify(revealFile.json))
+} else if (process.platform === 'darwin') {
+  check('reveal: a macOS file reveals with open -R',
+    revealFile.status === 200 && revealFile.json?.command === 'open'
+    && revealFileArgs[0] === '-R' && revealFileArgs[1].endsWith('README.md'), JSON.stringify(revealFile.json))
+} else {
+  check('reveal: a Linux file opens the containing folder with xdg-open',
+    revealFile.status === 200 && revealFile.json?.command === 'xdg-open'
+    && revealFileArgs.length === 1 && revealFileArgs[0] === revealFile.json?.directory, JSON.stringify(revealFile.json))
+}
+const revealDir = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'src', dryRun: true } })
+const revealDirArgs = Array.isArray(revealDir.json?.args) ? revealDir.json.args : []
+check('reveal: a directory opens the directory itself',
+  revealDir.status === 200 && revealDir.json?.kind === 'dir'
+  && revealDir.json?.directory === revealDir.json?.absolutePath
+  && (process.platform === 'win32'
+    ? revealDir.json?.command === 'explorer.exe' && revealDirArgs.length === 1 && revealDirArgs[0] === revealDir.json?.absolutePath
+    : process.platform === 'darwin'
+      ? revealDir.json?.command === 'open' && revealDirArgs[0] === '-R'
+      : revealDir.json?.command === 'xdg-open' && revealDirArgs[0] === revealDir.json?.absolutePath),
+  JSON.stringify(revealDir.json))
+const revealRoot = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: '.', dryRun: true } })
+check('reveal: "." reveals the workspace root', revealRoot.status === 200 && revealRoot.json?.kind === 'dir' && revealRoot.json?.directory === revealRoot.json?.absolutePath)
+const revealEscape = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: '../outside.txt', dryRun: true } })
+check('reveal: a path climbing out of the root is 403 outside-root',
+  revealEscape.status === 403 && revealEscape.json?.error === 'outside-root', `${revealEscape.status} ${revealEscape.json?.error}`)
+const revealMissing = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'no-such-file.txt', dryRun: true } })
+check('reveal: a missing path is 404 not-found',
+  revealMissing.status === 404 && revealMissing.json?.error === 'not-found', `${revealMissing.status} ${revealMissing.json?.error}`)
+const revealAbsolute = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: join(root, 'README.md'), dryRun: true } })
+check('reveal: an absolute path is 400 invalid-request',
+  revealAbsolute.status === 400 && revealAbsolute.json?.error === 'invalid-request', `${revealAbsolute.status} ${revealAbsolute.json?.error}`)
+const revealGet = await call('/plugins/dsh-code-editor/reveal')
+check('reveal: GET is a method-not-allowed 405', revealGet.status === 405, String(revealGet.status))
+
+/* ---- reveal adversarial paths and link containment (dry run only) ------------- */
+const revealSpacedDir = join(root, 'space dir 空格')
+const revealDeepDir = join(revealSpacedDir, 'deep 深层')
+mkdirSync(revealDeepDir, { recursive: true })
+const revealUnicodeName = '中文 file 名.py'
+writeFileSync(join(revealDeepDir, revealUnicodeName), 'print(1)\n')
+const revealLongName = `long-${'x'.repeat(100)}.txt`
+writeFileSync(join(revealDeepDir, revealLongName), 'long\n')
+const revealRelativeTarget = `space dir 空格/deep 深层/${revealUnicodeName}`
+const revealFileExpect = (json) => process.platform === 'win32'
+  ? json?.command === 'explorer.exe' && Array.isArray(json.args) && json.args.length === 1
+    && json.args[0] === `/select,${json.absolutePath}`
+  : process.platform === 'darwin'
+    ? json?.command === 'open' && Array.isArray(json.args) && json.args.length === 2
+      && json.args[0] === '-R' && json.args[1] === json.absolutePath
+    : json?.command === 'xdg-open' && Array.isArray(json.args) && json.args.length === 1
+      && json.args[0] === json.directory
+const revealDirExpect = (json) => process.platform === 'win32'
+  ? json?.command === 'explorer.exe' && Array.isArray(json.args) && json.args.length === 1
+    && json.args[0] === json.absolutePath
+  : process.platform === 'darwin'
+    ? json?.command === 'open' && Array.isArray(json.args) && json.args.length === 2
+      && json.args[0] === '-R' && json.args[1] === json.absolutePath
+    : json?.command === 'xdg-open' && Array.isArray(json.args) && json.args.length === 1
+      && json.args[0] === json.absolutePath
+const revealSpaced = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: revealRelativeTarget, dryRun: true } })
+check('reveal: a spaced/unicode file keeps its relative path and receives the exact platform command',
+  revealSpaced.status === 200 && revealSpaced.json?.dryRun === true
+  && revealSpaced.json?.path === revealRelativeTarget && revealSpaced.json?.kind === 'file'
+  && revealSpaced.json?.absolutePath?.endsWith(revealUnicodeName)
+  && revealFileExpect(revealSpaced.json), JSON.stringify(revealSpaced.json))
+check('reveal: the file argv is a single raw argument (no quotes or shell metacharacters added)',
+  Array.isArray(revealSpaced.json?.args) && revealSpaced.json.args.length === 1
+  && !String(revealSpaced.json.args[0]).startsWith('"')
+  && !/[&|;<>]/.test(String(revealSpaced.json.args[0]))
+  && revealSpaced.json.shell === undefined && revealSpaced.text.includes('"args"'),
+  JSON.stringify(revealSpaced.json?.args))
+const revealLong = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: `space dir 空格/deep 深层/${revealLongName}`, dryRun: true } })
+check('reveal: a very long file name is resolved without truncation',
+  revealLong.status === 200 && revealLong.json?.path === `space dir 空格/deep 深层/${revealLongName}`
+  && revealFileExpect(revealLong.json), String(revealLong.json?.path))
+const revealBackslash = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: `space dir 空格\\deep 深层\\${revealUnicodeName}`, dryRun: true } })
+check('reveal: a Windows-style backslash path is normalized to the same target',
+  revealBackslash.status === 200 && revealBackslash.json?.path === revealRelativeTarget
+  && revealFileExpect(revealBackslash.json), String(revealBackslash.json?.path))
+const revealSpacedDirectory = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'space dir 空格/deep 深层', dryRun: true } })
+check('reveal: a spaced/unicode directory opens itself',
+  revealSpacedDirectory.status === 200 && revealSpacedDirectory.json?.kind === 'dir'
+  && revealSpacedDirectory.json?.directory === revealSpacedDirectory.json?.absolutePath
+  && revealDirExpect(revealSpacedDirectory.json), JSON.stringify(revealSpacedDirectory.json))
+const revealDotDotInside = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'space dir 空格/../README.md', dryRun: true } })
+check('reveal: a ".." segment anywhere in the relative path is 403 outside-root',
+  revealDotDotInside.status === 403 && revealDotDotInside.json?.error === 'outside-root',
+  `${revealDotDotInside.status} ${revealDotDotInside.json?.error}`)
+const revealEmpty = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: '', dryRun: true } })
+check('reveal: an empty path is treated as the workspace root (documented divergence from the 400 expectation)',
+  revealEmpty.status === 200 && revealEmpty.json?.kind === 'dir'
+  && revealEmpty.json?.directory === revealEmpty.json?.absolutePath,
+  `${revealEmpty.status} ${revealEmpty.json?.kind}`)
+const revealDrive = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'C:\\Windows\\win.ini', dryRun: true } })
+check('reveal: a Windows drive path is 400 invalid-request',
+  revealDrive.status === 400 && revealDrive.json?.error === 'invalid-request',
+  `${revealDrive.status} ${revealDrive.json?.error}`)
+const revealBadRoot = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root: join(root, 'no-such-root'), path: 'README.md', dryRun: true } })
+check('reveal: an invalid root is 400 invalid-root', revealBadRoot.status === 400 && revealBadRoot.json?.error === 'invalid-root',
+  `${revealBadRoot.status} ${revealBadRoot.json?.error}`)
+const revealOutsideDir = mkdtempSync(join(tmpdir(), 'dsh-ce-outside-'))
+writeFileSync(join(revealOutsideDir, 'outside.txt'), 'outside\n')
+let revealJunctionReady = false
+try {
+  symlinkSync(revealOutsideDir, join(root, 'link-outside'), 'junction')
+  revealJunctionReady = true
+} catch (error) {
+  console.log(`SKIP  reveal: junction escape fixture (${error?.message ?? error})`)
+}
+if (revealJunctionReady) {
+  const revealJunctionEscape = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'link-outside', dryRun: true } })
+  check('reveal: a junction pointing outside the workspace root is 403 outside-root',
+    revealJunctionEscape.status === 403 && revealJunctionEscape.json?.error === 'outside-root',
+    `${revealJunctionEscape.status} ${revealJunctionEscape.json?.error}`)
+  try {
+    symlinkSync(join(root, 'src'), join(root, 'link-inside'), 'junction')
+    const revealJunctionInside = await call('/plugins/dsh-code-editor/reveal', { method: 'POST', body: { root, path: 'link-inside', dryRun: true } })
+    check('reveal: a junction inside the root resolves to its real target',
+      revealJunctionInside.status === 200 && revealJunctionInside.json?.kind === 'dir'
+      && revealJunctionInside.json?.path === 'src', JSON.stringify(revealJunctionInside.json))
+  } catch (error) {
+    console.log(`SKIP  reveal: junction-inside fixture (${error?.message ?? error})`)
+  }
+}
+
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))
 const condaBase = join(fakeHome, 'anaconda3')

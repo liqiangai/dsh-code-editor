@@ -116,6 +116,8 @@ let terminalSignal = null
 // Workspace-search scenario overrides for the file-name search tests.
 let searchStub = null
 let grepStub = null
+// Reveal-in-file-manager scenarios: tests never let the host spawn a real window.
+let revealStub = null
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
@@ -441,6 +443,14 @@ globalThis.fetch = async (url, options = {}) => {
     } else if (name === '_private' && from === 'caller.py') {
       payload = { root: params.get('root') ?? '', path: 'module.py', found: true, line: 9, column: 5, scope: 'workspace', name }
     }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/reveal')) {
+    if (revealStub?.fail === true) {
+      const failure = { error: revealStub.code ?? 'outside-root', message: revealStub.message ?? 'reveal failed' }
+      return { ok: false, status: revealStub.status ?? 403, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = { root: params.get('root') ?? '', revealed: true, path: body?.path ?? '', command: 'explorer.exe', args: [] }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
@@ -2582,7 +2592,7 @@ const qaMenuLabels = find(qaMenu ?? {}, (element) => classIncludes(element, 'dsh
 check('tab menu: right-clicking a tab opens the in-panel menu',
   qaMenu !== undefined && qaMenu.props.role === 'menu' && qaMenu.props['aria-label'] === '标签操作', String(qaMenu?.props?.['aria-label']))
 check('tab menu: every documented action is present',
-  qaMenuLabels.length === 11 && ['关闭其他', '关闭右侧标签页', '关闭已保存', '全部关闭', '复制路径', '复制相对路径', '复制痕迹导航路径', '重新打开编辑器的方式', '复制为聊天引用', '将文件添加到对话']
+  qaMenuLabels.length === 12 && ['关闭其他', '关闭右侧标签页', '关闭已保存', '全部关闭', '复制路径', '复制相对路径', '复制痕迹导航路径', '在文件资源管理器中显示', '重新打开编辑器的方式', '复制为聊天引用', '将文件添加到对话']
     .every((label) => qaMenuLabels.some((item) => item.startsWith(label))),
   qaMenuLabels.join('|'))
 check('tab menu: separators group the close / copy / reopen sections',
@@ -4872,8 +4882,8 @@ const rev29Labels = rev29Rows().map((row) => labelOf(row))
 const rev29CopyAt = rev29Labels.findIndex((label) => label.includes('复制为聊天引用'))
 const rev29AddAt = rev29Labels.findIndex((label) => label.includes('将文件添加到对话'))
 const rev29Separators = find(rev29TabMenu()[0] ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length
-check('file mention: the menu keeps 11 rows, adds the file item right after copy-as-reference and keeps 2 separators',
-  rev29Labels.length === 11 && rev29CopyAt >= 0 && rev29AddAt === rev29CopyAt + 1 && rev29Separators === 2,
+check('file mention: the menu keeps 12 rows, adds the file item after copy-as-reference and keeps 2 separators',
+  rev29Labels.length === 12 && rev29CopyAt >= 0 && rev29AddAt === rev29CopyAt + 1 && rev29Separators === 2,
   `${rev29Labels.length} rows, copy@${rev29CopyAt}, add@${rev29AddAt}, separators=${rev29Separators}`)
 dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
 rev29Tree = await paint()
@@ -5374,7 +5384,7 @@ find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).find((ro
 rev31Tree = await paint()
 rev31Tree = await paint()
 check('reverify regression: the menu order and insertText payload are unchanged',
-  rev31Rows.length === 11 && rev31AddAt === rev31CopyAt + 1
+  rev31Rows.length === 12 && rev31AddAt === rev31CopyAt + 1
   && rev31Actions.captures === 1 && rev31Actions.inserts.length === 1
   && rev31Actions.inserts[0].text === '@module.py ' && rev31Actions.inserts[0].span === rev31Span
   && rev31Saves() === rev31SavesBeforeAdd,
@@ -5406,6 +5416,349 @@ if (find(rev31Tree, (element) => classIncludes(element, 'dsh-ce-tab') && element
 }
 props.inputActions = quoteActions
 rev31Tree = await paint()
+}
+
+/* ---- task-32: reveal in file manager (tab menu + tree context menu) -------- */
+let revealTree = await paint()
+const revealCalls = () => calls.filter((call) => call.path.endsWith('/reveal'))
+const revealSaveCalls = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const revealRunCalls = () => calls.filter((call) => call.path.endsWith('/run/stream')).length
+const revealTabNode = (title) => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+const openRevealTabMenu = async (title) => {
+  revealTabNode(title)?.props?.onContextMenu?.({ clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {} })
+  revealTree = await paint()
+}
+const tabMenuRowsNow = () => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab-menu'))
+  .flatMap((menu) => find(menu, (element) => classIncludes(element, 'dsh-ce-menu-row')))
+const clickTabMenuLabel = async (label) => {
+  tabMenuRowsNow().find((row) => labelOf(row).includes(label))?.props?.onClick?.()
+  revealTree = await paint()
+  revealTree = await paint()
+}
+const treeRowNode = (path) => nodeByTitle(revealTree, path)
+const openTreeContextMenu = async (path) => {
+  treeRowNode(path)?.props?.onContextMenu?.({ clientX: 120, clientY: 90, preventDefault() {}, stopPropagation() {} })
+  revealTree = await paint()
+}
+const treeMenuRoot = () => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tree-menu'))[0]
+const treeMenuLabels = () => {
+  const root = treeMenuRoot()
+  return root === undefined ? [] : find(root, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((row) => labelOf(row))
+}
+const clickTreeMenuLabel = async (label) => {
+  const root = treeMenuRoot()
+  find(root ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+    .find((row) => labelOf(row).includes(label))?.props?.onClick?.()
+  revealTree = await paint()
+  revealTree = await paint()
+}
+
+nodeByTitle(revealTree, 'module.py')?.props?.onClick?.()
+revealTree = await paint()
+await openRevealTabMenu('module.py')
+check('reveal: the tab menu offers Reveal in File Explorer after the copy group',
+  tabMenuRowsNow().some((row) => labelOf(row).includes('在文件资源管理器中显示')))
+const revealCallsBeforeTab = revealCalls().length
+await clickTabMenuLabel('在文件资源管理器中显示')
+const revealTabCall = revealCalls()[revealCalls().length - 1]
+check('reveal: clicking the tab menu item posts the relative path without dryRun',
+  revealCalls().length === revealCallsBeforeTab + 1
+  && revealTabCall?.body?.root === '/tmp/work' && revealTabCall?.body?.path === 'module.py'
+  && revealTabCall?.body?.dryRun === undefined,
+  JSON.stringify(revealTabCall ?? null))
+check('reveal: a successful reveal toasts and closes the tab menu',
+  labelOf(revealTree).includes('已在资源管理器中显示')
+  && find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 0,
+  labelOf(revealTree).slice(-120))
+
+for (const failure of [
+  { status: 403, code: 'outside-root', message: 'escapes root' },
+  { status: 404, code: 'not-found', message: 'missing' },
+]) {
+  revealStub = { fail: true, ...failure }
+  await openRevealTabMenu('module.py')
+  await clickTabMenuLabel('在文件资源管理器中显示')
+  check(`reveal: a ${failure.status} from the host is explained in a toast`,
+    labelOf(revealTree).includes('无法在资源管理器中显示'), labelOf(revealTree).slice(-140))
+}
+revealStub = null
+
+// File row: open / reveal / copy path / rename / delete, no directory-only items.
+await openTreeContextMenu('module.py')
+const revealFileRows = treeMenuLabels()
+check('reveal: a file row context menu lists open/reveal/copy/rename/delete',
+  treeMenuRoot() !== undefined
+  && ['打开', '在文件资源管理器中显示', '复制路径', '重命名', '删除'].every((label) => revealFileRows.some((row) => row.includes(label)))
+  && !revealFileRows.some((row) => row.includes('新建文件')),
+  JSON.stringify(revealFileRows))
+const revealCallsBeforeTree = revealCalls().length
+await clickTreeMenuLabel('在文件资源管理器中显示')
+const revealTreeCall = revealCalls()[revealCalls().length - 1]
+check('reveal: the tree reveal posts the file path and closes the menu',
+  revealCalls().length === revealCallsBeforeTree + 1
+  && revealTreeCall?.body?.path === 'module.py'
+  && treeMenuRoot() === undefined
+  && labelOf(revealTree).includes('已在资源管理器中显示'),
+  JSON.stringify(revealTreeCall?.body ?? null))
+
+await openTreeContextMenu('script.py')
+await clickTreeMenuLabel('打开')
+check('reveal: the tree menu Open action opens the file tab',
+  find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py').length === 1)
+
+await openTreeContextMenu('module.py')
+const copiedBeforeTreeCopy = copiedTexts.length
+await clickTreeMenuLabel('复制路径')
+check('reveal: the tree menu copies the relative path',
+  copiedTexts.length === copiedBeforeTreeCopy + 1 && copiedTexts[copiedTexts.length - 1] === 'module.py'
+  && labelOf(revealTree).includes('已复制路径'),
+  JSON.stringify(copiedTexts[copiedTexts.length - 1] ?? null))
+
+// Directory row: extra new-file/new-folder items; rename/delete reuse the dialogs.
+await openTreeContextMenu('nonempty2')
+const revealDirRows = treeMenuLabels()
+check('reveal: a directory row adds new-file/new-folder to the menu',
+  revealDirRows.some((row) => row.includes('新建文件')) && revealDirRows.some((row) => row.includes('新建文件夹'))
+  && revealDirRows.some((row) => row.includes('重命名')) && revealDirRows.some((row) => row.includes('删除'))
+  && revealDirRows.some((row) => row.includes('展开') || row.includes('折叠')),
+  JSON.stringify(revealDirRows))
+const revealDirCallsBefore = revealCalls().length
+await clickTreeMenuLabel('在文件资源管理器中显示')
+const revealDirCall = revealCalls()[revealCalls().length - 1]
+check('reveal: the directory tree item reveals the directory itself',
+  revealCalls().length === revealDirCallsBefore + 1
+  && revealDirCall?.body?.path === 'nonempty2'
+  && labelOf(revealTree).includes('已在资源管理器中显示'),
+  JSON.stringify(revealDirCall?.body ?? null))
+
+autoDialog = false
+const revealMkdirBefore = calls.filter((call) => call.path.endsWith('/mkdir')).length
+await openTreeContextMenu('nonempty2')
+await clickTreeMenuLabel('新建文件')
+const revealNewFileDialog = find(revealTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+check('reveal: new file from the tree menu reuses the input dialog', revealNewFileDialog !== undefined && labelOf(revealNewFileDialog).includes('新建文件'))
+revealNewFileDialog?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+revealTree = await paint()
+await openTreeContextMenu('nonempty2')
+await clickTreeMenuLabel('重命名')
+const revealRenameDialog = find(revealTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+check('reveal: rename from the tree menu reuses the rename dialog', revealRenameDialog !== undefined && labelOf(revealRenameDialog).includes('重命名'))
+revealRenameDialog?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+revealTree = await paint()
+const revealDeleteBefore = calls.filter((call) => call.path.endsWith('/delete')).length
+await openTreeContextMenu('module.py')
+await clickTreeMenuLabel('删除')
+const revealDeleteDialog = find(revealTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+check('reveal: delete from the tree menu reuses the confirm dialog',
+  revealDeleteDialog !== undefined && labelOf(revealDeleteDialog).includes('删除')
+  && calls.filter((call) => call.path.endsWith('/delete')).length === revealDeleteBefore)
+revealDeleteDialog?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+revealTree = await paint()
+autoDialog = true
+check('reveal: cancelling the tree-menu dialogs performs no mutation',
+  calls.filter((call) => call.path.endsWith('/mkdir')).length === revealMkdirBefore)
+
+// Esc / outside click close the tree menu.
+await openTreeContextMenu('module.py')
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+revealTree = await paint()
+check('reveal: Esc closes the tree menu', treeMenuRoot() === undefined)
+await openTreeContextMenu('module.py')
+dispatchWindowEvent('mousedown', { target: { closest: () => null } })
+revealTree = await paint()
+check('reveal: a click outside closes the tree menu', treeMenuRoot() === undefined)
+
+// Mutual exclusion with the tab menu.
+await openTreeContextMenu('module.py')
+await openRevealTabMenu('module.py')
+check('reveal: opening the tab menu closes the tree menu',
+  find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 1 && treeMenuRoot() === undefined)
+await openTreeContextMenu('module.py')
+check('reveal: opening the tree menu closes the tab menu',
+  treeMenuRoot() !== undefined && find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab-menu')).length === 0)
+
+// Overlay guard: the tree menu must swallow save/run shortcuts.
+nodeByTitle(revealTree, 'module.py')?.props?.onClick?.()
+revealTree = await paint()
+find(revealTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'tree menu guard\n' } })
+revealTree = await paint()
+await openTreeContextMenu('module.py')
+const revealSavesBefore = revealSaveCalls()
+const revealRunsBefore = revealRunCalls()
+dispatchKey(revealTree, { key: 's', ctrlKey: true, preventDefault() {} })
+dispatchKey(revealTree, { key: 'F5', preventDefault() {} })
+revealTree = await paint()
+revealTree = await paint()
+check('reveal: Ctrl+S/F5 do not fire while the tree menu is open',
+  treeMenuRoot() !== undefined && revealSaveCalls() === revealSavesBefore && revealRunCalls() === revealRunsBefore,
+  `${revealSaveCalls() - revealSavesBefore} saves / ${revealRunCalls() - revealRunsBefore} runs`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+revealTree = await paint()
+dispatchKey(revealTree, { key: 's', ctrlKey: true, preventDefault() {} })
+revealTree = await paint()
+revealTree = await paint()
+check('reveal: Ctrl+S works again after the tree menu closes',
+  revealSaveCalls() === revealSavesBefore + 1, String(revealSaveCalls() - revealSavesBefore))
+
+/* ---- task-33: tester4 independent reveal re-verification -------------------- */
+{
+const rev33Calls = () => calls.filter((call) => call.path.endsWith('/reveal'))
+const rev33Tabs = () => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+const rev33Saves = () => calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const rev33Runs = () => calls.filter((call) => call.path.endsWith('/run/stream')).length
+const rev33TabMenu = () => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab-menu'))
+const rev33TreeMenu = () => find(revealTree, (element) => classIncludes(element, 'dsh-ce-tree-menu'))[0]
+const rev33Rows = (root) => find(root ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-row'))
+const rev33OpenTabMenu = async (title) => {
+  find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+    ?.props?.onContextMenu?.({ clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {} })
+  revealTree = await paint()
+}
+const rev33OpenTreeMenu = async (path) => {
+  nodeByTitle(revealTree, path)?.props?.onContextMenu?.({ clientX: 120, clientY: 90, preventDefault() {}, stopPropagation() {} })
+  revealTree = await paint()
+}
+const rev33ClickTabRow = async (label) => {
+  rev33Rows(rev33TabMenu()[0]).find((row) => labelOf(row).includes(label))?.props?.onClick?.()
+  revealTree = await paint()
+  revealTree = await paint()
+}
+const rev33ClickTreeRow = async (label) => {
+  rev33Rows(rev33TreeMenu()).find((row) => labelOf(row).includes(label))?.props?.onClick?.()
+  revealTree = await paint()
+  revealTree = await paint()
+}
+const rev33Esc = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  revealTree = await paint()
+}
+nodeByTitle(revealTree, 'module.py')?.props?.onClick?.()
+revealTree = await paint()
+
+// The reveal item sits directly after the breadcrumb copy and before reopen; separators unchanged.
+await rev33OpenTabMenu('module.py')
+const rev33Labels = rev33Rows(rev33TabMenu()[0]).map((row) => labelOf(row))
+const rev33BreadcrumbAt = rev33Labels.findIndex((label) => label.includes('复制痕迹导航路径'))
+const rev33RevealAt = rev33Labels.findIndex((label) => label.includes('在文件资源管理器中显示'))
+const rev33ReopenAt = rev33Labels.findIndex((label) => label.includes('重新打开编辑器的方式'))
+const rev33SepCount = find(rev33TabMenu()[0] ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-sep')).length
+check('reveal: the tab menu item sits after the breadcrumb copy, before reopen, with 12 rows and 2 separators',
+  rev33Labels.length === 12 && rev33RevealAt === rev33BreadcrumbAt + 1 && rev33RevealAt === rev33ReopenAt - 1
+  && rev33SepCount === 2,
+  `rows=${rev33Labels.length} breadcrumb@${rev33BreadcrumbAt} reveal@${rev33RevealAt} reopen@${rev33ReopenAt} sep=${rev33SepCount}`)
+await rev33Esc()
+
+// Reveal from a tab whose path contains a space: relative path exactly, no dryRun.
+if (find(revealTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'a b.py').length > 0) {
+  await rev33OpenTabMenu('a b.py')
+  const rev33CallsBeforeSpaced = rev33Calls().length
+  const rev33TabsBeforeSpaced = rev33Tabs()
+  await rev33ClickTabRow('在文件资源管理器中显示')
+  const rev33SpacedCall = rev33Calls()[rev33Calls().length - 1]
+  check('reveal: a spaced tab sends its relative path only, closes the menu and toasts',
+    rev33Calls().length === rev33CallsBeforeSpaced + 1
+    && rev33SpacedCall?.body?.path === 'a b.py' && rev33SpacedCall?.body?.dryRun === undefined
+    && rev33SpacedCall?.body?.root === '/tmp/work'
+    && rev33TabMenu().length === 0 && rev33Tabs() === rev33TabsBeforeSpaced
+    && labelOf(revealTree).includes('已在资源管理器中显示'),
+    JSON.stringify(rev33SpacedCall?.body ?? null))
+} else {
+  gap('reveal: a spaced tab sends its relative path only, closes the menu and toasts', false, 'a b.py tab is not open')
+}
+
+// 501 from the host: readable toast containing the host message; menu already closed.
+revealStub = { fail: true, status: 501, code: 'unavailable', message: 'Cannot open the file manager: spawn ENOENT' }
+await rev33OpenTabMenu('module.py')
+rev33Rows(rev33TabMenu()[0]).find((row) => labelOf(row).includes('在文件资源管理器中显示'))?.props?.onClick?.()
+revealTree = await paint()
+check('reveal: the menu closes immediately on click, before the reveal request settles',
+  rev33TabMenu().length === 0)
+revealTree = await paint()
+check('reveal: a 501 unavailable error surfaces a readable toast with the host message',
+  labelOf(revealTree).includes('无法在资源管理器中显示') && labelOf(revealTree).includes('spawn ENOENT'),
+  labelOf(revealTree).slice(-150))
+revealStub = null
+revealTree = await paint()
+
+// Two consecutive right-clicks on different rows: one menu, switched to the latest row.
+await rev33OpenTreeMenu('module.py')
+await rev33OpenTreeMenu('script.py')
+const rev33CallsBeforeSwitch = rev33Calls().length
+check('reveal: right-clicking another row replaces the tree menu instead of stacking menus',
+  find(revealTree, (element) => classIncludes(element, 'dsh-ce-tree-menu')).length === 1
+  && rev33TreeMenu() !== undefined)
+await rev33ClickTreeRow('在文件资源管理器中显示')
+const rev33SwitchCall = rev33Calls()[rev33Calls().length - 1]
+check('reveal: the switched tree menu reveals the latest row',
+  rev33Calls().length === rev33CallsBeforeSwitch + 1 && rev33SwitchCall?.body?.path === 'script.py',
+  JSON.stringify(rev33SwitchCall?.body ?? null))
+
+// Tree menu and selection menu are mutually exclusive in both directions.
+await rev33OpenTreeMenu('module.py')
+find(revealTree, (element) => element.type === 'textarea')[0]?.props?.onContextMenu?.({
+  target: { selectionStart: 0, selectionEnd: 3 }, clientX: 100, clientY: 80, preventDefault() {}, stopPropagation() {},
+})
+revealTree = await paint()
+check('reveal: opening the selection menu closes the tree menu',
+  rev33TreeMenu() === undefined && find(revealTree, (element) => classIncludes(element, 'dsh-ce-selection-menu')).length === 1)
+await rev33Esc()
+await rev33OpenTreeMenu('script.py')
+check('reveal: opening the tree menu closes the selection menu',
+  rev33TreeMenu() !== undefined && find(revealTree, (element) => classIncludes(element, 'dsh-ce-selection-menu')).length === 0)
+await rev33Esc()
+
+// Ctrl+W is blocked while the tree menu is open; the menu survives the keystroke.
+await rev33OpenTreeMenu('module.py')
+const rev33TabsBeforeW = rev33Tabs()
+dispatchKey(revealTree, { key: 'w', ctrlKey: true, preventDefault() {} })
+revealTree = await paint()
+check('reveal: Ctrl+W does not close a tab while the tree menu is open',
+  rev33Tabs() === rev33TabsBeforeW && rev33TreeMenu() !== undefined,
+  `tabs=${rev33Tabs() - rev33TabsBeforeW}`)
+await rev33Esc()
+
+// A failed tree reveal toasts and does not leave a stuck menu; reopening works.
+revealStub = { fail: true, status: 404, code: 'not-found', message: 'missing' }
+await rev33OpenTreeMenu('find.txt')
+await rev33ClickTreeRow('在文件资源管理器中显示')
+check('reveal: a failed tree reveal explains it and closes the menu',
+  labelOf(revealTree).includes('无法在资源管理器中显示') && rev33TreeMenu() === undefined,
+  labelOf(revealTree).slice(-120))
+revealStub = null
+revealTree = await paint()
+await rev33OpenTreeMenu('find.txt')
+check('reveal: the tree menu opens again after a failed reveal', rev33TreeMenu() !== undefined)
+await rev33Esc()
+
+// Directory tree row: copy-path and reveal both use the directory path.
+await rev33OpenTreeMenu('nonempty2')
+const rev33CopiedBeforeDir = copiedTexts.length
+await rev33ClickTreeRow('复制路径')
+check('reveal: copying a directory path from the tree menu uses the relative directory path',
+  copiedTexts.length === rev33CopiedBeforeDir + 1 && copiedTexts[copiedTexts.length - 1] === 'nonempty2'
+  && labelOf(revealTree).includes('已复制路径'),
+  JSON.stringify(copiedTexts[copiedTexts.length - 1] ?? null))
+await rev33OpenTreeMenu('nonempty2')
+const rev33CallsBeforeDir = rev33Calls().length
+await rev33ClickTreeRow('在文件资源管理器中显示')
+check('reveal: revealing a directory from the tree menu sends the directory path without dryRun',
+  rev33Calls().length === rev33CallsBeforeDir + 1
+  && rev33Calls()[rev33Calls().length - 1]?.body?.path === 'nonempty2'
+  && rev33Calls()[rev33Calls().length - 1]?.body?.dryRun === undefined)
+
+// Reveal must never save, run or close tabs as a side effect.
+nodeByTitle(revealTree, 'module.py')?.props?.onClick?.()
+revealTree = await paint()
+revealStub = null
+const rev33SavesBefore = rev33Saves()
+const rev33RunsBefore = rev33Runs()
+const rev33TabsBefore = rev33Tabs()
+await rev33OpenTabMenu('module.py')
+await rev33ClickTabRow('在文件资源管理器中显示')
+check('reveal: a successful reveal does not save, run or close tabs',
+  rev33Saves() === rev33SavesBefore && rev33Runs() === rev33RunsBefore && rev33Tabs() === rev33TabsBefore,
+  `saves=${rev33Saves() - rev33SavesBefore} runs=${rev33Runs() - rev33RunsBefore} tabs=${rev33Tabs() - rev33TabsBefore}`)
+revealTree = await paint()
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)

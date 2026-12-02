@@ -412,6 +412,15 @@ window.__ModuleLoader__.load({
       'search.scopeHint': 'Aa/W 仅作用于内容搜索；文件名匹配不区分大小写',
       'error.root-protected': '不能对工作区根目录执行此操作',
       'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
+      'tree.menuLabel': '文件树操作',
+      'tree.open': '打开',
+      'tree.expand': '展开',
+      'tree.collapse': '折叠',
+      'tree.copyPath': '复制路径',
+      'tree.pathLabel': '路径',
+      'reveal.title': '在文件资源管理器中显示',
+      'reveal.done': '已在资源管理器中显示',
+      'reveal.failed': '无法在资源管理器中显示：{message}',
       'find.wholeWord': '整词匹配',
       'find.regex': '正则匹配',
       'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
@@ -697,6 +706,15 @@ window.__ModuleLoader__.load({
       'search.scopeHint': 'Aa/W only affect content search; file-name matching is case-insensitive',
       'error.root-protected': 'The workspace root cannot be modified',
       'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
+      'tree.menuLabel': 'File tree actions',
+      'tree.open': 'Open',
+      'tree.expand': 'Expand',
+      'tree.collapse': 'Collapse',
+      'tree.copyPath': 'Copy path',
+      'tree.pathLabel': 'path',
+      'reveal.title': 'Reveal in File Explorer',
+      'reveal.done': 'Revealed in the file manager',
+      'reveal.failed': 'Cannot reveal in the file manager: {message}',
       'find.wholeWord': 'Match whole word',
       'find.regex': 'Use regular expression',
       'find.tooMany': 'More than {count} matches; replace-all was refused',
@@ -2197,14 +2215,43 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
       const [opError, setOpError] = useState('')
+      const [treeMenu, setTreeMenu] = useState(null)
       const rootRef = useRef('')
       const previousRootRef = useRef(null)
       const skipReloadTokenRef = useRef(null)
+
+      // PanelInner exposes this close handle so opening the tab/selection menu can
+      // dismiss the tree menu (all menus are mutually exclusive).
+      useEffect(() => {
+        if (treeMenuCloseRef !== null && treeMenuCloseRef !== undefined && typeof treeMenuCloseRef === 'object') {
+          treeMenuCloseRef.current = () => setTreeMenu(null)
+        }
+      }, [treeMenuCloseRef])
+
+      useEffect(() => {
+        if (typeof onMenuOpenChange === 'function') onMenuOpenChange(treeMenu !== null)
+      }, [onMenuOpenChange, treeMenu])
+
+      useEffect(() => {
+        if (treeMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('.dsh-ce-tree-menu') !== null) return
+          setTreeMenu(null)
+        }
+        const onEscape = (event) => { if (event.key === 'Escape') setTreeMenu(null) }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onEscape)
+        }
+      }, [treeMenu])
 
       const loadLevel = useCallback(async (relative) => {
         if (!root) return
@@ -2414,6 +2461,17 @@ window.__ModuleLoader__.load({
         }
       }, [askConfirm, onDeleted, refreshLevels, root])
 
+      const openTreeMenu = useCallback((event, entry) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+        const x = Number(event?.clientX) || 24
+        const y = Number(event?.clientY) || 52
+        const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - 224))
+        const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - 260))
+        if (typeof beforeMenuOpen === 'function') beforeMenuOpen()
+        setTreeMenu({ entry, left, top })
+      }, [beforeMenuOpen])
+
       const rows = []
       const walk = (relative, depth) => {
         const level = levels[relative]
@@ -2451,6 +2509,7 @@ window.__ModuleLoader__.load({
             title: entry.path,
             style: { paddingLeft: 8 + depth * 8 },
             onClick: () => { if (isDir) toggle(entry.path); else onOpen(entry.path) },
+            onContextMenu: (event) => openTreeMenu(event, entry),
           },
             h('span', { className: 'dsh-ce-twisty' }, isDir ? (open ? '▾' : '▸') : ''),
             h(FileGlyph, { kind: isDir ? 'dir' : fileIconPath(entry.name) }),
@@ -2467,10 +2526,49 @@ window.__ModuleLoader__.load({
       }
       walk('', 0)
 
+      const closeTreeMenu = () => setTreeMenu(null)
+      const menuRow = (key, label, run, disabled = false) => h('li', { key, role: 'none' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-menu-row',
+          role: 'menuitem',
+          disabled,
+          onClick: () => { closeTreeMenu(); run() },
+        }, h('span', null, label)),
+      )
+      let menu = null
+      if (treeMenu !== null) {
+        const entry = treeMenu.entry
+        const isDir = entry.kind === 'dir'
+        const open = expanded.has(entry.path)
+        menu = h('ul', {
+          className: 'dsh-ce-menu dsh-ce-tree-menu',
+          role: 'menu',
+          'aria-label': t('tree.menuLabel'),
+          style: { left: treeMenu.left, top: treeMenu.top },
+        },
+          menuRow('open', isDir ? (open ? t('tree.collapse') : t('tree.expand')) : t('tree.open'),
+            () => { if (isDir) toggle(entry.path); else onOpen(entry.path) }),
+          menuRow('reveal', t('reveal.title'), () => {
+            if (typeof onReveal === 'function') onReveal(entry.path)
+          }),
+          menuRow('copyPath', t('tree.copyPath'), () => {
+            if (typeof onCopyPath === 'function') onCopyPath(entry.path)
+          }),
+          h('li', { key: 'sep-edit', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+          menuRow('rename', t('tree.rename'), () => { void renameEntry(entry.path) }),
+          menuRow('delete', t('tree.delete'), () => { void deleteEntry(entry.path) }),
+          isDir ? h('li', { key: 'sep-new', className: 'dsh-ce-menu-sep', 'aria-hidden': true }) : null,
+          isDir ? menuRow('newFile', t('tree.newFile'), () => { void createEntry(entry.path, 'file') }) : null,
+          isDir ? menuRow('newFolder', t('tree.newFolder'), () => { void createEntry(entry.path, 'dir') }) : null,
+        )
+      }
+
       return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.root') },
         h('div', { className: 'dsh-ce-tree-scroll' }, rows),
         error === null ? null : h('div', { className: 'dsh-ce-tree-msg', role: 'status' }, errorText(error.code)),
         opError === '' ? null : h('div', { className: 'dsh-ce-tree-msg dsh-ce-tree-op-error', role: 'status' }, opError),
+        menu,
       )
     }
 
@@ -2902,6 +3000,28 @@ window.__ModuleLoader__.load({
       const [selectionMenu, setSelectionMenu] = useState(null)
       const undoStackRef = useRef([])
       const redoStackRef = useRef([])
+      const [treeMenuOpen, setTreeMenuOpen] = useState(false)
+      const treeMenuCloseRef = useRef(null)
+
+      const closeTreeMenu = useCallback(() => {
+        const close = treeMenuCloseRef.current
+        if (typeof close === 'function') close()
+      }, [])
+
+      const handleTreeMenuOpenChange = useCallback((open) => {
+        setTreeMenuOpen(open === true)
+        if (open === true) {
+          setTabMenu(null)
+          setSelectionMenu(null)
+          setModeMenu(null)
+          setLaunchMenu(null)
+        }
+      }, [])
+
+      const handleTreeMenuBeforeOpen = useCallback(() => {
+        setTabMenu(null)
+        setSelectionMenu(null)
+      }, [])
 
       const recordSelection = useCallback((range) => {
         if (range === null || range === undefined || typeof range !== 'object') return
@@ -2938,9 +3058,10 @@ window.__ModuleLoader__.load({
         const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - 224))
         const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - 48))
         setTabMenu(null)
+        closeTreeMenu()
         setSelection({ start, end })
         setSelectionMenu({ left, top, start, end, path: tab.path })
-      }, [activeIndex, selection.end, selection.start])
+      }, [activeIndex, closeTreeMenu, selection.end, selection.start])
 
       const writeClipboard = useCallback(async (text) => {
         try {
@@ -2953,6 +3074,15 @@ window.__ModuleLoader__.load({
         }
         return false
       }, [])
+
+      const revealPath = useCallback(async (relPath) => {
+        try {
+          await callApi('reveal', { method: 'POST', body: { root, path: relPath } })
+          flash(t('reveal.done'))
+        } catch (error) {
+          flash(t('reveal.failed', { message: errorText(error.code, error.message) }))
+        }
+      }, [flash, root])
 
       // Insert a file mention into the current chat draft. The span comes from the
       // compose box so the mention lands where the caret already is.
@@ -3229,8 +3359,9 @@ window.__ModuleLoader__.load({
         const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - width - 8))
         const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - height - 8))
         setSelectionMenu(null)
+        closeTreeMenu()
         setTabMenu({ index, left, top })
-      }, [])
+      }, [closeTreeMenu])
 
       const copyToClipboard = useCallback(async (text, label) => {
         try {
@@ -4452,6 +4583,7 @@ window.__ModuleLoader__.load({
         const hasOverlay = selectionMenu !== null || tabMenu !== null || modeMenu !== null
           || launchMenu !== null || envPicker === true || quickOpen === true
           || commandOpen === true || searchOpen === true || findOpen === true
+          || treeMenuOpen === true
         const modifier = event.ctrlKey === true || event.metaKey === true
         const key = modifier ? event.key.toLowerCase() : ''
         if (hasOverlay && (event.key === 'F5' || event.key === 'F12' || (modifier && (key === 's' || key === 'w')))) {
@@ -4514,7 +4646,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal])
+      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, treeMenuOpen])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -4773,6 +4905,11 @@ window.__ModuleLoader__.load({
               askText,
               askConfirm,
               reloadToken,
+              onReveal: (path) => void revealPath(path),
+              onCopyPath: (path) => void copyToClipboard(path, t('tree.pathLabel')),
+              onMenuOpenChange: handleTreeMenuOpenChange,
+              treeMenuCloseRef,
+              beforeMenuOpen: handleTreeMenuBeforeOpen,
             }),
           h('div', { className: 'dsh-ce-main' },
             tabs.length > 0
@@ -4937,6 +5074,10 @@ window.__ModuleLoader__.load({
                     tabMenuItem('copyBreadcrumb', t('tab.copyBreadcrumb'), '', () => {
                       closeMenu()
                       void copyToClipboard(target.path.split('/').join(' > '), t('tab.copyBreadcrumb'))
+                    }),
+                    tabMenuItem('reveal', t('reveal.title'), '', () => {
+                      closeMenu()
+                      void revealPath(target.path)
                     }),
                     h('li', { key: 'sep-reopen', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
                     tabMenuItem('reopen', t('tab.reopen'), '', () => {

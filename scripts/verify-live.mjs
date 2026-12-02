@@ -233,6 +233,22 @@ check('live: search finds a file by name', nameSearch.status === 200
   && nameSearch.body?.truncated === false,
   JSON.stringify((nameSearch.body?.files ?? []).slice(0, 3)))
 
+/* reveal dry-run through the running plugin (task-32); never launches a window */
+const revealFile = await api('/reveal', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live/name-search-live.txt', dryRun: true }) })
+check('live: reveal dry-run returns the platform command for a file',
+  revealFile.status === 200 && revealFile.body?.dryRun === true && revealFile.body?.kind === 'file'
+  && typeof revealFile.body?.command === 'string' && Array.isArray(revealFile.body?.args)
+  && revealFile.body.args.some((arg) => String(arg).includes('name-search-live.txt')),
+  JSON.stringify({ command: revealFile.body?.command, args: revealFile.body?.args }))
+const revealDir = await api('/reveal', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '_ce_live', dryRun: true }) })
+check('live: reveal dry-run opens a directory itself',
+  revealDir.status === 200 && revealDir.body?.kind === 'dir'
+  && revealDir.body.args.some((arg) => String(arg).endsWith('_ce_live')),
+  JSON.stringify(revealDir.body?.args))
+const revealOutside = await api('/reveal', { method: 'POST', body: JSON.stringify({ root: ROOT, path: '../outside.txt', dryRun: true }) })
+check('live: reveal refuses to leave the workspace', revealOutside.status === 403 && revealOutside.body?.error === 'outside-root',
+  `${revealOutside.status} ${revealOutside.body?.error}`)
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 
