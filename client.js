@@ -1854,6 +1854,7 @@ window.__ModuleLoader__.load({
 .dsh-ce-node{display:flex;align-items:center;gap:4px;padding:2px 6px;cursor:pointer;border-radius:4px;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-node:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-ce-node[data-active='true']{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}
+.dsh-ce-node.is-active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}
 .dsh-ce-node[data-kind='dir']{color:var(--dsw-alias-label-primary)}
 .dsh-ce-twisty{width:12px;flex:none;display:inline-flex;justify-content:center;color:var(--dsw-alias-label-secondary);font-size:9px;line-height:1}
 .dsh-ce-node-name{overflow:hidden;text-overflow:ellipsis}
@@ -2215,12 +2216,16 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
       const [opError, setOpError] = useState('')
       const [treeMenu, setTreeMenu] = useState(null)
+      const [selectedPath, setSelectedPath] = useState('')
+      const rowRefs = useRef(new Map())
+      const levelsRef = useRef({})
+      levelsRef.current = levels
       const rootRef = useRef('')
       const previousRootRef = useRef(null)
       const skipReloadTokenRef = useRef(null)
@@ -2281,9 +2286,51 @@ window.__ModuleLoader__.load({
         rootRef.current = root
         setLevels({})
         setExpanded(new Set(['']))
+        setSelectedPath('')
+        rowRefs.current.clear()
         if (root) void loadLevel('')
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [root, loadLevel])
+
+      // Clicking a tab reveals its row: expand every ancestor directory and select the
+      // path. revealToken makes clicking the same tab again scroll again.
+      useEffect(() => {
+        if (root === '' || typeof activePath !== 'string') return
+        if (activePath === '') {
+          // Closing the last tab leaves no active file: drop the tree selection so no
+          // row keeps is-active/aria-selected. Expansion state is untouched.
+          setSelectedPath('')
+          return
+        }
+        setSelectedPath(activePath)
+        const segments = activePath.split('/')
+        const ancestors = []
+        for (let index = 1; index < segments.length; index += 1) {
+          ancestors.push(segments.slice(0, index).join('/'))
+        }
+        if (ancestors.length > 0) {
+          setExpanded((current) => {
+            const next = new Set(current)
+            let changed = false
+            for (const dir of ancestors) {
+              if (!next.has(dir)) { next.add(dir); changed = true }
+            }
+            return changed ? next : current
+          })
+          for (const dir of ancestors) {
+            const level = levelsRef.current[dir]
+            if (!level || level.status !== 'ready') void loadLevel(dir)
+          }
+        }
+      }, [activePath, revealToken, root, loadLevel])
+
+      // Rows are vnodes; a DOM ref exists only in the real renderer, so tests attach a
+      // stub node through the row ref and assert scrollIntoView from the effect.
+      useEffect(() => {
+        if (selectedPath === '') return
+        const node = rowRefs.current.get(selectedPath)
+        if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' })
+      }, [selectedPath, revealToken, levels])
 
       // A refresh keeps the expansion state and re-lists every open folder, so files
       // an agent wrote inside an already-expanded directory show up without collapsing
@@ -2500,12 +2547,17 @@ window.__ModuleLoader__.load({
           }, glyph)
           rows.push(h('div', {
             key: `row:${entry.path}`,
-            className: 'dsh-ce-node',
+            className: `dsh-ce-node${selectedPath === entry.path ? ' is-active' : ''}`,
             role: 'treeitem',
             'aria-expanded': isDir ? open : undefined,
-            'aria-selected': !isDir && activePath === entry.path ? true : undefined,
+            'aria-selected': selectedPath === entry.path ? true : undefined,
             'data-kind': isDir ? 'dir' : 'file',
+            'data-path': entry.path,
             'data-active': !isDir && activePath === entry.path ? 'true' : undefined,
+            ref: (node) => {
+              if (node) rowRefs.current.set(entry.path, node)
+              else rowRefs.current.delete(entry.path)
+            },
             title: entry.path,
             style: { paddingLeft: 8 + depth * 8 },
             onClick: () => { if (isDir) toggle(entry.path); else onOpen(entry.path) },
@@ -2956,10 +3008,25 @@ window.__ModuleLoader__.load({
         setActiveIndex((current) => (nextTabs.length === 0 ? 0 : Math.min(current, nextTabs.length - 1)))
       }, [])
 
-      const openPath = useCallback(async (path) => {
+      const openPath = useCallback(async (path, options = {}) => {
+        // Tree clicks put the file's tab first while follow-along is on; SSE opens and
+        // quick open keep appending so external changes do not reorder the tab bar.
+        const pinFirst = options?.fromTree === true && follow === true
         const existing = tabsRef.current.findIndex((tab) => tab.path === path)
         if (existing >= 0) {
-          setActiveIndex(existing)
+          if (pinFirst && existing !== 0) {
+            setTabs((current) => {
+              const at = current.findIndex((tab) => tab.path === path)
+              if (at <= 0) return current
+              const next = [...current]
+              const [moved] = next.splice(at, 1)
+              next.unshift(moved)
+              return next
+            })
+            setActiveIndex(0)
+          } else {
+            setActiveIndex(existing)
+          }
           setStatus({ kind: 'idle', message: null })
           return
         }
@@ -2969,14 +3036,14 @@ window.__ModuleLoader__.load({
           const tab = makeTab(payload)
           setTabs((current) => {
             if (current.some((item) => item.path === tab.path)) return current
-            return [...current, tab]
+            return pinFirst ? [tab, ...current] : [...current, tab]
           })
-          setActiveIndex(tabsRef.current.length)
+          setActiveIndex(pinFirst ? 0 : tabsRef.current.length)
           setStatus({ kind: 'idle', message: null })
         } catch (error) {
           setStatus({ kind: 'error', message: errorText(error.code, error.message) })
         }
-      }, [root])
+      }, [follow, root])
 
       const updateActive = useCallback((patch) => {
         setTabs((current) => current.map((tab, index) => (index === activeIndex ? { ...tab, ...patch } : tab)))
@@ -3002,6 +3069,14 @@ window.__ModuleLoader__.load({
       const redoStackRef = useRef([])
       const [treeMenuOpen, setTreeMenuOpen] = useState(false)
       const treeMenuCloseRef = useRef(null)
+      const [revealToken, setRevealToken] = useState(0)
+
+      // Every tab click bumps the token so clicking the already-active tab still asks
+      // the tree to scroll its row into view.
+      const activateTab = useCallback((index) => {
+        setActiveIndex(index)
+        setRevealToken((current) => current + 1)
+      }, [])
 
       const closeTreeMenu = useCallback(() => {
         const close = treeMenuCloseRef.current
@@ -3323,13 +3398,16 @@ window.__ModuleLoader__.load({
         restoreAreaSelection(0, tab.text.length)
       }, [activeIndex, restoreAreaSelection])
 
-      // A tab switch invalidates any stored selection (the offsets belong to the old buffer).
+      // A tab switch invalidates any stored selection (the offsets belong to the old
+      // buffer). Key it by path: pinning a tree-opened tab can keep the numeric index
+      // at 0 while the active file changes.
+      const activeTabPath = active?.path ?? ''
       useEffect(() => {
         setSelection({ start: 0, end: 0 })
         setSelectionMenu(null)
         undoStackRef.current = []
         redoStackRef.current = []
-      }, [activeIndex])
+      }, [activeTabPath])
 
       useEffect(() => {
         if (selectionMenu === null) return undefined
@@ -4652,26 +4730,27 @@ window.__ModuleLoader__.load({
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
 
       // Python files get their test list and a syntax check whenever they open,
-      // reload or save.
+      // reload or save. Key these by path: pinning a tree-opened tab can leave the
+      // numeric active index unchanged while the active file changes.
       useEffect(() => {
-        const path = tabs[activeIndex]?.path
+        const path = active?.path
         if (typeof path === 'string' && /\.py$/i.test(path)) void loadTests(path)
-      }, [activeIndex, tabs.length, loadTests])
+      }, [activeTabPath, active?.mtimeMs, loadTests])
 
       useEffect(() => {
-        const tab = tabs[activeIndex]
+        const tab = active
         if (tab && /\.py$/i.test(tab.path)) void checkTab(tab.path)
-      }, [activeIndex, tabs[activeIndex]?.mtimeMs, checkTab])
+      }, [activeTabPath, active?.mtimeMs, checkTab])
 
       // Lint the buffer shortly after typing stops, like an editor's on-type diagnostics.
       useEffect(() => {
-        const tab = tabs[activeIndex]
+        const tab = active
         if (!tab || !/\.py$/i.test(tab.path)) return undefined
         if (lintTimer.current !== 0) window.clearTimeout(lintTimer.current)
         const timer = window.setTimeout(() => { void lintTab(tab.path, tab.text) }, 700)
         lintTimer.current = timer
         return () => window.clearTimeout(timer)
-      }, [activeIndex, tabs[activeIndex]?.text, lintTab])
+      }, [activeTabPath, active?.text, lintTab])
 
       // The outline refreshes 500 ms after the active tab or its buffer changes.
       useEffect(() => {
@@ -4898,13 +4977,14 @@ window.__ModuleLoader__.load({
             : h(TreePane, {
               root,
               activePath: active?.path ?? '',
-              onOpen: (path) => void openPath(path),
+              onOpen: (path) => void openPath(path, { fromTree: true }),
               onRenamed: renameTabsForPath,
               onDeleted: closeTabsForPath,
               onOperationError: (message) => flash(message),
               askText,
               askConfirm,
               reloadToken,
+              revealToken,
               onReveal: (path) => void revealPath(path),
               onCopyPath: (path) => void copyToClipboard(path, t('tree.pathLabel')),
               onMenuOpenChange: handleTreeMenuOpenChange,
@@ -4921,7 +5001,7 @@ window.__ModuleLoader__.load({
                   'aria-selected': index === activeIndex,
                   'data-active': index === activeIndex ? 'true' : undefined,
                   title: tab.path,
-                  onClick: () => setActiveIndex(index),
+                  onClick: () => activateTab(index),
                   onAuxClick: (event) => { if (event.button === 1) closeTab(index) },
                   onContextMenu: (event) => openTabMenu(event, index),
                 },

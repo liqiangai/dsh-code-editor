@@ -87,6 +87,7 @@ const TREE = {
 }
 const FILES = {
   'src/app.js': 'const answer = 42\nconsole.log(answer)\n',
+  'nonempty2/inside.txt': 'nested inside\n',
   'README.md': '# demo\n',
   'script.py': 'print("first")\n',
   'extra.py': 'print("extra")\n',
@@ -5759,6 +5760,478 @@ check('reveal: a successful reveal does not save, run or close tabs',
   rev33Saves() === rev33SavesBefore && rev33Runs() === rev33RunsBefore && rev33Tabs() === rev33TabsBefore,
   `saves=${rev33Saves() - rev33SavesBefore} runs=${rev33Runs() - rev33RunsBefore} tabs=${rev33Tabs() - rev33TabsBefore}`)
 revealTree = await paint()
+}
+
+/* ---- task-34: follow pins tree-opened tabs; tab clicks reveal the tree row ---- */
+let pinTree = await paint()
+const pinTabNodes = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-tab'))
+const pinTitles = () => pinTabNodes().map((tab) => tab.props.title)
+const pinActiveTitle = () => pinTabNodes().find((tab) => tab.props['data-active'] === 'true')?.props.title
+const pinRow = (path) => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props.title === path)[0]
+const pinFollowButton = () => find(pinTree, (element) => element.props?.['aria-pressed'] !== undefined && labelOf(element).includes('跟随打开'))[0]
+const pinSetFollow = async (on) => {
+  if ((pinFollowButton()?.props?.['aria-pressed'] === true) !== on) {
+    pinFollowButton()?.props?.onClick?.()
+    pinTree = await paint()
+  }
+}
+const pinClickRow = async (path) => {
+  pinRow(path)?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+
+await pinSetFollow(true)
+const pinCandidates = ['caller.py', 'extra.py', 'find.txt', 'pytest_missing.py', 'broken.py', 'module.py', 'script.py']
+const pinFirstNew = pinCandidates.find((path) => !pinTitles().includes(path))
+const pinCountBefore = pinTitles().length
+await pinClickRow(pinFirstNew)
+check('follow: a tree click inserts a new tab at index 0 and activates it',
+  pinFirstNew !== undefined && pinTitles()[0] === pinFirstNew
+  && pinActiveTitle() === pinFirstNew && pinTitles().length === pinCountBefore + 1,
+  JSON.stringify(pinTitles()))
+const pinSecondNew = pinCandidates.find((path) => path !== pinFirstNew && !pinTitles().includes(path))
+await pinClickRow(pinSecondNew)
+check('follow: the next tree click puts its tab first and keeps the previous one behind',
+  pinTitles()[0] === pinSecondNew && pinTitles().indexOf(pinFirstNew) > 0 && pinActiveTitle() === pinSecondNew,
+  JSON.stringify(pinTitles()))
+const pinCountBeforeMove = pinTitles().length
+await pinClickRow(pinFirstNew)
+check('follow: clicking an already open tree file moves its tab to index 0 without duplicating it',
+  pinTitles()[0] === pinFirstNew && pinTitles().filter((title) => title === pinFirstNew).length === 1
+  && pinTitles().length === pinCountBeforeMove && pinActiveTitle() === pinFirstNew,
+  JSON.stringify(pinTitles()))
+
+await pinSetFollow(false)
+const pinOffFirst = pinTitles()[0]
+const pinThirdNew = pinCandidates.find((path) => !pinTitles().includes(path))
+await pinClickRow(pinThirdNew)
+check('follow: with follow off a tree click still appends the tab at the end',
+  pinTitles()[pinTitles().length - 1] === pinThirdNew && pinTitles()[0] === pinOffFirst
+  && pinActiveTitle() === pinThirdNew,
+  JSON.stringify(pinTitles()))
+await pinSetFollow(true)
+
+// Open a nested file through the tree, collapse its parent, then click its tab: the
+// tree must expand every ancestor and mark the row active.
+if (pinRow('nonempty2')?.props?.['aria-expanded'] !== true) {
+  pinRow('nonempty2')?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+// A refresh re-lists every expanded directory, so this also proves the row appears
+// through the existing reload path rather than a lucky cache.
+find(pinTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).trim() === '刷新')[0]?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+for (let attempt = 0; attempt < 8 && pinRow('nonempty2/inside.txt') === undefined; attempt += 1) {
+  await new Promise((resolve) => nativeSetTimeout(resolve, 10))
+  pinTree = await paint()
+}
+pinRow('nonempty2/inside.txt')?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+const pinNestedTab = pinTabNodes().find((tab) => tab.props.title === 'nonempty2/inside.txt')
+check('reveal tree: the nested fixture tab is open before the reveal checks', pinNestedTab !== undefined,
+  JSON.stringify({ tabs: pinTitles(), nodes: find(pinTree, (element) => classIncludes(element, 'dsh-ce-node')).map((row) => row.props.title), trees: calls.filter((call) => call.path.endsWith('/tree')).slice(-4).map((call) => call.file), expanded: pinRow('nonempty2')?.props?.['aria-expanded'] }))
+if (pinRow('nonempty2')?.props?.['aria-expanded'] === true) {
+  pinRow('nonempty2')?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+check('reveal tree: the parent directory is collapsed before clicking the tab',
+  pinRow('nonempty2/inside.txt') === undefined)
+pinNestedTab?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+for (let attempt = 0; attempt < 8 && pinRow('nonempty2/inside.txt') === undefined; attempt += 1) {
+  await new Promise((resolve) => nativeSetTimeout(resolve, 10))
+  pinTree = await paint()
+}
+const pinNestedRow = pinRow('nonempty2/inside.txt')
+check('reveal tree: clicking a tab expands every ancestor directory',
+  pinRow('nonempty2')?.props?.['aria-expanded'] === true && pinNestedRow !== undefined,
+  `parent=${pinRow('nonempty2')?.props?.['aria-expanded']} row=${pinNestedRow !== undefined}`)
+check('reveal tree: the revealed row is selected and styled as active',
+  pinNestedRow?.props?.className?.includes('is-active') === true
+  && pinNestedRow?.props?.['aria-selected'] === true
+  && pinNestedRow?.props?.['data-path'] === 'nonempty2/inside.txt',
+  String(pinNestedRow?.props?.className ?? 'missing'))
+
+const pinScrollStub = { calls: [], scrollIntoView(options) { this.calls.push(options) } }
+pinNestedRow?.props?.ref?.(pinScrollStub)
+pinTabNodes().find((tab) => tab.props.title === 'nonempty2/inside.txt')?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+check('reveal tree: clicking a tab scrolls its row into view with block=nearest',
+  pinScrollStub.calls.length > 0 && pinScrollStub.calls[0]?.block === 'nearest',
+  JSON.stringify(pinScrollStub.calls))
+const pinScrollBefore = pinScrollStub.calls.length
+pinTabNodes().find((tab) => tab.props.title === 'nonempty2/inside.txt')?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+check('reveal tree: clicking the same tab again scrolls again through the reveal token',
+  pinScrollStub.calls.length > pinScrollBefore, `${pinScrollBefore} -> ${pinScrollStub.calls.length}`)
+
+// An SSE/reload refresh keeps the expansion and the selected row.
+const pinWatcher = eventSources[eventSources.length - 1]
+pinWatcher?.onmessage?.({ data: JSON.stringify({ path: 'nonempty2/inside.txt', kind: 'change' }) })
+pinTree = await paint()
+pinTree = await paint()
+check('reveal tree: a refresh/SSE reload keeps the expansion and selected row',
+  pinRow('nonempty2')?.props?.['aria-expanded'] === true
+  && pinRow('nonempty2/inside.txt')?.props?.className?.includes('is-active') === true)
+
+// Root switch clears the selection and the expansion set.
+const pinRootInput = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]
+pinRootInput()?.props?.onChange?.({ target: { value: '/tmp/work2' } })
+pinTree = await paint()
+pinRootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+pinTree = await paint()
+pinTree = await paint()
+check('reveal tree: switching the root clears the selection and expanded directories',
+  pinTitles().length === 0
+  && find(pinTree, (element) => element.props?.['data-path'] !== undefined
+    && String(element.props.className ?? '').includes('is-active')).length === 0
+  && pinRow('nonempty2')?.props?.['aria-expanded'] !== true,
+  `${pinTitles().length} tabs / ${pinRow('nonempty2')?.props?.['aria-expanded']}`)
+
+// Restore the session root for any later assertions.
+pinRootInput()?.props?.onChange?.({ target: { value: '/tmp/work' } })
+pinTree = await paint()
+pinRootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+pinTree = await paint()
+pinTree = await paint()
+
+/* ---- task-35: tester4 independent verification (pinned tabs + tab→tree) ----- */
+{
+// Extra fixtures: same-named files in two directories, and a three-level deep file.
+if (TREE.sameA === undefined) {
+  TREE[''].entries.push(
+    { name: 'sameA', path: 'sameA', kind: 'dir' },
+    { name: 'sameB', path: 'sameB', kind: 'dir' },
+    { name: 'deepL1', path: 'deepL1', kind: 'dir' },
+  )
+  TREE.sameA = { entries: [{ name: 'same.txt', path: 'sameA/same.txt', kind: 'file' }] }
+  TREE.sameB = { entries: [{ name: 'same.txt', path: 'sameB/same.txt', kind: 'file' }] }
+  TREE.deepL1 = { entries: [{ name: 'deepL2', path: 'deepL1/deepL2', kind: 'dir' }] }
+  TREE['deepL1/deepL2'] = { entries: [{ name: 'deepL3', path: 'deepL1/deepL2/deepL3', kind: 'dir' }] }
+  TREE['deepL1/deepL2/deepL3'] = { entries: [{ name: 'deep.txt', path: 'deepL1/deepL2/deepL3/deep.txt', kind: 'file' }] }
+  FILES['sameA/same.txt'] = 'A\n'
+  FILES['sameB/same.txt'] = 'B\n'
+  FILES['deepL1/deepL2/deepL3/deep.txt'] = 'deep\n'
+}
+const rev35Tree = () => pinTree
+const rev35Titles = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((tab) => tab.props.title)
+const rev35Tab = (title) => find(pinTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === title)[0]
+const rev35Active = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.['data-active'] === 'true')[0]?.props.title
+const rev35Row = (path) => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props.title === path)[0]
+const rev35ActiveRows = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && classIncludes(element, 'is-active'))
+const rev35SelectedRows = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.['aria-selected'] === true)
+const rev35Refresh = async () => {
+  find(pinTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).trim() === '刷新')[0]?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev35ClickTree = async (path) => {
+  rev35Row(path)?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev35ClickTab = async (title) => {
+  rev35Tab(title)?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev35CloseTab = async (title) => {
+  const tab = rev35Tab(title)
+  find(tab ?? {}, (element) => classIncludes(element, 'dsh-ce-tab-close'))[0]?.props?.onClick?.({ stopPropagation() {} })
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev35SetFollow = async (on) => {
+  const button = find(pinTree, (element) => element.props?.['aria-pressed'] !== undefined && labelOf(element).includes('跟随打开'))[0]
+  if ((button?.props?.['aria-pressed'] === true) !== on) {
+    button?.props?.onClick?.()
+    pinTree = await paint()
+  }
+}
+const rev35WaitRow = async (path) => {
+  for (let attempt = 0; attempt < 12 && rev35Row(path) === undefined; attempt += 1) {
+    await new Promise((resolve) => nativeSetTimeout(resolve, 10))
+    pinTree = await paint()
+  }
+  return rev35Row(path)
+}
+await rev35SetFollow(true)
+await rev35Refresh()
+
+// Follow on: a new tree file is pinned first; dirty buffer and text mode survive a later move.
+await rev35ClickTree('module.py')
+check('pinned tabs: a new tree file is inserted at index 0 and activated',
+  rev35Titles()[0] === 'module.py' && rev35Active() === 'module.py', JSON.stringify(rev35Titles()))
+find(pinTree, (element) => element.type === 'textarea')[0]?.props?.onChange?.({ target: { value: 'pinned dirty\n' } })
+pinTree = await paint()
+clickModeButton(pinTree)
+pinTree = await paint()
+menuRows(pinTree).find((row) => textOf(row).includes('文本编辑器'))?.props?.onClick?.()
+pinTree = await paint()
+await rev35ClickTree('script.py')
+check('pinned tabs: the next tree file goes first and the previous keeps its tab behind it',
+  rev35Titles()[0] === 'script.py' && rev35Titles().indexOf('module.py') > 0 && rev35Active() === 'script.py',
+  JSON.stringify(rev35Titles()))
+await rev35ClickTab('module.py')
+const rev35ModuleTab = rev35Tab('module.py')
+const rev35ModeTitle = find(rev35ModuleTab ?? {}, (element) => classIncludes(element, 'dsh-ce-tab-mode'))[0]?.props?.title ?? ''
+check('pinned tabs: switching back keeps the dirty buffer and the text view mode',
+  find(pinTree, (element) => element.type === 'textarea')[0]?.props?.value === 'pinned dirty\n'
+  && rev35ModeTitle.includes('文本编辑器')
+  && find(rev35ModuleTab ?? {}, (element) => classIncludes(element, 'dsh-ce-dot')).length === 1,
+  `value=${JSON.stringify(find(pinTree, (element) => element.type === 'textarea')[0]?.props?.value)} mode=${rev35ModeTitle}`)
+await rev35ClickTree('module.py')
+check('pinned tabs: clicking an already open tree file moves it to index 0 without duplicating it',
+  rev35Titles()[0] === 'module.py' && rev35Titles().filter((title) => title === 'module.py').length === 1
+  && rev35Active() === 'module.py', JSON.stringify(rev35Titles()))
+
+// Same-named files in different directories must select the matching row only.
+await rev35ClickTree('sameA')
+await rev35ClickTree('sameB')
+await rev35WaitRow('sameA/same.txt')
+await rev35WaitRow('sameB/same.txt')
+await rev35ClickTree('sameA/same.txt')
+await rev35ClickTree('sameB/same.txt')
+await rev35ClickTab('sameA/same.txt')
+check('reveal tree (same name): the sameA row is selected and the sameB row is not',
+  rev35ActiveRows().length === 1 && rev35ActiveRows()[0].props.title === 'sameA/same.txt'
+  && rev35Row('sameB/same.txt')?.props?.['aria-selected'] !== true,
+  JSON.stringify(rev35ActiveRows().map((row) => row.props.title)))
+await rev35ClickTab('sameB/same.txt')
+check('reveal tree (same name): the sameB row takes the selection and directory rows are never selected',
+  rev35ActiveRows().length === 1 && rev35ActiveRows()[0].props.title === 'sameB/same.txt'
+  && rev35SelectedRows().length === 1
+  && rev35Row('sameA')?.props?.['aria-selected'] === undefined,
+  JSON.stringify(rev35ActiveRows().map((row) => row.props.title)))
+
+// Quick open keeps appending (no pinning) but still reveals the three-deep file.
+const rev35TitlesBeforeQuick = rev35Titles()
+const rev35PinnedFirst = rev35TitlesBeforeQuick[0]
+dispatchKey(pinTree, { key: 'p', ctrlKey: true, preventDefault() {} })
+pinTree = await paint()
+find(pinTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'deep.txt' } })
+pinTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 180))
+pinTree = await paint()
+find(pinTree, (element) => classIncludes(element, 'dsh-ce-quick-row')).find((row) => labelOf(row).includes('deep.txt'))
+  ?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+const rev35DeepRow = await rev35WaitRow('deepL1/deepL2/deepL3/deep.txt')
+check('reveal tree (quick open): the file is appended, all three ancestors expand and its row is active',
+  rev35Titles()[0] === rev35PinnedFirst
+  && rev35Titles()[rev35Titles().length - 1] === 'deepL1/deepL2/deepL3/deep.txt'
+  && rev35Active() === 'deepL1/deepL2/deepL3/deep.txt'
+  && rev35Row('deepL1')?.props?.['aria-expanded'] === true
+  && rev35Row('deepL1/deepL2')?.props?.['aria-expanded'] === true
+  && rev35Row('deepL1/deepL2/deepL3')?.props?.['aria-expanded'] === true
+  && rev35DeepRow !== undefined && String(rev35DeepRow.props.className).includes('is-active')
+  && rev35DeepRow.props['aria-selected'] === true,
+  JSON.stringify({ first: rev35Titles()[0], before: rev35PinnedFirst, last: rev35Titles()[rev35Titles().length - 1],
+    d1: rev35Row('deepL1')?.props?.['aria-expanded'], d2: rev35Row('deepL1/deepL2')?.props?.['aria-expanded'] }))
+
+// Repeated clicks on the same tab re-scroll through the reveal token.
+const rev35Scroll = { calls: [], scrollIntoView(options) { this.calls.push(options) } }
+rev35DeepRow?.props?.ref?.(rev35Scroll)
+await rev35ClickTab('deepL1/deepL2/deepL3/deep.txt')
+check('reveal tree: clicking a tab scrolls its row into view with block=nearest',
+  rev35Scroll.calls.length > 0 && rev35Scroll.calls[0]?.block === 'nearest', JSON.stringify(rev35Scroll.calls))
+const rev35ScrollBefore = rev35Scroll.calls.length
+await rev35ClickTab('deepL1/deepL2/deepL3/deep.txt')
+check('reveal tree: clicking the same tab again scrolls again (reveal token)',
+  rev35Scroll.calls.length > rev35ScrollBefore, `${rev35ScrollBefore} -> ${rev35Scroll.calls.length}`)
+
+// Switching tabs reveals each row in turn.
+await rev35ClickTab('module.py')
+check('reveal tree: switching to another tab moves the selection with it',
+  rev35ActiveRows().length === 1 && rev35ActiveRows()[0].props.title === 'module.py'
+  && rev35Row('deepL1/deepL2/deepL3/deep.txt')?.props?.['aria-selected'] !== true)
+await rev35ClickTab('script.py')
+check('reveal tree: the previous row loses its highlight after another tab click',
+  rev35ActiveRows().length === 1 && rev35ActiveRows()[0].props.title === 'script.py')
+
+// Follow off: clicking an open tree file activates it without reordering.
+await rev35SetFollow(false)
+const rev35OrderOff = rev35Titles()
+await rev35ClickTree('module.py')
+check('pinned tabs: with follow off an open tree file activates without moving',
+  JSON.stringify(rev35Titles()) === JSON.stringify(rev35OrderOff) && rev35Active() === 'module.py'
+  && rev35OrderOff.indexOf('module.py') !== 0,
+  JSON.stringify(rev35Titles()))
+await rev35SetFollow(true)
+
+// Closing the active tab selects the neighbour that becomes active.
+await rev35ClickTab('sameA/same.txt')
+const rev35TitlesBeforeClose = rev35Titles()
+const rev35ClosedIndex = rev35TitlesBeforeClose.indexOf('sameA/same.txt')
+await rev35CloseTab('sameA/same.txt')
+const rev35TitlesAfterClose = rev35Titles()
+const rev35ExpectedNext = rev35TitlesAfterClose[Math.min(rev35ClosedIndex, rev35TitlesAfterClose.length - 1)]
+check('reveal tree: closing the active tab reveals the neighbour that becomes active',
+  rev35TitlesAfterClose.length === rev35TitlesBeforeClose.length - 1
+  && rev35Active() === rev35ExpectedNext
+  && rev35ActiveRows().length === 1 && rev35ActiveRows()[0].props.title === rev35Active(),
+  JSON.stringify({ after: rev35TitlesAfterClose, expected: rev35ExpectedNext, active: rev35Active(), rows: rev35ActiveRows().map((row) => row.props.title) }))
+
+// Closing every tab: the tree must not keep a stale selected row.
+for (const title of [...rev35Titles()]) await rev35CloseTab(title)
+check('reveal tree: closing the last tab clears the tree selection and highlight',
+  rev35Titles().length === 0 && rev35ActiveRows().length === 0 && rev35SelectedRows().length === 0,
+  `tabs=${rev35Titles().length} activeRows=${JSON.stringify(rev35ActiveRows().map((row) => row.props.title))}`)
+
+// Root switch: after it, opening a file and clicking its tab still reveals the row.
+const rev35RootInput = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]
+rev35RootInput()?.props?.onChange?.({ target: { value: '/tmp/work2' } })
+pinTree = await paint()
+rev35RootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+pinTree = await paint()
+pinTree = await paint()
+await rev35ClickTree('script.py')
+await rev35ClickTab('script.py')
+check('reveal tree: after a root switch, clicking a tab still reveals the row',
+  rev35Active() === 'script.py' && rev35ActiveRows().length === 1
+  && rev35ActiveRows()[0].props.title === 'script.py',
+  JSON.stringify(rev35ActiveRows().map((row) => row.props.title)))
+rev35RootInput()?.props?.onChange?.({ target: { value: '/tmp/work' } })
+pinTree = await paint()
+rev35RootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+pinTree = await paint()
+pinTree = await paint()
+void rev35Tree
+}
+
+/* ---- task-37: tester4 re-verification of the last-tab tree-clear fix ------ */
+{
+const rev37Titles = () => pinTitles()
+const rev37Tab = (title) => pinTabNodes().find((tab) => tab.props.title === title)
+const rev37Active = () => pinTabNodes().find((tab) => tab.props['data-active'] === 'true')?.props.title
+const rev37Row = (path) => pinRow(path)
+const rev37ActiveRows = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && classIncludes(element, 'is-active'))
+const rev37SelectedRows = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.['aria-selected'] === true)
+const rev37ClickTab = async (title) => {
+  rev37Tab(title)?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev37ClickTree = async (path) => {
+  rev37Row(path)?.props?.onClick?.()
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev37CloseTab = async (title) => {
+  find(rev37Tab(title) ?? {}, (element) => classIncludes(element, 'dsh-ce-tab-close'))[0]?.props?.onClick?.({ stopPropagation() {} })
+  pinTree = await paint()
+  pinTree = await paint()
+}
+const rev37SetFollow = async (on) => {
+  const button = pinFollowButton()
+  if ((button?.props?.['aria-pressed'] === true) !== on) {
+    button?.props?.onClick?.()
+    pinTree = await paint()
+  }
+}
+const rev37RootInput = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]
+const rev37SetRoot = async (value) => {
+  rev37RootInput()?.props?.onChange?.({ target: { value } })
+  pinTree = await paint()
+  rev37RootInput()?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+  pinTree = await paint()
+  pinTree = await paint()
+}
+await rev37SetFollow(true)
+for (const title of [...rev37Titles()]) await rev37CloseTab(title)
+if (rev37Row('nonempty2')?.props?.['aria-expanded'] !== true) await rev37ClickTree('nonempty2')
+
+// D-1: closing the last tab clears the selection and keeps the expansion state.
+await rev37ClickTree('module.py')
+await rev37ClickTab('module.py')
+const rev37HighlightBefore = rev37ActiveRows().length
+await rev37CloseTab('module.py')
+check('reverify D-1: closing the last tab clears tabs and the tree selection while keeping expansion',
+  rev37HighlightBefore === 1 && rev37Titles().length === 0
+  && rev37ActiveRows().length === 0 && rev37SelectedRows().length === 0
+  && rev37Row('nonempty2')?.props?.['aria-expanded'] === true,
+  JSON.stringify({ before: rev37HighlightBefore, tabs: rev37Titles().length,
+    activeRows: rev37ActiveRows().map((row) => row.props.title), expanded: rev37Row('nonempty2')?.props?.['aria-expanded'] }))
+
+// Reopening after the clear locates the row again.
+await rev37ClickTree('module.py')
+await rev37ClickTab('module.py')
+check('reverify D-1: reopening the file after the clear reveals its row again',
+  rev37Active() === 'module.py' && rev37ActiveRows().length === 1
+  && rev37ActiveRows()[0].props.title === 'module.py' && rev37SelectedRows().length === 1,
+  JSON.stringify(rev37ActiveRows().map((row) => row.props.title)))
+
+// Closing a non-last tab moves the highlight to the neighbour that becomes active.
+await rev37ClickTree('script.py')
+await rev37ClickTab('module.py')
+const rev37Order = rev37Titles()
+const rev37ClosedIndex = rev37Order.indexOf('module.py')
+await rev37CloseTab('module.py')
+const rev37After = rev37Titles()
+const rev37Expected = rev37After[Math.min(rev37ClosedIndex, rev37After.length - 1)]
+check('reverify D-1: closing a non-last tab moves the highlight to the new active tab',
+  rev37Active() === rev37Expected && rev37ActiveRows().length === 1
+  && rev37ActiveRows()[0].props.title === rev37Expected && rev37SelectedRows().length === 1,
+  JSON.stringify({ expected: rev37Expected, active: rev37Active(), rows: rev37ActiveRows().map((row) => row.props.title) }))
+
+// Root switch clears tabs/selection, and a tab opened under the new root still reveals.
+await rev37SetRoot('/tmp/work2')
+check('reverify D-1: a root switch still clears tabs, selection and highlight',
+  rev37Titles().length === 0 && rev37ActiveRows().length === 0 && rev37SelectedRows().length === 0,
+  `tabs=${rev37Titles().length}`)
+await rev37ClickTree('script.py')
+await rev37ClickTab('script.py')
+check('reverify D-1: a tab opened after the root switch still locates its row',
+  rev37Active() === 'script.py' && rev37ActiveRows().length === 1
+  && rev37ActiveRows()[0].props.title === 'script.py')
+await rev37SetRoot('/tmp/work')
+
+// Regressions: follow-on pinning, three-level reveal and the reveal token.
+await rev37SetFollow(true)
+await rev37ClickTree('module.py')
+check('reverify regression: a tree click still pins the new tab first and activates it',
+  rev37Titles()[0] === 'module.py' && rev37Active() === 'module.py', JSON.stringify(rev37Titles()))
+await rev37ClickTree('script.py')
+check('reverify regression: the next tree click still goes first',
+  rev37Titles()[0] === 'script.py' && rev37Titles().indexOf('module.py') > 0, JSON.stringify(rev37Titles()))
+dispatchKey(pinTree, { key: 'p', ctrlKey: true, preventDefault() {} })
+pinTree = await paint()
+find(pinTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'deep.txt' } })
+pinTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 180))
+pinTree = await paint()
+find(pinTree, (element) => classIncludes(element, 'dsh-ce-quick-row')).find((row) => labelOf(row).includes('deep.txt'))
+  ?.props?.onClick?.()
+pinTree = await paint()
+pinTree = await paint()
+let rev37DeepRow = rev37Row('deepL1/deepL2/deepL3/deep.txt')
+for (let attempt = 0; attempt < 12 && rev37DeepRow === undefined; attempt += 1) {
+  await new Promise((resolve) => nativeSetTimeout(resolve, 10))
+  pinTree = await paint()
+  rev37DeepRow = rev37Row('deepL1/deepL2/deepL3/deep.txt')
+}
+check('reverify regression: quick open still appends and reveals the three-level row',
+  rev37Titles()[rev37Titles().length - 1] === 'deepL1/deepL2/deepL3/deep.txt'
+  && rev37DeepRow !== undefined && String(rev37DeepRow.props.className).includes('is-active')
+  && rev37Row('deepL1/deepL2/deepL3')?.props?.['aria-expanded'] === true,
+  JSON.stringify({ last: rev37Titles()[rev37Titles().length - 1], row: rev37DeepRow !== undefined }))
+const rev37Scroll = { calls: [], scrollIntoView(options) { this.calls.push(options) } }
+rev37DeepRow?.props?.ref?.(rev37Scroll)
+await rev37ClickTab('deepL1/deepL2/deepL3/deep.txt')
+const rev37ScrollFirst = rev37Scroll.calls.length
+await rev37ClickTab('deepL1/deepL2/deepL3/deep.txt')
+check('reverify regression: repeated tab clicks still re-scroll through the reveal token',
+  rev37ScrollFirst > 0 && rev37Scroll.calls.length > rev37ScrollFirst,
+  `${rev37ScrollFirst} -> ${rev37Scroll.calls.length}`)
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
