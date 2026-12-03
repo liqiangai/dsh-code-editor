@@ -119,6 +119,8 @@ let searchStub = null
 let grepStub = null
 // Reveal-in-file-manager scenarios: tests never let the host spawn a real window.
 let revealStub = null
+// Git panel scenarios: /git/* stubs drive every UI state; no real repository.
+let gitStub = null
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
@@ -452,6 +454,64 @@ globalThis.fetch = async (url, options = {}) => {
       return { ok: false, status: revealStub.status ?? 403, json: async () => failure, text: async () => JSON.stringify(failure) }
     }
     const payload = { root: params.get('root') ?? '', revealed: true, path: body?.path ?? '', command: 'explorer.exe', args: [] }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/status')) {
+    if (gitStub?.fail !== undefined) {
+      const failure = { error: gitStub.fail.code ?? 'git-failed', message: gitStub.fail.message ?? 'git failed' }
+      return { ok: false, status: gitStub.fail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = gitStub?.status ?? {
+      root: '/tmp/work',
+      repo: true,
+      branch: 'main',
+      ahead: 2,
+      behind: 1,
+      changes: [
+        { path: 'script.py', index: 'M', worktree: ' ', staged: true, untracked: false, unstaged: false, kind: 'modified' },
+        { path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' },
+        { path: 'extra.py', index: '?', worktree: '?', staged: false, untracked: true, unstaged: false, kind: 'untracked' },
+      ],
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/diff')) {
+    if (gitStub?.diffFail !== undefined) {
+      const failure = { error: gitStub.diffFail.code ?? 'git-failed', message: 'diff failed' }
+      return { ok: false, status: gitStub.diffFail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = {
+      path: body?.path ?? '',
+      staged: body?.staged === true,
+      diff: [
+        'diff --git a/module.py b/module.py',
+        'index 1111111..2222222 100644',
+        '--- a/module.py',
+        '+++ b/module.py',
+        '@@ -1,2 +1,2 @@',
+        '-old line',
+        '+new line',
+        ' same line',
+      ].join('\n'),
+      truncated: gitStub?.diffTruncated === true,
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/stage') || path.endsWith('/git/unstage') || path.endsWith('/git/discard') || path.endsWith('/git/commit')) {
+    const fail = gitStub?.actionFail
+    if (fail !== undefined) {
+      const failure = { error: fail.code, message: fail.message ?? fail.code }
+      return { ok: false, status: fail.status ?? 400, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = {
+      root: body?.root ?? '',
+      staged: body?.paths,
+      unstaged: body?.paths,
+      discarded: body?.paths,
+      committed: true,
+      summary: typeof body?.message === 'string' ? body.message.split('\n')[0] : '',
+      hash: 'abc1234',
+    }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/search')) {
@@ -6233,6 +6293,479 @@ check('reverify regression: repeated tab clicks still re-scroll through the reve
   rev37ScrollFirst > 0 && rev37Scroll.calls.length > rev37ScrollFirst,
   `${rev37ScrollFirst} -> ${rev37Scroll.calls.length}`)
 }
+
+/* ---- task-38: file-level source control panel ------------------------------- */
+let gitTree = await paint()
+const gitStatusCalls = () => calls.filter((call) => call.path.endsWith('/git/status')).length
+const gitActionCalls = (name) => calls.filter((call) => call.path.endsWith(`/git/${name}`))
+const gitPanelNode = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-panel'))[0]
+const gitRows = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-row'))
+const gitRow = (path) => gitRows().find((row) => row.props['data-path'] === path)
+const gitRowButton = (path, label) => find(gitRow(path) ?? {}, (element) => element.type === 'button' && labelOf(element).includes(label))[0]
+const gitRowButtonExact = (path, label) => find(gitRow(path) ?? {}, (element) => element.type === 'button' && labelOf(element).trim() === label)[0]
+const openGitPanel = async () => {
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-head-git'))[0]?.props?.onClick?.()
+  gitTree = await paint()
+  gitTree = await paint()
+}
+const gitRefresh = async () => {
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-refresh'))[0]?.props?.onClick?.()
+  gitTree = await paint()
+  gitTree = await paint()
+}
+const gitCommitInput = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-message'))[0]
+const gitCommitButton = (label) => find(gitTree, (element) => element.type === 'button' && labelOf(element).trim() === label)[0]
+const gitDiffNode = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-diff'))[0]
+
+await openGitPanel()
+check('git: the toolbar button opens the source-control panel',
+  gitPanelNode() !== undefined && labelOf(gitPanelNode()).includes('源代码管理'))
+check('git: the panel shows the branch and ahead/behind counters',
+  labelOf(gitPanelNode()).includes('main ↑2 ↓1'), labelOf(gitPanelNode()).slice(0, 120))
+check('git: the staged and changes groups show their counts',
+  labelOf(gitPanelNode()).includes('已暂存 (1)') && labelOf(gitPanelNode()).includes('更改 (2)'),
+  labelOf(gitPanelNode()).slice(0, 200))
+check('git: rows show the status letter and relative path',
+  gitRows().length === 3
+  && labelOf(gitRow('script.py')).trim().startsWith('M') && labelOf(gitRow('module.py')).trim().startsWith('M')
+  && labelOf(gitRow('extra.py')).trim().startsWith('?'),
+  gitRows().map((row) => labelOf(row)).join('|'))
+check('git: a staged row offers unstage and diff, not stage/discard',
+  gitRowButtonExact('script.py', '取消暂存') !== undefined && gitRowButtonExact('script.py', '查看差异') !== undefined
+  && gitRowButtonExact('script.py', '暂存') === undefined && gitRowButtonExact('script.py', '放弃更改') === undefined)
+check('git: an unstaged tracked row offers stage, discard and diff',
+  gitRowButtonExact('module.py', '暂存') !== undefined && gitRowButtonExact('module.py', '放弃更改') !== undefined
+  && gitRowButtonExact('module.py', '查看差异') !== undefined)
+check('git: an untracked row offers stage/diff but no discard', gitRowButtonExact('extra.py', '放弃更改') === undefined
+  && gitRowButtonExact('extra.py', '暂存') !== undefined)
+
+const gitStageBefore = gitActionCalls('stage').length
+gitRowButton('module.py', '暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: staging a row posts its path and refreshes the status',
+  gitActionCalls('stage').length === gitStageBefore + 1
+  && JSON.stringify(gitActionCalls('stage').pop()?.body?.paths) === JSON.stringify(['module.py']),
+  JSON.stringify(gitActionCalls('stage').pop()?.body ?? null))
+const gitUnstageBefore = gitActionCalls('unstage').length
+gitRowButton('script.py', '取消暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: unstaging a row posts its path',
+  gitActionCalls('unstage').length === gitUnstageBefore + 1
+  && JSON.stringify(gitActionCalls('unstage').pop()?.body?.paths) === JSON.stringify(['script.py']))
+
+const gitStageAll = gitCommitButton('全部暂存')
+const gitStageAllBefore = gitActionCalls('stage').length
+gitStageAll?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: Stage all sends every unstaged path',
+  gitActionCalls('stage').length === gitStageAllBefore + 1
+  && JSON.stringify(gitActionCalls('stage').pop()?.body?.paths) === JSON.stringify(['module.py', 'extra.py']),
+  JSON.stringify(gitActionCalls('stage').pop()?.body?.paths ?? null))
+const gitUnstageAllBefore = gitActionCalls('unstage').length
+gitCommitButton('全部取消暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: Unstage all sends every staged path',
+  gitActionCalls('unstage').length === gitUnstageAllBefore + 1
+  && JSON.stringify(gitActionCalls('unstage').pop()?.body?.paths) === JSON.stringify(['script.py']))
+
+// Discard: the confirmation dialog gates the request.
+autoDialog = false
+const gitDiscardBefore = gitActionCalls('discard').length
+gitRowButton('module.py', '放弃更改')?.props?.onClick?.()
+gitTree = await paint()
+const gitDiscardDialog = find(gitTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+check('git: discarding opens a confirmation dialog', gitDiscardDialog !== undefined && labelOf(gitDiscardDialog).includes('放弃更改'))
+gitDiscardDialog?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git: cancelling the discard confirmation sends no request', gitActionCalls('discard').length === gitDiscardBefore)
+gitRowButton('module.py', '放弃更改')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]
+  ?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+autoDialog = true
+check('git: confirming discard posts the path',
+  gitActionCalls('discard').length === gitDiscardBefore + 1
+  && JSON.stringify(gitActionCalls('discard').pop()?.body?.paths) === JSON.stringify(['module.py']))
+
+// Commit: disabled while the message is empty, then commits and clears the input.
+check('git: the commit button is disabled with an empty message',
+  gitCommitButton('提交')?.props?.disabled === true)
+gitCommitInput()?.props?.onChange?.({ target: { value: 'feat: git panel' } })
+gitTree = await paint()
+const gitCommitCallsBefore = gitActionCalls('commit').length
+const gitStatusBeforeCommit = gitStatusCalls()
+gitCommitButton('提交')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitCommitCall = gitActionCalls('commit').pop()
+check('git: committing posts the message without stageAll and refreshes the status',
+  gitActionCalls('commit').length === gitCommitCallsBefore + 1
+  && gitCommitCall?.body?.message === 'feat: git panel' && gitCommitCall?.body?.stageAll !== true
+  && gitStatusCalls() > gitStatusBeforeCommit,
+  JSON.stringify(gitCommitCall?.body ?? null))
+check('git: a successful commit toasts and clears the message',
+  labelOf(gitTree).includes('已提交') && gitCommitInput()?.props?.value === '')
+gitCommitInput()?.props?.onChange?.({ target: { value: 'chore: all' } })
+gitTree = await paint()
+gitCommitButton('全部暂存并提交')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: stage-all commit sends stageAll=true',
+  gitActionCalls('commit').pop()?.body?.stageAll === true
+  && gitActionCalls('commit').pop()?.body?.message === 'chore: all',
+  JSON.stringify(gitActionCalls('commit').pop()?.body ?? null))
+
+gitStub = { ...(gitStub ?? {}), actionFail: { code: 'nothing-to-commit', status: 400 } }
+gitCommitInput()?.props?.onChange?.({ target: { value: 'x' } })
+gitTree = await paint()
+gitCommitButton('提交')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: nothing-to-commit maps to a readable toast', labelOf(gitTree).includes('没有可提交的暂存内容'))
+gitStub = { ...(gitStub ?? {}), actionFail: { code: 'identity-missing', status: 400 } }
+gitCommitInput()?.props?.onChange?.({ target: { value: 'x' } })
+gitTree = await paint()
+gitCommitButton('提交')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: identity-missing maps to a readable toast', labelOf(gitTree).includes('请先配置 Git 的 user.name 和 user.email'))
+gitStub = null
+
+// Only unstaged changes: commit stays disabled and the panel explains why.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }],
+  },
+}
+await gitRefresh()
+gitCommitInput()?.props?.onChange?.({ target: { value: 'x' } })
+gitTree = await paint()
+check('git: commit stays disabled with a "stage first" hint when nothing is staged',
+  gitCommitButton('提交')?.props?.disabled === true && labelOf(gitPanelNode()).includes('先暂存更改'))
+gitStub = null
+await gitRefresh()
+
+// Diff overlay.
+const gitDiffCallsBefore = gitActionCalls('diff').length
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitDiffCall = gitActionCalls('diff').pop()
+const gitDiffBody = find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-body'))[0]
+check('git: View diff requests the unstaged diff for that path',
+  gitActionCalls('diff').length === gitDiffCallsBefore + 1
+  && gitDiffCall?.body?.path === 'module.py' && gitDiffCall?.body?.staged === false,
+  JSON.stringify(gitDiffCall?.body ?? null))
+check('git: the diff overlay renders file/hunk/add/del lines',
+  gitDiffNode() !== undefined
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-add')).length >= 1
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-del')).length >= 1
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-hunk')).length >= 1
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-file')).length >= 1,
+  String(gitDiffBody !== undefined))
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git: closing the diff returns to the change list', gitDiffNode() === undefined && gitRows().length === 3)
+gitStub = { diffTruncated: true }
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git: a truncated diff shows the truncation hint',
+  labelOf(gitDiffNode() ?? {}).includes('差异过大，已截断显示'))
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitStub = null
+
+// Non-repository and git-unavailable states.
+gitStub = { status: { repo: false } }
+await gitRefresh()
+check('git: a non-repository workspace shows the empty state without a commit box',
+  labelOf(gitPanelNode()).includes('当前工作区不是 Git 仓库')
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-message')).length === 0,
+  labelOf(gitPanelNode()).slice(0, 120))
+gitStub = { fail: { status: 501, code: 'git-unavailable', message: 'git missing' } }
+await gitRefresh()
+check('git: a missing git binary shows the installation hint', labelOf(gitPanelNode()).includes('未找到 Git'))
+gitStub = null
+await gitRefresh()
+check('git: refresh reloads the repository status', labelOf(gitPanelNode()).includes('已暂存 (1)') && gitRows().length === 3)
+
+// SSE file changes refresh the panel after the debounce.
+const gitStatusBeforeSse = gitStatusCalls()
+const gitWatcher = eventSources[eventSources.length - 1]
+gitWatcher?.onmessage?.({ data: JSON.stringify({ path: 'extra.py', kind: 'change' }) })
+await new Promise((resolve) => nativeSetTimeout(resolve, 750))
+gitTree = await paint()
+gitTree = await paint()
+check('git: an SSE change refreshes the status after the debounce',
+  gitStatusCalls() > gitStatusBeforeSse, `${gitStatusBeforeSse} -> ${gitStatusCalls()}`)
+
+// Overlay guard: Ctrl+S/F5 must not fire behind the panel.
+nodeByTitle(gitTree, 'module.py')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => element.type === 'textarea' && classIncludes(element, 'dsh-ce-input'))[0]
+  ?.props?.onChange?.({ target: { value: 'git panel guard\n' } })
+gitTree = await paint()
+const gitSavesBefore = calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length
+const gitRunsBefore = calls.filter((call) => call.path.endsWith('/run/stream')).length
+dispatchKey(gitTree, { key: 's', ctrlKey: true, preventDefault() {} })
+dispatchKey(gitTree, { key: 'F5', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git: Ctrl+S/F5 do not fire while the source-control panel is open',
+  gitPanelNode() !== undefined
+  && calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length === gitSavesBefore
+  && calls.filter((call) => call.path.endsWith('/run/stream')).length === gitRunsBefore,
+  `${calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length - gitSavesBefore} saves`)
+
+// Esc and outside clicks close the panel; Ctrl+S works again afterwards.
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git: Esc closes the source-control panel', gitPanelNode() === undefined)
+dispatchKey(gitTree, { key: 's', ctrlKey: true, preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git: Ctrl+S works again after the panel closes',
+  calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length === gitSavesBefore + 1,
+  String(calls.filter((call) => call.path.endsWith('/file') && call.body?.text !== undefined).length - gitSavesBefore))
+await openGitPanel()
+dispatchWindowEvent('mousedown', { target: { closest: () => null } })
+gitTree = await paint()
+check('git: an outside click closes the panel', gitPanelNode() === undefined)
+
+/* ---- task-39: tester4 independent source-control re-verification ----------- */
+{
+const rev39Panel = () => gitPanelNode()
+const rev39Open = async () => { await openGitPanel() }
+const rev39Close = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  gitTree = await paint()
+}
+const rev39StatusCalls = () => calls.filter((call) => call.path.endsWith('/git/status')).length
+const rev39DiffCalls = () => gitActionCalls('diff')
+await rev39Open()
+
+// Staged rows must request the cached diff.
+const rev39StagedDiffBefore = rev39DiffCalls().length
+gitRowButton('script.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify git: a staged row requests the staged diff',
+  rev39DiffCalls().length === rev39StagedDiffBefore + 1
+  && rev39DiffCalls().pop()?.body?.staged === true && rev39DiffCalls().pop()?.body?.path === 'script.py',
+  JSON.stringify(rev39DiffCalls().pop()?.body ?? null))
+find(gitDiffNode() ?? {}, (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+
+// Conflicted files should stay actionable: they need Stage (resolve), not Unstage.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'conflict.txt', index: 'U', worktree: 'U', staged: true, untracked: false, unstaged: true, kind: 'conflicted' }],
+  },
+}
+await gitRefresh()
+const rev39Conflicted = gitRow('conflict.txt')
+check('reverify D-2: a conflicted file stays in the changes group with a Stage (mark resolved) action',
+  rev39Conflicted !== undefined && rev39Conflicted.props['data-staged'] !== 'true'
+  && gitRowButtonExact('conflict.txt', '暂存') !== undefined
+  && gitRowButton('conflict.txt', '标记已解决') === undefined
+  && String(gitRowButtonExact('conflict.txt', '暂存')?.props?.title ?? '').includes('标记已解决')
+  && gitRowButtonExact('conflict.txt', '放弃更改') === undefined
+  && gitRowButtonExact('conflict.txt', '取消暂存') === undefined
+  && labelOf(rev39Conflicted ?? {}).includes('U')
+  && labelOf(rev39Panel()).includes('更改 (1)') && !labelOf(rev39Panel()).includes('已暂存 (1)'),
+  `data-staged=${rev39Conflicted?.props?.['data-staged']} stage=${gitRowButtonExact('conflict.txt', '暂存') !== undefined}`)
+// Resolving the conflict: Stage, the refresh returns the staged row, which moves to Staged.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'conflict.txt', index: 'M', worktree: ' ', staged: true, untracked: false, unstaged: false, kind: 'modified' }],
+  },
+}
+const rev39Resolve = gitActionCalls('stage').length
+gitRowButtonExact('conflict.txt', '暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev39ResolvedRow = gitRow('conflict.txt')
+check('reverify D-2: staging a conflict moves the resolved file into the staged group',
+  gitActionCalls('stage').length === rev39Resolve + 1
+  && JSON.stringify(gitActionCalls('stage').pop()?.body?.paths) === JSON.stringify(['conflict.txt'])
+  && rev39ResolvedRow?.props?.['data-staged'] === 'true'
+  && gitRowButtonExact('conflict.txt', '取消暂存') !== undefined
+  && labelOf(rev39Panel()).includes('已暂存 (1)'),
+  JSON.stringify(gitActionCalls('stage').pop()?.body ?? null))
+gitStub = null
+await gitRefresh()
+
+// Deleted and renamed rows keep their letters, paths and tooltips.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [
+      { path: 'removed.py', index: ' ', worktree: 'D', staged: false, untracked: false, unstaged: true, kind: 'deleted' },
+      { path: 'renamed.txt', originalPath: 'b.txt', index: 'R', worktree: ' ', staged: true, untracked: false, unstaged: false, kind: 'renamed' },
+    ],
+  },
+}
+await gitRefresh()
+check('reverify git: deleted and renamed rows render their letter and path',
+  labelOf(gitRow('removed.py') ?? {}).trim().startsWith('D')
+  && labelOf(gitRow('renamed.txt') ?? {}).trim().startsWith('R')
+  && gitRow('renamed.txt')?.props?.title === 'b.txt -> renamed.txt',
+  JSON.stringify({ removed: labelOf(gitRow('removed.py') ?? {}), renamed: gitRow('renamed.txt')?.props?.title }))
+check('reverify git: a deleted row offers stage, discard and diff',
+  gitRowButtonExact('removed.py', '暂存') !== undefined
+  && gitRowButtonExact('removed.py', '放弃更改') !== undefined
+  && gitRowButtonExact('removed.py', '查看差异') !== undefined)
+
+// Empty repository: no rows, empty state, commit and bulk buttons disabled.
+gitStub = { status: { root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null, changes: [] } }
+await gitRefresh()
+gitCommitInput()?.props?.onChange?.({ target: { value: '   ' } })
+gitTree = await paint()
+check('reverify git: the empty repository state disables commit and bulk actions',
+  labelOf(rev39Panel()).includes('没有更改')
+  && gitCommitButton('提交')?.props?.disabled === true
+  && gitCommitButton('全部暂存')?.props?.disabled === true
+  && gitCommitButton('全部取消暂存')?.props?.disabled === true,
+  labelOf(rev39Panel()).slice(0, 80))
+
+// No upstream: the header shows the branch without arrows.
+gitStub = { status: { root: '/tmp/work', repo: true, branch: 'feature/x', ahead: null, behind: null, changes: [] } }
+await gitRefresh()
+check('reverify git: without an upstream the header shows the branch and no arrows',
+  labelOf(rev39Panel()).includes('feature/x') && !labelOf(rev39Panel()).includes('↑') && !labelOf(rev39Panel()).includes('↓'),
+  labelOf(rev39Panel()).slice(0, 80))
+
+// Action errors map to readable toasts while the panel survives.
+gitStub = { actionFail: { code: 'discard-refused', status: 400 }, status: { root: '/tmp/work', repo: true, branch: 'main', changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }] } }
+await gitRefresh()
+gitRowButton('module.py', '暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify git: a discard-refused error is explained and the panel stays usable',
+  labelOf(gitTree).includes('只能放弃已跟踪且未暂存的修改') && rev39Panel() !== undefined)
+gitStub = { actionFail: { code: 'git-unavailable', status: 501 }, status: { root: '/tmp/work', repo: true, branch: 'main', changes: [] } }
+await gitRefresh()
+gitCommitInput()?.props?.onChange?.({ target: { value: 'x' } })
+gitTree = await paint()
+gitCommitButton('提交')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify git: a missing git binary on an action shows the installation hint',
+  labelOf(gitTree).includes('未找到 Git'))
+gitStub = null
+await gitRefresh()
+
+// Diff failures toast and never open an empty overlay.
+gitStub = { diffFail: { status: 404, code: 'not-found' }, status: { root: '/tmp/work', repo: true, branch: 'main', changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }] } }
+await gitRefresh()
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify git: a diff error toasts and does not open the diff overlay',
+  gitDiffNode() === undefined && rev39Panel() !== undefined && !labelOf(gitTree).includes('@@'),
+  labelOf(gitTree).slice(-120))
+gitStub = null
+
+// Esc closes the diff first, then the panel on the next press.
+gitStub = { status: { root: '/tmp/work', repo: true, branch: 'main', changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }] } }
+await gitRefresh()
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev39DiffOpen = gitDiffNode() !== undefined
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+const rev39AfterFirstEsc = { diff: gitDiffNode() !== undefined, panel: rev39Panel() !== undefined }
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('reverify git: Esc closes the diff first and the panel on the second press',
+  rev39DiffOpen && rev39AfterFirstEsc.diff === false && rev39AfterFirstEsc.panel === true
+  && rev39Panel() === undefined,
+  JSON.stringify(rev39AfterFirstEsc))
+
+// Closing the panel while an action is in flight must not crash.
+gitStub = null
+await rev39Open()
+gitStub = { status: { root: '/tmp/work', repo: true, branch: 'main', changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }] } }
+await gitRefresh()
+gitRowButton('module.py', '暂存')?.props?.onClick?.()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('reverify git: closing the panel while an action is pending is safe', rev39Panel() === undefined)
+gitStub = null
+
+// A late SSE tick after closing the panel must not reopen it or crash. (The stub
+// harness does not run React unmount cleanups, so an in-flight status request may
+// still be counted here; the real renderer clears the debounce timer on unmount.)
+await rev39Open()
+await new Promise((resolve) => nativeSetTimeout(resolve, 80))
+gitTree = await paint()
+eventSources[eventSources.length - 1]?.onmessage?.({ data: JSON.stringify({ path: 'module.py', kind: 'change' }) })
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 750))
+gitTree = await paint()
+check('reverify git: a queued SSE tick after closing the panel does not reopen it or crash',
+  rev39Panel() === undefined)
+await rev39Open()
+await rev39Close()
+}
+
+// D-2: conflicted files belong to the changes group with a single "Stage (resolve)"
+// action, even though the host reports the index column as non-empty.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'conflict.txt', index: 'U', worktree: 'U', staged: true, untracked: false, unstaged: false, kind: 'conflicted' }],
+  },
+}
+await openGitPanel()
+await gitRefresh()
+check('git D-2: a conflicted row is grouped under changes, letter U and not marked staged',
+  labelOf(gitPanelNode()).includes('更改 (1)') && !labelOf(gitPanelNode()).includes('已暂存 (')
+  && gitRow('conflict.txt')?.props?.['data-staged'] !== 'true'
+  && labelOf(gitRow('conflict.txt')).trim().startsWith('U'),
+  labelOf(gitPanelNode()).slice(0, 120))
+check('git D-2: a conflicted row offers Stage and diff but no Unstage or Discard',
+  gitRowButtonExact('conflict.txt', '暂存') !== undefined && gitRowButtonExact('conflict.txt', '查看差异') !== undefined
+  && gitRowButtonExact('conflict.txt', '取消暂存') === undefined && gitRowButtonExact('conflict.txt', '放弃更改') === undefined)
+const gitConflictStageBefore = gitActionCalls('stage').length
+const gitConflictStatusBefore = gitStatusCalls()
+gitRowButtonExact('conflict.txt', '暂存')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git D-2: staging a conflicted file posts its path and refreshes the status',
+  gitActionCalls('stage').length === gitConflictStageBefore + 1
+  && JSON.stringify(gitActionCalls('stage').pop()?.body?.paths) === JSON.stringify(['conflict.txt'])
+  && gitStatusCalls() > gitConflictStatusBefore,
+  JSON.stringify(gitActionCalls('stage').pop()?.body ?? null))
+// After resolving, the same path becomes an ordinary staged modification.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'conflict.txt', index: 'M', worktree: ' ', staged: true, untracked: false, unstaged: false, kind: 'modified' }],
+  },
+}
+await gitRefresh()
+check('git D-2: a resolved conflict moves into the staged group with Unstage available',
+  labelOf(gitPanelNode()).includes('已暂存 (1)') && gitRow('conflict.txt')?.props?.['data-staged'] === 'true'
+  && gitRowButtonExact('conflict.txt', '取消暂存') !== undefined,
+  labelOf(gitPanelNode()).slice(0, 120))
+gitStub = null
+await gitRefresh()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)

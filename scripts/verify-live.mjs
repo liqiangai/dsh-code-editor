@@ -249,6 +249,17 @@ const revealOutside = await api('/reveal', { method: 'POST', body: JSON.stringif
 check('live: reveal refuses to leave the workspace', revealOutside.status === 403 && revealOutside.body?.error === 'outside-root',
   `${revealOutside.status} ${revealOutside.body?.error}`)
 
+/* git status through the running plugin (task-38): non-repo workspace and the plugin repo */
+const gitNonRepo = await api(`/git/status?root=${encodeURIComponent(ROOT)}`)
+check('live: git status reports a non-repository workspace as repo:false',
+  gitNonRepo.status === 200 && gitNonRepo.body?.repo === false,
+  JSON.stringify(gitNonRepo.body?.repo ?? gitNonRepo.body?.error))
+const gitRepo = await api(`/git/status?root=${encodeURIComponent(join(ROOT, 'dsh-code-editor'))}`)
+check('live: git status reports the plugin repository branch and changes',
+  gitRepo.status === 200 && gitRepo.body?.repo === true && typeof gitRepo.body?.branch === 'string'
+  && Array.isArray(gitRepo.body?.changes) && gitRepo.body.changes.every((change) => typeof change?.path === 'string'),
+  JSON.stringify({ branch: gitRepo.body?.branch, changes: (gitRepo.body?.changes ?? []).length }))
+
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
 

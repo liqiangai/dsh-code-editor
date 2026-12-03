@@ -421,6 +421,32 @@ window.__ModuleLoader__.load({
       'reveal.title': '在文件资源管理器中显示',
       'reveal.done': '已在资源管理器中显示',
       'reveal.failed': '无法在资源管理器中显示：{message}',
+      'git.title': '源代码管理',
+      'git.refresh': '刷新',
+      'git.detached': 'HEAD（分离）',
+      'git.commitPlaceholder': '提交信息',
+      'git.commit': '提交',
+      'git.stageAllCommit': '全部暂存并提交',
+      'git.stageFirst': '先暂存更改',
+      'git.staged': '已暂存 ({count})',
+      'git.changes': '更改 ({count})',
+      'git.empty': '没有更改',
+      'git.stage': '暂存',
+      'git.unstage': '取消暂存',
+      'git.discard': '放弃更改',
+      'git.discardConfirm': '确定放弃「{path}」的未暂存修改？',
+      'git.diff': '查看差异',
+      'git.noRepo': '当前工作区不是 Git 仓库',
+      'git.unavailable': '未找到 Git，请先安装 Git 并确保它在 PATH 中',
+      'git.nothingToCommit': '没有可提交的暂存内容',
+      'git.identityMissing': '请先配置 Git 的 user.name 和 user.email',
+      'git.discardRefused': '只能放弃已跟踪且未暂存的修改',
+      'git.committed': '已提交',
+      'git.stageAll': '全部暂存',
+      'git.unstageAll': '全部取消暂存',
+      'git.stagedLabel': '已暂存',
+      'git.diffTruncated': '差异过大，已截断显示',
+      'git.markResolved': '标记已解决',
       'find.wholeWord': '整词匹配',
       'find.regex': '正则匹配',
       'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
@@ -715,6 +741,32 @@ window.__ModuleLoader__.load({
       'reveal.title': 'Reveal in File Explorer',
       'reveal.done': 'Revealed in the file manager',
       'reveal.failed': 'Cannot reveal in the file manager: {message}',
+      'git.title': 'Source Control',
+      'git.refresh': 'Refresh',
+      'git.detached': 'HEAD (detached)',
+      'git.commitPlaceholder': 'Commit message',
+      'git.commit': 'Commit',
+      'git.stageAllCommit': 'Stage all and commit',
+      'git.stageFirst': 'Stage changes first',
+      'git.staged': 'Staged ({count})',
+      'git.changes': 'Changes ({count})',
+      'git.empty': 'No changes',
+      'git.stage': 'Stage',
+      'git.unstage': 'Unstage',
+      'git.discard': 'Discard',
+      'git.discardConfirm': 'Discard unstaged changes in "{path}"?',
+      'git.diff': 'View diff',
+      'git.noRepo': 'The workspace is not a Git repository',
+      'git.unavailable': 'Git was not found. Install Git and make sure it is on PATH',
+      'git.nothingToCommit': 'There are no staged changes to commit',
+      'git.identityMissing': 'Configure Git user.name and user.email first',
+      'git.discardRefused': 'Only tracked files with unstaged changes can be discarded',
+      'git.committed': 'Committed',
+      'git.stageAll': 'Stage all',
+      'git.unstageAll': 'Unstage all',
+      'git.stagedLabel': 'staged',
+      'git.diffTruncated': 'The diff is large and was truncated',
+      'git.markResolved': 'Mark resolved',
       'find.wholeWord': 'Match whole word',
       'find.regex': 'Use regular expression',
       'find.tooMany': 'More than {count} matches; replace-all was refused',
@@ -2138,6 +2190,41 @@ window.__ModuleLoader__.load({
 .dsh-ce-search-text{overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-search-hint{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-bad{padding:6px 10px;font-size:11px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-git-panel{position:absolute;right:12px;top:8px;width:380px;max-width:calc(100% - 24px);max-height:calc(100% - 16px);z-index:7;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-git-head{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-title{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-ce-git-branch{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-body{overflow:auto;min-height:0;flex:1;display:flex;flex-direction:column}
+.dsh-ce-git-commit{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-git-message{width:100%;box-sizing:border-box;min-height:54px;resize:vertical;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:4px 6px;outline:none}
+.dsh-ce-git-commit-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsh-ce-git-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-group{padding:2px 0 4px}
+.dsh-ce-git-group-head{display:flex;align-items:center;gap:6px;padding:4px 8px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-row{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;font-size:12px;color:var(--dsw-alias-label-primary)}
+.dsh-ce-git-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-letter{width:14px;flex:none;text-align:center;font-family:var(--ce-mono);font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-letter[data-kind='modified']{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-brand-primary))}
+.dsh-ce-git-letter[data-kind='added']{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary))}
+.dsh-ce-git-letter[data-kind='deleted']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-git-letter[data-kind='renamed']{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-letter[data-kind='conflicted']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-git-path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-row-actions{display:flex;gap:2px;flex:none;opacity:0}
+.dsh-ce-git-row:hover .dsh-ce-git-row-actions{opacity:1}
+.dsh-ce-git-row-actions button{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;padding:0 3px;border-radius:3px}
+.dsh-ce-git-row-actions button:hover{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.dsh-ce-git-foot{display:flex;align-items:center;gap:6px;padding:5px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex:none;flex-wrap:wrap}
+.dsh-ce-git-empty{padding:10px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-bad{padding:10px;font-size:12px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-git-diff{position:absolute;left:12px;right:12px;top:8px;bottom:8px;z-index:8;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-git-diff-head{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-diff-body{flex:1;min-height:0;overflow:auto;margin:0;padding:4px 0;font-family:var(--ce-mono);font-size:11.5px;line-height:1.45;color:var(--dsw-alias-label-primary);white-space:pre}
+.dsh-ce-git-diff-body div{padding:0 10px}
+.dsh-ce-git-diff-add{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-primary))}
+.dsh-ce-git-diff-del{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-git-diff-hunk{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-diff-file{color:var(--dsw-alias-brand-primary)}
 .dsh-ce-search-file-row .dsh-ce-search-text{color:var(--dsw-alias-label-primary)}
 .dsh-ce-search-files-head{padding:4px 10px 2px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-more{padding:2px 10px 6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
@@ -2780,6 +2867,239 @@ window.__ModuleLoader__.load({
       return {}
     }
 
+    function GitPanel({ root, changeTick, askConfirm, onToast, onClose }) {
+      const [state, setState] = useState({ loading: true, status: null, error: null })
+      const [message, setMessage] = useState('')
+      const [busy, setBusy] = useState('')
+      const [diff, setDiff] = useState(null)
+      const aliveRef = useRef(true)
+
+      const load = useCallback(async () => {
+        setState((current) => ({ ...current, loading: true }))
+        try {
+          const status = await callApi('git/status', { params: { root } })
+          if (!aliveRef.current) return
+          setState({ loading: false, status, error: null })
+        } catch (error) {
+          if (!aliveRef.current) return
+          setState({ loading: false, status: null, error })
+        }
+      }, [root])
+
+      useEffect(() => {
+        aliveRef.current = true
+        void load()
+        return () => { aliveRef.current = false }
+      }, [load])
+
+      // SSE file changes while the panel is open refresh the status after a short
+      // debounce so a burst of writes does not hammer git.
+      useEffect(() => {
+        if (typeof changeTick !== 'number') return undefined
+        const timer = window.setTimeout(() => { void load() }, 300)
+        return () => window.clearTimeout(timer)
+      }, [changeTick, load])
+
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          if (diff !== null) setDiff(null)
+          else onClose()
+        }
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function'
+            && (target.closest('.dsh-ce-git-panel') !== null || target.closest('.dsh-ce-git-diff') !== null)) return
+          if (diff !== null) setDiff(null)
+          else onClose()
+        }
+        window.addEventListener('keydown', onKeyDown)
+        window.addEventListener('mousedown', onPointerDown)
+        return () => {
+          window.removeEventListener('keydown', onKeyDown)
+          window.removeEventListener('mousedown', onPointerDown)
+        }
+      }, [diff, onClose])
+
+      const notifyError = useCallback((error) => {
+        const code = error?.code
+        if (code === 'nothing-to-commit') onToast(t('git.nothingToCommit'))
+        else if (code === 'identity-missing') onToast(t('git.identityMissing'))
+        else if (code === 'git-unavailable') onToast(t('git.unavailable'))
+        else if (code === 'discard-refused') onToast(t('git.discardRefused'))
+        else onToast(errorText(code, error?.message))
+      }, [onToast])
+
+      const run = useCallback(async (label, action) => {
+        setBusy(label)
+        try {
+          await action()
+          await load()
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [load, notifyError])
+
+      const stagePaths = useCallback((paths) => run('stage', () => callApi('git/stage', { method: 'POST', body: { root, paths } })), [root, run])
+      const unstagePaths = useCallback((paths) => run('unstage', () => callApi('git/unstage', { method: 'POST', body: { root, paths } })), [root, run])
+      const discardPath = useCallback(async (path) => {
+        const confirmed = typeof askConfirm === 'function'
+          ? await askConfirm({ title: t('git.discard'), message: t('git.discardConfirm', { path }) })
+          : false
+        if (confirmed !== true) return
+        await run('discard', () => callApi('git/discard', { method: 'POST', body: { root, paths: [path] } }))
+      }, [askConfirm, root, run])
+      const openDiff = useCallback(async (path, staged) => {
+        try {
+          const result = await callApi('git/diff', { method: 'POST', body: { root, path, staged } })
+          setDiff(result)
+        } catch (error) {
+          notifyError(error)
+        }
+      }, [notifyError, root])
+      const commit = useCallback(async (stageAll) => {
+        if (message.trim() === '') return
+        setBusy('commit')
+        try {
+          await callApi('git/commit', { method: 'POST', body: { root, message, stageAll } })
+          setMessage('')
+          onToast(t('git.committed'))
+          await load()
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [load, message, notifyError, onToast, root])
+
+      const status = state.status
+      const repo = status?.repo === true
+      const changes = Array.isArray(status?.changes) ? status.changes : []
+      const staged = changes.filter((change) => change.staged === true && change.kind !== 'conflicted')
+      const unstaged = changes.filter((change) => change.staged !== true || change.kind === 'conflicted')
+      const canCommit = message.trim() !== '' && staged.length > 0 && busy === ''
+      const letterFor = (change) => {
+        if (change.kind === 'conflicted') return 'U'
+        if (change.untracked === true) return '?'
+        const raw = change.staged === true ? (change.index ?? '') : (change.worktree ?? '')
+        const letter = String(raw).trim()
+        return letter === '' ? 'M' : letter
+      }
+      const row = (change) => {
+        const stagedRow = change.staged === true && change.kind !== 'conflicted'
+        const actions = []
+        if (stagedRow) {
+          actions.push(h('button', { key: 'unstage', type: 'button', disabled: busy !== '', onClick: () => void unstagePaths([change.path]) }, t('git.unstage')))
+        } else {
+          actions.push(h('button', {
+            key: 'stage',
+            type: 'button',
+            disabled: busy !== '',
+            title: change.kind === 'conflicted' ? t('git.markResolved') : undefined,
+            onClick: () => void stagePaths([change.path]),
+          }, t('git.stage')))
+          if (change.untracked !== true && change.kind !== 'conflicted') {
+            actions.push(h('button', { key: 'discard', type: 'button', disabled: busy !== '', onClick: () => void discardPath(change.path) }, t('git.discard')))
+          }
+        }
+        actions.push(h('button', { key: 'diff', type: 'button', disabled: busy !== '', onClick: () => void openDiff(change.path, stagedRow) }, t('git.diff')))
+        return h('div', { key: `${stagedRow ? 's' : 'u'}:${change.path}`, className: 'dsh-ce-git-row', 'data-kind': change.kind, 'data-path': change.path, 'data-staged': stagedRow ? 'true' : undefined, title: change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path },
+          h('span', { className: 'dsh-ce-git-letter', 'data-kind': change.kind }, letterFor(change)),
+          h('span', { className: 'dsh-ce-git-path' }, change.path),
+          h('span', { className: 'dsh-ce-git-row-actions' }, ...actions),
+        )
+      }
+
+      let body
+      if (state.loading && status === null) {
+        body = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
+      } else if (state.error !== null) {
+        body = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
+          state.error?.code === 'git-unavailable' ? t('git.unavailable') : errorText(state.error?.code, state.error?.message))
+      } else if (!repo) {
+        body = h('div', { className: 'dsh-ce-git-empty' }, t('git.noRepo'))
+      } else {
+        body = [
+          h('div', { key: 'commit', className: 'dsh-ce-git-commit' },
+            h('textarea', {
+              className: 'dsh-ce-git-message',
+              value: message,
+              placeholder: t('git.commitPlaceholder'),
+              'aria-label': t('git.commitPlaceholder'),
+              spellCheck: false,
+              onChange: (event) => setMessage(event.target.value),
+            }),
+            h('div', { className: 'dsh-ce-git-commit-actions' },
+              h('button', { type: 'button', className: 'dsh-ce-btn', disabled: !canCommit, onClick: () => void commit(false) }, t('git.commit')),
+              h('button', { type: 'button', className: 'dsh-ce-btn', disabled: message.trim() === '' || busy !== '', onClick: () => void commit(true) }, t('git.stageAllCommit')),
+              staged.length === 0 && unstaged.length > 0 ? h('span', { className: 'dsh-ce-git-hint' }, t('git.stageFirst')) : null,
+            ),
+          ),
+          staged.length > 0 ? h('div', { key: 'staged', className: 'dsh-ce-git-group' },
+            h('div', { className: 'dsh-ce-git-group-head' }, t('git.staged', { count: staged.length })),
+            ...staged.map(row),
+          ) : null,
+          unstaged.length > 0 ? h('div', { key: 'unstaged', className: 'dsh-ce-git-group' },
+            h('div', { className: 'dsh-ce-git-group-head' }, t('git.changes', { count: unstaged.length })),
+            ...unstaged.map(row),
+          ) : null,
+          changes.length === 0 ? h('div', { key: 'empty', className: 'dsh-ce-git-empty' }, t('git.empty')) : null,
+        ]
+      }
+
+      const foot = repo
+        ? h('div', { className: 'dsh-ce-git-foot' },
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '' || unstaged.length === 0, onClick: () => void stagePaths(unstaged.map((change) => change.path)) }, t('git.stageAll')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '' || staged.length === 0, onClick: () => void unstagePaths(staged.map((change) => change.path)) }, t('git.unstageAll')),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '', onClick: () => void load() }, t('git.refresh')),
+        )
+        : null
+
+      const branchLabel = repo
+        ? `${status.branch || t('git.detached')}${status.ahead !== null && status.ahead !== undefined ? ` ↑${status.ahead}` : ''}${status.behind !== null && status.behind !== undefined ? ` ↓${status.behind}` : ''}`
+        : ''
+
+      const diffView = diff === null ? null : h('div', { className: 'dsh-ce-git-diff', role: 'dialog', 'aria-label': t('git.diff'), 'data-path': diff.path },
+        h('div', { className: 'dsh-ce-git-diff-head' },
+          h('span', { className: 'dsh-ce-git-title' }, `${diff.path}${diff.staged === true ? ` (${t('git.stagedLabel')})` : ''}`),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setDiff(null) }, t('diff.close')),
+        ),
+        diff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
+        h('pre', { className: 'dsh-ce-git-diff-body' },
+          ...(String(diff.diff ?? '').split('\n').map((line, index) => {
+            const className = line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')
+              ? 'dsh-ce-git-diff-file'
+              : line.startsWith('@@')
+                ? 'dsh-ce-git-diff-hunk'
+                : line.startsWith('+')
+                  ? 'dsh-ce-git-diff-add'
+                  : line.startsWith('-')
+                    ? 'dsh-ce-git-diff-del'
+                    : 'dsh-ce-git-diff-line'
+            return h('div', { key: index, className }, line === '' ? ' ' : line)
+          })),
+        ),
+      )
+
+      return h('div', { className: 'dsh-ce-git-panel', role: 'dialog', 'aria-label': t('git.title') },
+        h('div', { className: 'dsh-ce-git-head' },
+          h('span', { className: 'dsh-ce-git-title' }, t('git.title')),
+          repo ? h('span', { className: 'dsh-ce-git-branch', title: branchLabel }, branchLabel) : null,
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-refresh', disabled: busy !== '', onClick: () => void load() }, t('git.refresh')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose, title: t('diff.close') }, t('diff.close')),
+        ),
+        h('div', { className: 'dsh-ce-git-body' }, ...(Array.isArray(body) ? body : [body])),
+        foot,
+        diffView,
+      )
+    }
+
     function PanelInner(props) {
       const tabInfo = useTabInfoSafe(props)
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
@@ -2796,6 +3116,8 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState({ kind: 'idle', message: null })
       const [quickOpen, setQuickOpen] = useState(false)
       const [reloadToken, setReloadToken] = useState(0)
+      const [gitPanel, setGitPanel] = useState(false)
+      const [gitChangeTick, setGitChangeTick] = useState(0)
       const [cursor, setCursor] = useState({ line: 1, col: 1 })
       const [modeMenu, setModeMenu] = useState(null)
       const [output, setOutput] = useState({ open: false, running: false, mode: 'file', path: '', result: null, error: null })
@@ -4442,7 +4764,10 @@ window.__ModuleLoader__.load({
           // Any change may also be a new/removed file or folder: re-list the tree
           // (keeping the expansion state) once the burst settles.
           window.clearTimeout(watchReloadTimer.current)
-          watchReloadTimer.current = window.setTimeout(() => setReloadToken((token) => token + 1), 300)
+          watchReloadTimer.current = window.setTimeout(() => {
+            setReloadToken((token) => token + 1)
+            setGitChangeTick((tick) => tick + 1)
+          }, 300)
         }
         source.onerror = () => setWatchState('error')
         return () => {
@@ -4661,7 +4986,7 @@ window.__ModuleLoader__.load({
         const hasOverlay = selectionMenu !== null || tabMenu !== null || modeMenu !== null
           || launchMenu !== null || envPicker === true || quickOpen === true
           || commandOpen === true || searchOpen === true || findOpen === true
-          || treeMenuOpen === true
+          || treeMenuOpen === true || gitPanel === true
         const modifier = event.ctrlKey === true || event.metaKey === true
         const key = modifier ? event.key.toLowerCase() : ''
         if (hasOverlay && (event.key === 'F5' || event.key === 'F12' || (modifier && (key === 's' || key === 'w')))) {
@@ -4724,7 +5049,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, treeMenuOpen])
+      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, gitPanel, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, treeMenuOpen])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -4890,6 +5215,19 @@ window.__ModuleLoader__.load({
             title: t('quick.title'),
             onClick: () => setQuickOpen(true),
           }, t('quick.title')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-git',
+            disabled: root === '',
+            title: t('git.title'),
+            onClick: () => {
+              setSearchOpen(false)
+              setQuickOpen(false)
+              setCommandOpen(false)
+              setFindOpen(false)
+              setGitPanel(true)
+            },
+          }, t('git.title')),
           h('button', {
             type: 'button',
             className: 'dsh-ce-btn dsh-ce-search-toggle',
@@ -5318,6 +5656,13 @@ window.__ModuleLoader__.load({
                 onOpenResult: (result) => void openSearchResult(result),
                 onOpenFile: (path) => void openSearchFile(path),
                 onClose: () => setSearchOpen(false),
+              }) : null,
+              gitPanel ? h(GitPanel, {
+                root,
+                changeTick: gitChangeTick,
+                askConfirm,
+                onToast: (message) => flash(message),
+                onClose: () => setGitPanel(false),
               }) : null,
               commandOpen ? h(CommandPalette, {
                 commands,

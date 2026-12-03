@@ -3,7 +3,7 @@
 // live gateway when one is running.
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
@@ -1051,6 +1051,415 @@ if (revealJunctionReady) {
     console.log(`SKIP  reveal: junction-inside fixture (${error?.message ?? error})`)
   }
 }
+
+/* ---- source control: real local git repository, no network -------------------- */
+const gitRun = (dir, args) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+const notRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(root)}`)
+check('git: a non-repository workspace reports repo:false', notRepo.status === 200 && notRepo.json?.repo === false, JSON.stringify(notRepo.json))
+const notRepoStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root, paths: ['README.md'] } })
+check('git: a write outside a repository is 400 not-a-repo',
+  notRepoStage.status === 400 && notRepoStage.json?.error === 'not-a-repo', `${notRepoStage.status} ${notRepoStage.json?.error}`)
+
+const gitRoot = join(root, 'git-repo')
+mkdirSync(gitRoot)
+gitRun(gitRoot, ['init', '-q', '-b', 'main'])
+gitRun(gitRoot, ['config', 'user.email', 'qa@example.com'])
+gitRun(gitRoot, ['config', 'user.name', 'QA'])
+writeFileSync(join(gitRoot, 'a.txt'), 'one\n')
+writeFileSync(join(gitRoot, 'b.txt'), 'two\n')
+writeFileSync(join(gitRoot, 'del.txt'), 'delete me\n')
+gitRun(gitRoot, ['add', '.'])
+gitRun(gitRoot, ['commit', '-q', '-m', 'init'])
+writeFileSync(join(gitRoot, 'a.txt'), 'one changed\n')
+writeFileSync(join(gitRoot, 'new.txt'), 'untracked\n')
+execFileSync('git', ['-C', gitRoot, 'rm', '-q', 'del.txt'])
+gitRun(gitRoot, ['mv', 'b.txt', 'renamed.txt'])
+
+const gitStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(gitRoot)}`)
+const gitChanges = gitStatus.json?.changes ?? []
+const byGitPath = new Map(gitChanges.map((change) => [change.path, change]))
+check('git: status parses branch and the modified/untracked/deleted/renamed entries',
+  gitStatus.status === 200 && gitStatus.json?.repo === true && gitStatus.json?.branch === 'main'
+  && byGitPath.get('a.txt')?.kind === 'modified' && byGitPath.get('a.txt')?.staged === false
+  && byGitPath.get('new.txt')?.untracked === true && byGitPath.get('del.txt')?.kind === 'deleted'
+  && byGitPath.get('renamed.txt')?.kind === 'renamed' && byGitPath.get('renamed.txt')?.originalPath === 'b.txt',
+  JSON.stringify(gitChanges))
+const gitDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: gitRoot, path: 'a.txt' } })
+check('git: a working-tree diff contains a hunk and the changed lines',
+  gitDiff.status === 200 && gitDiff.json?.diff?.includes('@@') && gitDiff.json.diff.includes('-one')
+  && gitDiff.json.diff.includes('+one changed') && gitDiff.json.truncated === false,
+  JSON.stringify(gitDiff.json?.diff?.slice(0, 80)))
+const gitDiffOutside = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: gitRoot, path: '../outside.txt' } })
+check('git: a diff path escaping the workspace is 403', gitDiffOutside.status === 403, `${gitDiffOutside.status} ${gitDiffOutside.json?.error}`)
+const gitDiffMissing = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: gitRoot, path: 'no-such.txt' } })
+check('git: a diff for a missing file is 404', gitDiffMissing.status === 404, `${gitDiffMissing.status} ${gitDiffMissing.json?.error}`)
+const gitDiffGet = await call('/plugins/dsh-code-editor/git/diff')
+check('git: GET on a write endpoint is 405', gitDiffGet.status === 405, String(gitDiffGet.status))
+// Fold the staged rename/deletion from the fixture into a commit (index only, so the
+// unstaged a.txt edit stays around) and leave the later "nothing to commit" case empty.
+const gitLayoutCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: gitRoot, message: 'chore: layout' } })
+check('git: committing the staged rename/deletion empties the index', gitLayoutCommit.status === 200 && gitLayoutCommit.json?.committed === true)
+
+const gitStageRes = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: gitRoot, paths: ['a.txt'] } })
+const gitAfterStage = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(gitRoot)}`)
+const stagedA = (gitAfterStage.json?.changes ?? []).find((change) => change.path === 'a.txt')
+check('git: stage marks the file as staged and returns the path list',
+  gitStageRes.status === 200 && stagedA?.staged === true && JSON.stringify(gitStageRes.json?.staged) === JSON.stringify(['a.txt']),
+  JSON.stringify(stagedA))
+const gitStagedDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: gitRoot, path: 'a.txt', staged: true } })
+check('git: the staged diff shows the added line', gitStagedDiff.status === 200 && gitStagedDiff.json?.staged === true && gitStagedDiff.json.diff.includes('+one changed'))
+const gitUnstageRes = await call('/plugins/dsh-code-editor/git/unstage', { method: 'POST', body: { root: gitRoot, paths: ['a.txt'] } })
+const gitAfterUnstage = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(gitRoot)}`)
+const unstagedA = (gitAfterUnstage.json?.changes ?? []).find((change) => change.path === 'a.txt')
+check('git: unstage restores the unstaged state', gitUnstageRes.status === 200 && unstagedA?.staged === false && unstagedA?.unstaged === true, JSON.stringify(unstagedA))
+
+const gitDiscardRes = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: gitRoot, paths: ['a.txt'] } })
+check('git: discard restores a tracked modified file',
+  gitDiscardRes.status === 200 && readFileSync(join(gitRoot, 'a.txt'), 'utf8') === 'one\n')
+const gitDiscardUntracked = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: gitRoot, paths: ['new.txt'] } })
+check('git: discarding an untracked file is 400 discard-refused',
+  gitDiscardUntracked.status === 400 && gitDiscardUntracked.json?.error === 'discard-refused',
+  `${gitDiscardUntracked.status} ${gitDiscardUntracked.json?.error}`)
+const gitEmptyMessage = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: gitRoot, message: '   ' } })
+check('git: an empty commit message is 400 invalid-request',
+  gitEmptyMessage.status === 400 && gitEmptyMessage.json?.error === 'invalid-request', `${gitEmptyMessage.status} ${gitEmptyMessage.json?.error}`)
+const gitNothing = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: gitRoot, message: 'nothing' } })
+check('git: committing without staged changes is 400 nothing-to-commit',
+  gitNothing.status === 400 && gitNothing.json?.error === 'nothing-to-commit', `${gitNothing.status} ${gitNothing.json?.error}`)
+writeFileSync(join(gitRoot, 'a.txt'), 'one committed\n')
+await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: gitRoot, paths: ['a.txt'] } })
+const gitCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: gitRoot, message: 'feat: qa commit' } })
+check('git: a commit returns a summary and a short hash',
+  gitCommit.status === 200 && gitCommit.json?.committed === true
+  && gitCommit.json?.summary === 'feat: qa commit' && /^[0-9a-f]{7,}$/.test(gitCommit.json?.hash ?? ''),
+  JSON.stringify(gitCommit.json))
+const gitAfterCommit = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(gitRoot)}`)
+check('git: the committed file leaves the change list', !(gitAfterCommit.json?.changes ?? []).some((change) => change.path === 'a.txt'))
+
+/* ---- source control: tester4 independent real-repository matrix --------------- */
+// Local gap reporter: a requirement gap is printed but does not fail the suite.
+const gap39 = (label, condition, detail = '') => {
+  console.log(`${condition ? 'PASS' : 'GAP'}  ${label}${detail ? `  ${detail}` : ''}`)
+}
+const git39Run = (dir, args) => execFileSync('git', ['-C', dir, ...args], {
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+}).toString()
+const git39 = (dir, args) => {
+  try { return { code: 0, out: git39Run(dir, args) } } catch (error) {
+    return { code: error?.status ?? 1, out: `${error?.stdout ?? ''}${error?.stderr ?? ''}` }
+  }
+}
+const repo39 = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-'))
+git39Run(repo39, ['init', '-q', '-b', 'main'])
+git39Run(repo39, ['config', 'user.email', 'qa@example.com'])
+git39Run(repo39, ['config', 'user.name', 'QA'])
+writeFileSync(join(repo39, 'kept.txt'), 'base\n')
+writeFileSync(join(repo39, 'staged.txt'), 'base\n')
+writeFileSync(join(repo39, 'gone.txt'), 'gone\n')
+mkdirSync(join(repo39, 'sub'))
+writeFileSync(join(repo39, 'sub', 'inner.txt'), 'inner\n')
+git39Run(repo39, ['add', '.'])
+git39Run(repo39, ['commit', '-q', '-m', 'base'])
+
+// 1. A subdirectory workspace inside a larger repository: every git operation must be
+//    scoped to that subtree and speak root-relative paths (common monorepo usage).
+const repoSub = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-sub-'))
+git39Run(repoSub, ['init', '-q', '-b', 'main'])
+git39Run(repoSub, ['config', 'user.email', 'qa@example.com'])
+git39Run(repoSub, ['config', 'user.name', 'QA'])
+mkdirSync(join(repoSub, 'sub'))
+writeFileSync(join(repoSub, 'sub', 'inner.txt'), 'inner\n')
+writeFileSync(join(repoSub, 'sub', 'del.txt'), 'delete diff\n')
+writeFileSync(join(repoSub, 'kept.txt'), 'root base\n')
+git39Run(repoSub, ['add', '.'])
+git39Run(repoSub, ['commit', '-q', '-m', 'sub base'])
+const sub39 = join(repoSub, 'sub')
+writeFileSync(join(sub39, 'inner.txt'), 'inner changed\n')
+writeFileSync(join(repoSub, 'kept.txt'), 'root changed\n')
+const gitSubStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(sub39)}`)
+const gitSubPaths = (gitSubStatus.json?.changes ?? []).map((change) => change.path)
+check('git: a workspace opened at a repository subdirectory reports only root-relative subtree paths',
+  gitSubStatus.status === 200 && JSON.stringify(gitSubPaths) === JSON.stringify(['inner.txt']),
+  JSON.stringify(gitSubPaths))
+const gitSubDiff = await call('/plugins/dsh-code-editor/git/diff', {
+  method: 'POST', body: { root: sub39, path: 'inner.txt' },
+})
+check('git: a subdirectory workspace diff resolves its own file when given a root-relative path',
+  gitSubDiff.status === 200 && gitSubDiff.json?.diff?.includes('+inner changed'),
+  `${gitSubDiff.status} ${gitSubDiff.json?.error ?? ''}`)
+const gitSubStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: sub39, paths: ['inner.txt'] } })
+const gitSubStaged = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(sub39)}`)
+const gitSubStagedRow = (gitSubStaged.json?.changes ?? []).find((change) => change.path === 'inner.txt')
+const gitRepoRootAfterSubStage = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repoSub)}`)
+const gitRootKept = (gitRepoRootAfterSubStage.json?.changes ?? []).find((change) => change.path === 'kept.txt')
+check('git: staging in a subdirectory workspace stages only the subtree file and leaves the repository root alone',
+  gitSubStage.status === 200 && gitSubStagedRow?.staged === true
+  && gitRootKept?.staged === false && readFileSync(join(repoSub, 'kept.txt'), 'utf8') === 'root changed\n',
+  JSON.stringify({ staged: gitSubStagedRow?.staged, rootKeptStaged: gitRootKept?.staged }))
+const gitSubUnstage = await call('/plugins/dsh-code-editor/git/unstage', { method: 'POST', body: { root: sub39, paths: ['inner.txt'] } })
+const gitSubUnstaged = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(sub39)}`)
+check('git: unstaging from a subdirectory workspace restores the unstaged state there',
+  gitSubUnstage.status === 200
+  && (gitSubUnstaged.json?.changes ?? []).find((change) => change.path === 'inner.txt')?.staged === false)
+const gitSubDiscard = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: sub39, paths: ['inner.txt'] } })
+check('git: discarding in a subdirectory workspace restores only that subtree file',
+  gitSubDiscard.status === 200 && readFileSync(join(sub39, 'inner.txt'), 'utf8') === 'inner\n'
+  && readFileSync(join(repoSub, 'kept.txt'), 'utf8') === 'root changed\n')
+writeFileSync(join(sub39, 'inner.txt'), 'committed from sub\n')
+await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: sub39, paths: ['inner.txt'] } })
+const gitSubCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: sub39, message: 'sub commit' } })
+const gitSubAfterCommit = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(sub39)}`)
+const gitRootAfterSubCommit = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repoSub)}`)
+check('git: a commit from a subdirectory workspace leaves the repository-root change uncommitted',
+  gitSubCommit.status === 200 && gitSubCommit.json?.committed === true
+  && (gitSubAfterCommit.json?.changes ?? []).length === 0
+  && (gitRootAfterSubCommit.json?.changes ?? []).some((change) => change.path === 'kept.txt' && change.kind === 'modified'),
+  JSON.stringify({ sub: gitSubAfterCommit.json?.changes, root: (gitRootAfterSubCommit.json?.changes ?? []).map((change) => change.path) }))
+writeFileSync(join(sub39, 'second.txt'), 'second\n')
+git39Run(repoSub, ['checkout', '-q', '--', 'kept.txt'])
+writeFileSync(join(repoSub, 'kept.txt'), 'root changed again\n')
+const gitSubStageAll = await call('/plugins/dsh-code-editor/git/commit', {
+  method: 'POST', body: { root: sub39, message: 'sub stage all', stageAll: true },
+})
+const gitRootAfterStageAll = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repoSub)}`)
+check('git: a stage-all commit from a subdirectory workspace does not stage the repository root',
+  gitSubStageAll.status === 200 && gitSubStageAll.json?.committed === true
+  && (gitRootAfterStageAll.json?.changes ?? []).some((change) => change.path === 'kept.txt'),
+  JSON.stringify((gitRootAfterStageAll.json?.changes ?? []).map((change) => change.path)))
+const gitSubEscapeStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: sub39, paths: ['../kept.txt'] } })
+const gitSubEscapeDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: sub39, path: '../kept.txt' } })
+const gitSubEscapeDiscard = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: sub39, paths: ['../kept.txt'] } })
+check('git: a subdirectory workspace still refuses paths that climb to the repository root',
+  gitSubEscapeStage.status === 403 && gitSubEscapeDiff.status === 403 && gitSubEscapeDiscard.status === 403,
+  `${gitSubEscapeStage.status}/${gitSubEscapeDiff.status}/${gitSubEscapeDiscard.status}`)
+// A staged rename inside the subtree keeps the original path once un-prefixed.
+git39Run(sub39, ['mv', 'inner.txt', 'renamed.txt'])
+const gitSubRename = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(sub39)}`)
+const gitSubRenameRow = (gitSubRename.json?.changes ?? []).find((change) => change.path === 'renamed.txt')
+check('git: a subtree rename reports the root-relative new path and the un-prefixed original path',
+  gitSubRenameRow?.kind === 'renamed' && gitSubRenameRow?.originalPath === 'inner.txt',
+  JSON.stringify(gitSubRenameRow))
+// Deleting a tracked file yields a real deletion diff (D-3 fix).
+git39Run(sub39, ['reset', '-q', 'HEAD'])
+git39Run(sub39, ['checkout', '-q', '--', '.'])
+writeFileSync(join(sub39, 'del.txt'), 'delete diff\n')
+unlinkSync(join(sub39, 'del.txt'))
+const gitSubDeletedDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: sub39, path: 'del.txt' } })
+check('git: a deleted tracked file has a worktree diff with a hunk and removed lines',
+  gitSubDeletedDiff.status === 200 && gitSubDeletedDiff.json?.diff?.includes('@@')
+  && gitSubDeletedDiff.json.diff.includes('-delete diff'),
+  `${gitSubDeletedDiff.status} ${JSON.stringify((gitSubDeletedDiff.json?.diff ?? '').slice(0, 80))}`)
+await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: sub39, paths: ['del.txt'] } })
+const gitSubMissingDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: sub39, path: 'nope.txt' } })
+check('git: a missing path with no diff is still 404', gitSubMissingDiff.status === 404,
+  String(gitSubMissingDiff.status))
+
+// 2. Chinese and spaced file names survive status, stage, staged diff and commit.
+writeFileSync(join(repo39, '中文 文件.txt'), 'hello\n')
+const gitCnStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repo39)}`)
+const gitCnChange = (gitCnStatus.json?.changes ?? []).find((change) => change.path === '中文 文件.txt')
+check('git: a Chinese/spaced file name appears verbatim in the status list',
+  gitCnChange?.untracked === true && gitCnChange?.kind === 'untracked', JSON.stringify(gitCnChange))
+const gitCnStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: repo39, paths: ['中文 文件.txt'] } })
+const gitCnDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: repo39, path: '中文 文件.txt', staged: true } })
+check('git: a Chinese/spaced file can be staged and diffed',
+  gitCnStage.status === 200 && gitCnDiff.status === 200 && gitCnDiff.json?.diff?.includes('+hello'),
+  `${gitCnStage.status}/${gitCnDiff.status}`)
+
+// 3. Delete staged in the index by a plain rm: deleted rows, deleted diffs and discard.
+writeFileSync(join(repo39, 'gone.txt'), 'gone\n')
+git39Run(repo39, ['rm', '-q', 'gone.txt'])
+const gitDelStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repo39)}`)
+const gitDelChange = (gitDelStatus.json?.changes ?? []).find((change) => change.path === 'gone.txt')
+check('git: a staged deletion is reported as deleted/staged',
+  gitDelChange?.kind === 'deleted' && gitDelChange?.staged === true, JSON.stringify(gitDelChange))
+const gitDelDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: repo39, path: 'gone.txt', staged: true } })
+check('git: a staged deletion diff renders a hunk and the removed file content',
+  gitDelDiff.status === 200 && gitDelDiff.json?.diff?.includes('@@')
+  && gitDelDiff.json.diff.includes('-gone'),
+  `${gitDelDiff.status} ${JSON.stringify((gitDelDiff.json?.diff ?? '').slice(0, 60))}`)
+
+// 4. Discard rules: staged files are refused, batches are all-or-nothing.
+writeFileSync(join(repo39, 'staged.txt'), 'staged change\n')
+git39Run(repo39, ['add', 'staged.txt'])
+const gitStagedDiscard = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: repo39, paths: ['staged.txt'] } })
+check('git: discarding a staged file is 400 discard-refused',
+  gitStagedDiscard.status === 400 && gitStagedDiscard.json?.error === 'discard-refused',
+  `${gitStagedDiscard.status} ${gitStagedDiscard.json?.error}`)
+writeFileSync(join(repo39, 'kept.txt'), 'kept unstaged change\n')
+writeFileSync(join(repo39, 'untracked39.txt'), 'u\n')
+const gitMixedDiscard = await call('/plugins/dsh-code-editor/git/discard', {
+  method: 'POST', body: { root: repo39, paths: ['kept.txt', 'untracked39.txt'] },
+})
+let gitKeptAfterMixed = readFileSync(join(repo39, 'kept.txt'), 'utf8')
+check('git: a discard batch with an untracked entry is refused without touching the tracked file',
+  gitMixedDiscard.status === 400 && gitMixedDiscard.json?.error === 'discard-refused'
+  && gitKeptAfterMixed === 'kept unstaged change\n',
+  `${gitMixedDiscard.status} ${JSON.stringify(gitKeptAfterMixed)}`)
+const gitMixedStage = await call('/plugins/dsh-code-editor/git/stage', {
+  method: 'POST', body: { root: repo39, paths: ['kept.txt', '../outside.txt'] },
+})
+const gitAfterMixedStage = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repo39)}`)
+const gitKeptStageState = (gitAfterMixedStage.json?.changes ?? []).find((change) => change.path === 'kept.txt')
+check('git: a stage batch with an escaping path is refused before git runs (no side effect)',
+  gitMixedStage.status === 403 && gitKeptStageState?.staged === false,
+  `${gitMixedStage.status} ${JSON.stringify(gitKeptStageState)}`)
+const gitAbsoluteStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: repo39, paths: [join(repo39, 'kept.txt')] } })
+check('git: an absolute stage path is 400 invalid-request', gitAbsoluteStage.status === 400 && gitAbsoluteStage.json?.error === 'invalid-request',
+  `${gitAbsoluteStage.status} ${gitAbsoluteStage.json?.error}`)
+const gitEmptyPaths = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: repo39, paths: [] } })
+check('git: an empty path list is 400 invalid-request', gitEmptyPaths.status === 400 && gitEmptyPaths.json?.error === 'invalid-request')
+
+// 5. Working-tree diff truncation.
+writeFileSync(join(repo39, 'big.txt'), `${Array.from({ length: 8000 }, (_, i) => `line ${i}`).join('\n')}\n`)
+git39Run(repo39, ['add', 'big.txt'])
+git39Run(repo39, ['commit', '-q', '-m', 'big base'])
+writeFileSync(join(repo39, 'big.txt'), `${Array.from({ length: 8000 }, (_, i) => `line ${i} changed`).join('\n')}\n`)
+const gitBigDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: repo39, path: 'big.txt' } })
+check('git: a large diff is truncated with the truncated flag',
+  gitBigDiff.status === 200 && gitBigDiff.json?.truncated === true
+  && typeof gitBigDiff.json?.diff === 'string' && gitBigDiff.json.diff.length <= 200 * 1024
+  && gitBigDiff.json.diff.length > 150 * 1024,
+  `${gitBigDiff.status} truncated=${gitBigDiff.json?.truncated} len=${gitBigDiff.json?.diff?.length}`)
+
+// 6. Commit: identity missing, message limits, stageAll.
+const repo39Id = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-id-'))
+git39Run(repo39Id, ['init', '-q', '-b', 'main'])
+writeFileSync(join(repo39Id, 'id.txt'), 'id\n')
+git39Run(repo39Id, ['add', 'id.txt'])
+const git39EmptyConfig = join(repo39Id, 'empty-gitconfig')
+writeFileSync(git39EmptyConfig, '')
+const git39EnvSaved = {
+  GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+  GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+}
+process.env.GIT_CONFIG_GLOBAL = git39EmptyConfig
+process.env.GIT_CONFIG_NOSYSTEM = '1'
+const gitIdentity = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: repo39Id, message: 'identity?' } })
+for (const [key, value] of Object.entries(git39EnvSaved)) {
+  if (value === undefined) delete process.env[key]
+  else process.env[key] = value
+}
+check('git: a missing user identity is 400 identity-missing',
+  gitIdentity.status === 400 && gitIdentity.json?.error === 'identity-missing',
+  `${gitIdentity.status} ${gitIdentity.json?.error ?? gitIdentity.json?.message}`)
+const gitLongMessage = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: repo39, message: 'x'.repeat(5001) } })
+check('git: an over-long commit message is 400 invalid-request', gitLongMessage.status === 400 && gitLongMessage.json?.error === 'invalid-request')
+writeFileSync(join(repo39, 'stageall.txt'), 'all\n')
+const gitStageAllCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: repo39, message: 'stage all commit', stageAll: true } })
+check('git: a stageAll commit includes untracked files and returns a hash',
+  gitStageAllCommit.status === 200 && gitStageAllCommit.json?.committed === true
+  && /^[0-9a-f]{7,}$/.test(gitStageAllCommit.json?.hash ?? ''),
+  JSON.stringify(gitStageAllCommit.json))
+
+// 7. ahead/behind against a local bare remote (no network).
+const bare39 = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-bare-'))
+git39Run(bare39, ['init', '-q', '--bare', '-b', 'main'])
+const repo39Remote = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-remote-'))
+git39Run(repo39Remote, ['init', '-q', '-b', 'main'])
+git39Run(repo39Remote, ['config', 'user.email', 'qa@example.com'])
+git39Run(repo39Remote, ['config', 'user.name', 'QA'])
+writeFileSync(join(repo39Remote, 'r.txt'), 'r\n')
+git39Run(repo39Remote, ['add', '.'])
+git39Run(repo39Remote, ['commit', '-q', '-m', 'r base'])
+git39Run(repo39Remote, ['remote', 'add', 'origin', bare39])
+git39Run(repo39Remote, ['push', '-q', '-u', 'origin', 'main'])
+writeFileSync(join(repo39Remote, 'r2.txt'), 'r2\n')
+git39Run(repo39Remote, ['add', '.'])
+git39Run(repo39Remote, ['commit', '-q', '-m', 'ahead one'])
+const gitAheadStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repo39Remote)}`)
+check('git: a local bare remote yields the branch and ahead counters',
+  gitAheadStatus.status === 200 && gitAheadStatus.json?.branch === 'main'
+  && gitAheadStatus.json?.ahead === 1 && gitAheadStatus.json?.behind === 0,
+  JSON.stringify({ branch: gitAheadStatus.json?.branch, ahead: gitAheadStatus.json?.ahead, behind: gitAheadStatus.json?.behind }))
+
+// 8. A merge conflict is classified as conflicted.
+const repo39Conflict = mkdtempSync(join(tmpdir(), 'dsh-ce-git39-conflict-'))
+git39Run(repo39Conflict, ['init', '-q', '-b', 'main'])
+git39Run(repo39Conflict, ['config', 'user.email', 'qa@example.com'])
+git39Run(repo39Conflict, ['config', 'user.name', 'QA'])
+writeFileSync(join(repo39Conflict, 'f.txt'), 'base\n')
+git39Run(repo39Conflict, ['add', '.'])
+git39Run(repo39Conflict, ['commit', '-q', '-m', 'base'])
+git39Run(repo39Conflict, ['checkout', '-q', '-b', 'feature'])
+writeFileSync(join(repo39Conflict, 'f.txt'), 'feature\n')
+git39Run(repo39Conflict, ['commit', '-q', '-am', 'feature'])
+git39Run(repo39Conflict, ['checkout', '-q', 'main'])
+writeFileSync(join(repo39Conflict, 'f.txt'), 'main\n')
+git39Run(repo39Conflict, ['commit', '-q', '-am', 'main'])
+git39(repo39Conflict, ['merge', 'feature'])
+const gitConflictStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(repo39Conflict)}`)
+const gitConflictChange = (gitConflictStatus.json?.changes ?? []).find((change) => change.path === 'f.txt')
+check('git: a merge conflict is classified as conflicted',
+  gitConflictStatus.status === 200 && gitConflictChange?.kind === 'conflicted'
+  && gitConflictChange?.untracked === false,
+  JSON.stringify(gitConflictChange))
+writeFileSync(join(repo39Conflict, 'f.txt'), 'resolved\n')
+git39Run(repo39Conflict, ['add', 'f.txt'])
+const gitConflictCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: repo39Conflict, message: 'resolve conflict' } })
+check('git: staging the resolution allows the merge resolution commit',
+  gitConflictCommit.status === 200 && gitConflictCommit.json?.committed === true, JSON.stringify(gitConflictCommit.json))
+
+// 9. Status endpoint method rules on a repository root.
+const gitStatusPost = await call('/plugins/dsh-code-editor/git/status', { method: 'POST', body: { root: repo39 } })
+check('git: POST on the status endpoint is 405 with allow GET', gitStatusPost.status === 405, String(gitStatusPost.status))
+
+/* ---- source control: D-1 subdirectory matrix and D-3 deleted-file diff -------- */
+const d1Repo = mkdtempSync(join(tmpdir(), 'dsh-ce-git-d1-'))
+mkdirSync(join(d1Repo, 'sub'), { recursive: true })
+const d1Run = (args) => execFileSync('git', ['-C', d1Repo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+d1Run(['init', '-q', '-b', 'main'])
+d1Run(['config', 'user.email', 'qa@example.com'])
+d1Run(['config', 'user.name', 'QA'])
+writeFileSync(join(d1Repo, 'sub', 'inner.txt'), 'inner\n')
+writeFileSync(join(d1Repo, 'kept.txt'), 'kept\n')
+writeFileSync(join(d1Repo, 'sub', 'gone.txt'), 'gone\n')
+d1Run(['add', '.'])
+d1Run(['commit', '-q', '-m', 'base'])
+const d1Sub = join(d1Repo, 'sub')
+writeFileSync(join(d1Sub, 'inner.txt'), 'inner changed\n')
+writeFileSync(join(d1Repo, 'kept.txt'), 'outside changed\n')
+const d1Status = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(d1Sub)}`)
+const d1Paths = (d1Status.json?.changes ?? []).map((change) => change.path)
+check('git D-1: a subdirectory workspace lists only root-relative files inside it',
+  d1Status.status === 200 && JSON.stringify(d1Paths) === JSON.stringify(['inner.txt']), JSON.stringify(d1Paths))
+const d1Diff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: d1Sub, path: 'inner.txt' } })
+check('git D-1: diff in a subdirectory workspace resolves the prefixed repo path',
+  d1Diff.status === 200 && d1Diff.json?.diff?.includes('+inner changed'), `${d1Diff.status} ${d1Diff.json?.error ?? ''}`)
+const d1Outside = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: d1Sub, path: '../kept.txt' } })
+check('git D-1: ../ in a subdirectory workspace is still 403', d1Outside.status === 403, `${d1Outside.status} ${d1Outside.json?.error}`)
+const d1Stage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: d1Sub, paths: ['inner.txt'] } })
+const d1StatusStaged = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(d1Sub)}`)
+const d1AfterStage = (d1StatusStaged.json?.changes ?? []).find((change) => change.path === 'inner.txt')
+check('git D-1: stage works on the subdirectory file', d1Stage.status === 200 && d1AfterStage?.staged === true, JSON.stringify(d1AfterStage))
+const d1Unstage = await call('/plugins/dsh-code-editor/git/unstage', { method: 'POST', body: { root: d1Sub, paths: ['inner.txt'] } })
+const d1StatusUnstaged = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(d1Sub)}`)
+check('git D-1: unstage works on the subdirectory file',
+  d1Unstage.status === 200 && (d1StatusUnstaged.json?.changes ?? []).find((change) => change.path === 'inner.txt')?.staged === false)
+const d1Discard = await call('/plugins/dsh-code-editor/git/discard', { method: 'POST', body: { root: d1Sub, paths: ['inner.txt'] } })
+check('git D-1: discard restores the subdirectory file',
+  d1Discard.status === 200 && readFileSync(join(d1Sub, 'inner.txt'), 'utf8') === 'inner\n')
+writeFileSync(join(d1Sub, 'inner.txt'), 'inner commit\n')
+await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: d1Sub, paths: ['inner.txt'] } })
+const d1Commit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: d1Sub, message: 'feat: d1 sub' } })
+const d1SuperStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(d1Repo)}`)
+const d1SuperChanges = (d1SuperStatus.json?.changes ?? []).map((change) => `${change.path}:${change.staged}`)
+check('git D-1: commit from a subdirectory leaves repository-root files untouched',
+  d1Commit.status === 200 && !d1SuperChanges.includes('sub/inner.txt:true')
+  && d1SuperChanges.includes('kept.txt:false'), JSON.stringify(d1SuperChanges))
+const d1OutsideStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: d1Sub, paths: ['../kept.txt'] } })
+check('git D-1: staging a path outside the subdirectory workspace is 403', d1OutsideStage.status === 403, `${d1OutsideStage.status} ${d1OutsideStage.json?.error}`)
+
+// D-3: tracked-but-deleted file diff.
+unlinkSync(join(d1Sub, 'gone.txt'))
+const d1GoneDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: d1Sub, path: 'gone.txt' } })
+check('git D-3: a deleted tracked file returns its deletion diff instead of 404',
+  d1GoneDiff.status === 200 && d1GoneDiff.json?.diff?.includes('@@')
+  && d1GoneDiff.json.diff.includes('-gone') && d1GoneDiff.json.diff.includes('deleted file mode'),
+  `${d1GoneDiff.status} ${JSON.stringify(d1GoneDiff.json?.diff?.slice(0, 60))}`)
+const d1MissingDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: d1Sub, path: 'never-tracked.txt' } })
+check('git D-3: a missing untracked path with no diff stays 404',
+  d1MissingDiff.status === 404 && d1MissingDiff.json?.error === 'not-found', `${d1MissingDiff.status} ${d1MissingDiff.json?.error}`)
 
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))
