@@ -128,12 +128,15 @@ const ENVS = [
   { path: 'D:/software/anaconda3/envs/demo/python.exe', version: '3.10.14', kind: 'conda', scope: 'env', label: 'demo', detail: 'D:/software/anaconda3/envs/demo' },
   { path: 'C:/Users/x/AppData/Roaming/uv/python/cpython-3.13.4/python.exe', version: '3.13.4', kind: 'uv', scope: 'install', label: 'cpython-3.13.4', detail: 'C:/Users/x/AppData/Roaming/uv/python/cpython-3.13.4' },
 ]
+const TRASH_ENTRIES = []
+let trashStub = null
+
 globalThis.fetch = async (url, options = {}) => {
   const parsed = new URL(url, 'http://127.0.0.1:57573/')
   const path = parsed.pathname
   const params = parsed.searchParams
   const body = options.body ? JSON.parse(options.body) : null
-  calls.push({ path, root: params.get('root'), file: params.get('path'), q: params.get('q'), body })
+  calls.push({ path, root: params.get('root'), file: params.get('path'), q: params.get('q'), grep: params.get('grep'), limit: params.get('limit'), offset: params.get('offset'), body })
   if (path.endsWith('/tree')) {
     // A deliberately invalid root mirrors the Host's 400 invalid-root response.
     if (params.get('root') === '/bad/root') {
@@ -488,9 +491,10 @@ globalThis.fetch = async (url, options = {}) => {
         'index 1111111..2222222 100644',
         '--- a/module.py',
         '+++ b/module.py',
-        '@@ -1,2 +1,2 @@',
+        '@@ -1,2 +1,3 @@',
         '-old line',
         '+new line',
+        '+extra two',
         ' same line',
         '@@ -20,2 +20,2 @@',
         '-old tail',
@@ -657,6 +661,62 @@ globalThis.fetch = async (url, options = {}) => {
       delete MTIMES[from]
     }
     const payload = { root: params.get('root') ?? '', path: to, from }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/trash/list')) {
+    const payload = { root: params.get('root') ?? '', entries: TRASH_ENTRIES.slice() }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/trash') && (options.method ?? 'GET') === 'GET') {
+    const payload = { root: params.get('root') ?? '', entries: TRASH_ENTRIES.slice() }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/trash')) {
+    const target = typeof body?.path === 'string' ? body.path : ''
+    const parent = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : ''
+    if (TREE[parent] !== undefined) TREE[parent].entries = TREE[parent].entries.filter((entry) => entry.path !== target)
+    delete TREE[target]
+    delete FILES[target]
+    const entry = {
+      id: `${Date.now()}-${target.split('/').pop()}`,
+      name: target.split('/').pop(),
+      originalPath: target,
+      deletedAt: new Date().toISOString(),
+      kind: 'file',
+    }
+    TRASH_ENTRIES.push(entry)
+    const payload = { root: params.get('root') ?? '', trashed: true, id: entry.id, originalPath: target, trashPath: `.ce-trash/${entry.id}` }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/trash/restore')) {
+    if (trashStub?.restoreConflict === true) {
+      const failure = { error: 'conflict', message: 'already exists' }
+      return { ok: false, status: 409, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const id = typeof body?.id === 'string' ? body.id : ''
+    const found = TRASH_ENTRIES.find((entry) => entry.id === id)
+    if (found !== undefined) {
+      TRASH_ENTRIES.splice(TRASH_ENTRIES.indexOf(found), 1)
+      FILES[found.originalPath] = 'restored\n'
+      TREE['']?.entries?.push({ name: found.name, path: found.originalPath, kind: 'file' })
+    }
+    const payload = { root: params.get('root') ?? '', restored: true, path: found?.originalPath ?? '' }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/trash/purge')) {
+    const id = typeof body?.id === 'string' ? body.id : ''
+    let purged = 0
+    if (id === '') {
+      purged = TRASH_ENTRIES.length
+      TRASH_ENTRIES.length = 0
+    } else {
+      const index = TRASH_ENTRIES.findIndex((entry) => entry.id === id)
+      if (index >= 0) {
+        TRASH_ENTRIES.splice(index, 1)
+        purged = 1
+      }
+    }
+    const payload = { root: params.get('root') ?? '', purged }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/delete')) {
@@ -1568,29 +1628,28 @@ opsTree = await paint()
 confirmAnswers.push(true)
 actionButton(opsTree, 'delete_me.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 opsTree = await paint()
-const deleteCall = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'delete_me.txt').pop()
+const deleteCall = calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'delete_me.txt').pop()
 check('tree: delete asks for confirmation first', confirmCalls.some((message) => String(message).includes('delete_me.txt')), confirmCalls.join('|'))
-check('tree: delete posts /delete without recursive', deleteCall?.body?.recursive === false, JSON.stringify(deleteCall?.body ?? null))
+check('tree: delete posts /trash instead of a permanent delete', deleteCall?.body?.path === 'delete_me.txt' && deleteCall?.body?.recursive === undefined, JSON.stringify(deleteCall?.body ?? null))
 check('tree: deleting a file closes its tab',
   find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'delete_me.txt').length === 0,
   find(opsTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((element) => element.props.title).join(','))
 check('tree: the deleted entry disappears from the tree', nodeByTitle(opsTree, 'delete_me.txt') === undefined)
 
-confirmAnswers.push(true, true)
+confirmAnswers.push(true)
 actionButton(opsTree, 'nonempty', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 opsTree = await paint()
-const recursiveCalls = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'nonempty')
-check('tree: a non-empty folder asks a second time and retries recursively',
-  recursiveCalls.length === 2 && recursiveCalls[0].body.recursive === false && recursiveCalls[1].body.recursive === true,
-  JSON.stringify(recursiveCalls.map((call) => call.body)))
+const recursiveCalls = calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'nonempty')
+check('tree: a non-empty folder is moved to the recycle bin in one request',
+  recursiveCalls.length === 1, JSON.stringify(recursiveCalls.map((call) => call.body)))
 
-const deletesBeforeCancel = calls.filter((call) => call.path.endsWith('/delete')).length
+const deletesBeforeCancel = calls.filter((call) => call.path.endsWith('/trash')).length
 confirmAnswers.push(false)
 actionButton(opsTree, 'README.md', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 opsTree = await paint()
 check('tree: cancelling the delete confirmation never calls the host',
-  calls.filter((call) => call.path.endsWith('/delete')).length === deletesBeforeCancel
-  && nodeByTitle(opsTree, 'README.md') !== undefined, String(calls.filter((call) => call.path.endsWith('/delete')).length))
+  calls.filter((call) => call.path.endsWith('/trash')).length === deletesBeforeCancel
+  && nodeByTitle(opsTree, 'README.md') !== undefined, String(calls.filter((call) => call.path.endsWith('/trash')).length))
 
 /* ---- in-file find and replace (Ctrl/Cmd+F) ---------------------------------- */
 nodeByTitle(opsTree, 'find.txt')?.props?.onClick?.()
@@ -1881,24 +1940,24 @@ check('adversarial: confirming the unchanged name sends no rename request',
   calls.filter((call) => call.path.endsWith('/rename')).length === renamesBeforeSame,
   `${renamesBeforeSame} -> ${calls.filter((call) => call.path.endsWith('/rename')).length}`)
 
-// 4. Declining the recursive confirmation must stop after the first attempt.
-confirmAnswers.push(true, false)
+// 4. Declining the recycle-bin confirmation sends no request.
+confirmAnswers.push(false)
 actionButton(edgeTree, 'nonempty2', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 edgeTree = await paint()
-const declinedDeletes = calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'nonempty2')
-check('adversarial: declining the recursive confirm sends only the first delete',
-  declinedDeletes.length === 1 && declinedDeletes[0].body.recursive === false, JSON.stringify(declinedDeletes.map((call) => call.body)))
-check('adversarial: declining the recursive confirm keeps the folder row',
+const declinedDeletes = calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'nonempty2')
+check('adversarial: declining the recycle-bin confirm sends no request',
+  declinedDeletes.length === 0, JSON.stringify(declinedDeletes.map((call) => call.body)))
+check('adversarial: declining the recycle-bin confirm keeps the folder row',
   nodeByTitle(edgeTree, 'nonempty2') !== undefined)
 
-// 5. Deleting a folder closes every tab that lived under it, without a retry.
+// 5. Deleting a folder moves it to the recycle bin and closes every tab under it.
 confirmAnswers.push(true)
 actionButton(edgeTree, 'src_renamed', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 edgeTree = await paint()
 check('adversarial: deleting a folder closes every tab under it',
   !edgeTabTitles().some((title) => title.startsWith('src_renamed/')), edgeTabTitles().join(','))
-check('adversarial: the folder delete needed no recursive retry',
-  calls.filter((call) => call.path.endsWith('/delete') && call.body?.path === 'src_renamed').length === 1)
+check('adversarial: the folder move needed no recursive retry',
+  calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'src_renamed').length === 1)
 
 // 6. Non-overlapping matches: "aa" in "aaaa aa" is 3 positions, not 4.
 nodeByTitle(edgeTree, 'overlap.txt')?.props?.onClick?.()
@@ -2149,8 +2208,8 @@ check('dialog: the rename dialog posts dirname + the new basename', renameCount(
   && dialogRename?.body?.from === 'docs_from_header/notes.txt' && dialogRename?.body?.to === 'docs_from_header/notes2.txt',
   JSON.stringify(dialogRename?.body ?? null))
 
-// F. Delete opens a confirm dialog; cancel keeps the file, confirm deletes it.
-const deleteCount = () => calls.filter((call) => call.path.endsWith('/delete')).length
+// F. Delete opens a confirm dialog; cancel keeps the file, confirm trashes it.
+const deleteCount = () => calls.filter((call) => call.path.endsWith('/trash')).length
 const deletesBeforeDialog = deleteCount()
 actionButton(dTree, 'docs_from_header/notes2.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 dTree = await paintRaw()
@@ -2158,14 +2217,14 @@ check('dialog: delete opens a confirm dialog that names the path',
   dialogNode(dTree)?.props?.['data-kind'] === 'confirm' && labelOf(dialogNode(dTree)).includes('notes2.txt'), labelOf(dialogNode(dTree)))
 dialogButtonNode(dTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
 dTree = await paintRaw()
-check('dialog: cancelling the delete confirm never calls /delete',
+check('dialog: cancelling the delete confirm never calls /trash',
   deleteCount() === deletesBeforeDialog && nodeByTitle(dTree, 'docs_from_header/notes2.txt') !== undefined, String(deleteCount()))
 actionButton(dTree, 'docs_from_header/notes2.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
 dTree = await paintRaw()
 dialogButtonNode(dTree, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
 dTree = await paintRaw()
 dTree = await paintRaw()
-check('dialog: confirming the delete posts /delete and removes the row',
+check('dialog: confirming the delete moves the row to the recycle bin',
   deleteCount() === deletesBeforeDialog + 1 && nodeByTitle(dTree, 'docs_from_header/notes2.txt') === undefined, String(deleteCount()))
 
 // G. Panel shortcuts stay inert while a dialog is open.
@@ -5031,8 +5090,9 @@ check('file mention: a very long path is passed through without truncation',
 // A POSIX path can contain a double quote; Windows file names cannot. The current
 // helper wraps it in quotes without escaping the inner quote (recorded as O-1).
 const rev29QuotedPath = 'a"b.py'
-gap('file mention: a path containing a double quote is quoted without an ambiguous inner quote (POSIX edge)',
-  !/^@"[^"]*"[^"]*"$/.test(rev29Format(rev29QuotedPath)), JSON.stringify(rev29Format(rev29QuotedPath)))
+check('file mention: a path containing a double quote avoids the ambiguous quoted form',
+  rev29Format(rev29QuotedPath) === `@${rev29QuotedPath}`
+  && !/^@"[^"]*"[^"]*"$/.test(rev29Format(rev29QuotedPath)), JSON.stringify(rev29Format(rev29QuotedPath)))
 
 // Menu item order: the new item directly follows copy-as-chat-reference, separators unchanged.
 await rev29OpenMenu('module.py')
@@ -7419,6 +7479,383 @@ check('git history: a first-page failure still shows the full error state',
 gitStub = null
 dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
 gitTree = await paint()
+
+/* ---- task-47: special-path mention fallback, history search, line staging --- */
+FILES['a"b.py'] = 'print(2)\n'
+props.inputActions = fileChatActions
+fileChatActions.fail = false
+dispatchKey(fileChatTree, { key: 'p', ctrlKey: true, preventDefault() {} })
+fileChatTree = await paint()
+find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-quick-input'))[0]?.props?.onChange?.({ target: { value: 'a"b' } })
+fileChatTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 180))
+fileChatTree = await paint()
+find(fileChatTree, (element) => classIncludes(element, 'dsh-ce-quick-row'))
+  .find((row) => labelOf(row).includes('a"b.py'))?.props?.onClick?.()
+fileChatTree = await paint()
+fileChatTree = await paint()
+await openFileChatMenu('a"b.py')
+const mentionSpecialInserts = fileChatActions.inserts.length
+const mentionSpecialCopied = copiedTexts.length
+await clickFileChatRow('将文件添加到对话')
+check('file mention: a double-quote path copies the bare mention instead of inserting it',
+  fileChatActions.inserts.length === mentionSpecialInserts
+  && copiedTexts.length === mentionSpecialCopied + 1
+  && copiedTexts[copiedTexts.length - 1] === '@a"b.py'
+  && labelOf(fileChatTree).includes('路径含特殊字符，已复制，请手动粘贴'),
+  JSON.stringify({ copied: copiedTexts[copiedTexts.length - 1], tail: labelOf(fileChatTree).slice(-80) }))
+props.inputActions = quoteActions
+fileChatTree = await paint()
+
+// History search: debounce, host grep parameter, local hash filter, clearing.
+gitStub = null
+for (let attempt = 0; attempt < 4 && gitPanelNode() !== undefined; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  gitTree = await paint()
+}
+await openGitPanel()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const historySearchInput = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-search'))[0]
+const lastLogCall = () => calls.filter((call) => call.path.endsWith('/git/log')).pop()
+historySearchInput()?.props?.onChange?.({ target: { value: 'today commit one' } })
+gitTree = await paint()
+const historyLogBeforeDebounce = calls.filter((call) => call.path.endsWith('/git/log')).length
+check('git search: typing in the history search does not fetch immediately',
+  calls.filter((call) => call.path.endsWith('/git/log')).length === historyLogBeforeDebounce)
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+gitTree = await paint()
+gitTree = await paint()
+check('git search: the debounced search sends grep from offset 0 and shows the matching commit',
+  lastLogCall()?.grep === 'today commit one' && String(lastLogCall()?.offset) === '0'
+  && gitLogCommit('a'.repeat(40)) !== undefined && gitLogCommit('b'.repeat(40)) === undefined,
+  JSON.stringify({ grep: lastLogCall()?.grep, offset: lastLogCall()?.offset }))
+historySearchInput()?.props?.onChange?.({ target: { value: 'aaaaaaa' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+gitTree = await paint()
+gitTree = await paint()
+check('git search: a local shortHash filter narrows the loaded commits',
+  lastLogCall()?.grep === 'aaaaaaa' && gitLogCommit('a'.repeat(40)) !== undefined
+  && gitLogCommit('b'.repeat(40)) === undefined, JSON.stringify(lastLogCall() ?? null))
+gitLogCommit('a'.repeat(40))?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+historySearchInput()?.props?.onChange?.({ target: { value: 'zzzz-no-match' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+gitTree = await paint()
+gitTree = await paint()
+check('git search: no local or host match shows the search empty state',
+  labelOf(gitTree).includes('没有匹配的提交'))
+historySearchInput()?.props?.onChange?.({ target: { value: '' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+gitTree = await paint()
+gitTree = await paint()
+check('git search: clearing the search restores the full list and clears the expanded commit',
+  (lastLogCall()?.grep ?? null) === null && labelOf(gitTree).includes('今天 (2)')
+  && gitLogCommit('a'.repeat(40))?.props?.['aria-expanded'] === false,
+  JSON.stringify({ grep: lastLogCall()?.grep ?? null, label: labelOf(gitTree).slice(-80) }))
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+
+// Line-level staging inside a hunk.
+const gitDiffLineChecks = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-line-check'))
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git line staging: every change line has a checkbox and context lines do not',
+  gitDiffLineChecks().length === 5
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-line-check-gap')).length >= 2,
+  String(gitDiffLineChecks().length))
+const gitLineStageBefore = gitActionCalls('stage-hunks').length
+gitDiffLineChecks()[0]?.props?.onChange?.({ target: { checked: true } })
+gitTree = await paint()
+check('git line staging: selecting a line updates the selected count',
+  labelOf(gitDiffNode()).includes('已选 1 行'))
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-stage-selected-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git line staging: staging selected lines posts hunk/line objects and refreshes',
+  gitActionCalls('stage-hunks').length === gitLineStageBefore + 1
+  && JSON.stringify(gitActionCalls('stage-hunks').pop()?.body?.hunks) === JSON.stringify([{ index: 0, lines: [0] }])
+  && gitActionCalls('stage-hunks').pop()?.body?.reverse === false,
+  JSON.stringify(gitActionCalls('stage-hunks').pop()?.body ?? null))
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-select-all-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git line staging: select-all selects every change line',
+  labelOf(gitDiffNode()).includes('已选 5 行'))
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-clear-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git line staging: clear deselects everything and disables staging',
+  labelOf(gitDiffNode()).includes('已选 0 行')
+  && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-stage-selected-lines'))[0]?.props?.disabled === true)
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitRowButton('script.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+gitDiffLineChecks()[0]?.props?.onChange?.({ target: { checked: true } })
+gitTree = await paint()
+const gitLineReverseBefore = gitActionCalls('stage-hunks').length
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-stage-selected-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git line staging: a staged diff offers unstage-selected and sends reverse=true',
+  gitActionCalls('stage-hunks').length === gitLineReverseBefore + 1
+  && gitActionCalls('stage-hunks').pop()?.body?.reverse === true
+  && Array.isArray(gitActionCalls('stage-hunks').pop()?.body?.hunks?.[0]?.lines),
+  JSON.stringify(gitActionCalls('stage-hunks').pop()?.body ?? null))
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+
+/* ---- task-48: gitignore-aware search and the local recycle bin -------------- */
+let t48Tree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t48Tree = await paint()
+}
+const t48SearchToggle = () => find(t48Tree, (element) => classIncludes(element, 'dsh-ce-search-toggle'))[0]
+t48SearchToggle()?.props?.onClick?.()
+t48Tree = await paint()
+const t48GrepCalls = () => calls.filter((call) => call.path.endsWith('/grep'))
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-search-input'))[0]?.props?.onChange?.({ target: { value: 'needle' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+t48Tree = await paint()
+t48Tree = await paint()
+check('search gitignore: the checkbox is on by default and sends respectGitignore=true',
+  t48GrepCalls().pop()?.body?.respectGitignore === true
+  && find(t48Tree, (element) => classIncludes(element, 'dsh-ce-search-gitignore'))[0]?.props?.checked === true
+  && globalThis.window.localStorage.getItem('dsh-code-editor:grep-gitignore') === '1',
+  JSON.stringify(t48GrepCalls().pop()?.body ?? null))
+const t48GrepBeforeUncheck = t48GrepCalls().length
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-search-gitignore'))[0]?.props?.onChange?.({ target: { checked: false } })
+t48Tree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 350))
+t48Tree = await paint()
+t48Tree = await paint()
+check('search gitignore: unchecking searches ignored files and persists the choice',
+  t48GrepCalls().length === t48GrepBeforeUncheck + 1 && t48GrepCalls().pop()?.body?.respectGitignore === false
+  && globalThis.window.localStorage.getItem('dsh-code-editor:grep-gitignore') === '0',
+  JSON.stringify(t48GrepCalls().pop()?.body ?? null))
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-search-close'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+
+// The local recycle bin panel.
+TRASH_ENTRIES.length = 0
+TRASH_ENTRIES.push(
+  { id: 't1-old.txt', name: 'old.txt', originalPath: 'old.txt', deletedAt: new Date().toISOString(), kind: 'file' },
+  { id: 't2-folder', name: 'folder', originalPath: 'folder', deletedAt: new Date().toISOString(), kind: 'dir' },
+)
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+const t48TrashRow = (id) => find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-row') && element.props['data-id'] === id)[0]
+check('trash panel: the toolbar opens a list with name, original path and actions',
+  labelOf(t48Tree).includes('old.txt') && labelOf(t48Tree).includes('old.txt')
+  && t48TrashRow('t1-old.txt') !== undefined && t48TrashRow('t2-folder') !== undefined
+  && labelOf(t48TrashRow('t1-old.txt')).includes('恢复') && labelOf(t48TrashRow('t1-old.txt')).includes('彻底删除'),
+  labelOf(t48Tree).slice(-160))
+const t48RestoreBefore = calls.filter((call) => call.path.endsWith('/trash/restore')).length
+find(t48TrashRow('t1-old.txt') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-restore'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+check('trash panel: restore posts the entry id and refreshes the list',
+  calls.filter((call) => call.path.endsWith('/trash/restore')).length === t48RestoreBefore + 1
+  && calls.filter((call) => call.path.endsWith('/trash/restore')).pop()?.body?.id === 't1-old.txt'
+  && t48TrashRow('t1-old.txt') === undefined,
+  JSON.stringify(calls.filter((call) => call.path.endsWith('/trash/restore')).pop()?.body ?? null))
+const t48PurgeBefore = calls.filter((call) => call.path.endsWith('/trash/purge')).length
+find(t48TrashRow('t2-folder') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-purge'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+check('trash panel: permanently deleting an entry posts its id',
+  calls.filter((call) => call.path.endsWith('/trash/purge')).length === t48PurgeBefore + 1
+  && calls.filter((call) => call.path.endsWith('/trash/purge')).pop()?.body?.id === 't2-folder',
+  JSON.stringify(calls.filter((call) => call.path.endsWith('/trash/purge')).pop()?.body ?? null))
+check('trash panel: an empty recycle bin shows its empty state', labelOf(t48Tree).includes('回收站为空'))
+TRASH_ENTRIES.push({ id: 't3-a.txt', name: 'a.txt', originalPath: 'a.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+const t48ClearBefore = calls.filter((call) => call.path.endsWith('/trash/purge')).length
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+const t48ClearCall = calls.filter((call) => call.path.endsWith('/trash/purge')).pop()
+check('trash panel: clearing posts no id and empties the list',
+  calls.filter((call) => call.path.endsWith('/trash/purge')).length === t48ClearBefore + 1
+  && t48ClearCall?.body?.id === undefined && labelOf(t48Tree).includes('回收站为空'),
+  JSON.stringify(t48ClearCall?.body ?? null))
+TRASH_ENTRIES.push({ id: 't4-conflict.txt', name: 'conflict.txt', originalPath: 'conflict.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+trashStub = { restoreConflict: true }
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+find(t48TrashRow('t4-conflict.txt') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-restore'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+check('trash panel: a restore conflict shows the readable conflict toast',
+  labelOf(t48Tree).includes('恢复失败：原路径已存在'))
+trashStub = null
+const t48RunsBeforeGuard = calls.filter((call) => call.path.endsWith('/run/stream')).length
+dispatchKey(t48Tree, { key: 'F5', preventDefault() {} })
+t48Tree = await paint()
+check('trash panel: the overlay guard blocks the run shortcut while open',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === t48RunsBeforeGuard)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+t48Tree = await paint()
+check('trash panel: Escape closes the panel', find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-panel')).length === 0)
+
+// The tree context menu exposes the recycle-bin entry.
+TRASH_ENTRIES.length = 0
+t48Tree = await paint()
+const t48TreeRow = find(t48Tree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.['data-path'] === 'module.py')[0]
+t48TreeRow?.props?.onContextMenu?.({ clientX: 10, clientY: 10, preventDefault() {}, stopPropagation() {} })
+t48Tree = await paint()
+const t48MenuLabels = find(t48Tree, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((row) => labelOf(row))
+check('trash panel: the tree context menu offers the recycle bin', t48MenuLabels.some((label) => label.includes('回收站')), JSON.stringify(t48MenuLabels))
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+t48Tree = await paint()
+
+/* ---- task-49: tester4 adversarial 0.17.1 + 0.18.0 client checks ------------- */
+{
+const rev49LogCalls = () => calls.filter((call) => call.path.endsWith('/git/log')).length
+
+// A. Rapid typing in the history search coalesces into one request with the final text.
+for (let attempt = 0; attempt < 3; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t48Tree = await paint()
+}
+await openGitPanel()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev49SearchCallsBefore = rev49LogCalls()
+historySearchInput()?.props?.onChange?.({ target: { value: 'today' } })
+gitTree = await paint()
+historySearchInput()?.props?.onChange?.({ target: { value: 'today commit two' } })
+gitTree = await paint()
+await new Promise((resolve) => nativeSetTimeout(resolve, 450))
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.17.1: rapid history-search typing sends one debounced request with the final text',
+  rev49LogCalls() === rev49SearchCallsBefore + 1
+  && lastLogCall()?.grep === 'today commit two' && String(lastLogCall()?.offset) === '0',
+  JSON.stringify({ calls: rev49LogCalls() - rev49SearchCallsBefore, grep: lastLogCall()?.grep, offset: lastLogCall()?.offset }))
+
+// B. Local history filtering by author on the loaded page.
+gitStub = {
+  log: {
+    hasMore: false,
+    commits: [
+      { hash: 'a'.repeat(40), shortHash: 'aaaaaaa', author: 'Li Hua', email: 'li@example.com', date: new Date().toISOString(), subject: 'alpha change', refs: '' },
+      { hash: 'b'.repeat(40), shortHash: 'bbbbbbb', author: 'QA Bot', email: 'qa@example.com', date: new Date().toISOString(), subject: 'beta change', refs: '' },
+    ],
+  },
+}
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+historySearchInput()?.props?.onChange?.({ target: { value: 'Li Hua' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 400))
+gitTree = await paint()
+gitTree = await paint()
+const rev49AuthorRows = find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-commit')).length
+gap('reverify 0.17.1: the local history filter also matches the commit author',
+  rev49AuthorRows === 1, `rows=${rev49AuthorRows}`)
+gitStub = null
+historySearchInput()?.props?.onChange?.({ target: { value: '' } })
+await new Promise((resolve) => nativeSetTimeout(resolve, 400))
+gitTree = await paint()
+
+// C. Line staging across two hunks sends one hunk/line object per hunk.
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-select-all-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+const rev49LineStageBefore = gitActionCalls('stage-hunks').length
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-stage-selected-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev49LineBody = gitActionCalls('stage-hunks').pop()?.body
+check('reverify 0.17.1: selecting all lines of two hunks posts two ordered hunk/line objects',
+  gitActionCalls('stage-hunks').length === rev49LineStageBefore + 1
+  && Array.isArray(rev49LineBody?.hunks) && rev49LineBody.hunks.length === 2
+  && JSON.stringify(rev49LineBody.hunks.map((hunk) => hunk.index)) === JSON.stringify([0, 1])
+  && rev49LineBody.hunks.every((hunk) => Array.isArray(hunk.lines) && hunk.lines.length > 0)
+  && rev49LineBody.reverse === false,
+  JSON.stringify(rev49LineBody ?? null))
+
+// D. A line-level apply failure keeps the diff overlay and its selection controls.
+gitStub = { hunkFail: { code: 'apply-failed', status: 400 } }
+const rev49CheckCount = gitDiffLineChecks().length
+gitDiffLineChecks()[0]?.props?.onChange?.({ target: { checked: true } })
+gitTree = await paint()
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-stage-selected-lines'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.17.1: a failed line-level stage keeps the diff open and the selection controls',
+  gitDiffNode() !== undefined && gitDiffLineChecks().length === rev49CheckCount
+  && labelOf(gitTree).includes('应用补丁失败'),
+  `checks=${gitDiffLineChecks().length}/${rev49CheckCount}`)
+find(gitDiffNode() ?? {}, (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitStub = null
+
+// E. A file deleted through the tree appears in the recycle-bin panel and can be restored
+//    back into the file tree (trash and tree stay in sync).
+for (let attempt = 0; attempt < 3; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t48Tree = await paint()
+}
+const rev49TrashBefore = TRASH_ENTRIES.length
+const rev49DeleteCalls = calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'script.py').length
+confirmAnswers.push(true)
+actionButton(t48Tree, 'script.py', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t48Tree = await paint()
+t48Tree = await paint()
+const rev49Entry = TRASH_ENTRIES[TRASH_ENTRIES.length - 1]
+check('reverify 0.18.0: a tree delete sends one recycle-bin request and records the entry',
+  TRASH_ENTRIES.length === rev49TrashBefore + 1
+  && calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === 'script.py').length === rev49DeleteCalls + 1
+  && rev49Entry?.originalPath === 'script.py',
+  JSON.stringify({ entries: TRASH_ENTRIES.length, entry: rev49Entry?.originalPath }))
+// The panel refresh must surface a change made outside the panel (another code path trashed it).
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+TRASH_ENTRIES.push({ id: 't49-fixture.txt', name: 'fixture.txt', originalPath: 't49-fixture.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+find(t48Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+const rev49Row = t48TrashRow('t49-fixture.txt')
+check('reverify 0.18.0: refreshing the recycle-bin panel shows a change made outside it',
+  rev49Row !== undefined && labelOf(rev49Row).includes('t49-fixture.txt'),
+  JSON.stringify({ row: rev49Row !== undefined }))
+find(rev49Row ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-restore'))[0]?.props?.onClick?.()
+t48Tree = await paint()
+t48Tree = await paint()
+check('reverify 0.18.0: restoring from the panel puts the file back into the file tree',
+  nodeByTitle(t48Tree, 't49-fixture.txt') !== undefined
+  && !TRASH_ENTRIES.some((entry) => entry.id === 't49-fixture.txt'),
+  JSON.stringify({ tree: nodeByTitle(t48Tree, 't49-fixture.txt') !== undefined }))
+TRASH_ENTRIES.length = 0
+for (let attempt = 0; attempt < 2; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t48Tree = await paint()
+}
+}
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)

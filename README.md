@@ -7,6 +7,9 @@
 - **右侧栏标签页**：在右侧栏的引导页里新增「代码编辑器」卡片，点击即打开；标签页在切换会话/面板时保留（`keepMounted`）。
 - **文件树**：按目录懒加载，目录优先排序，点击文件名打开；可刷新。
 - **多标签编辑器**：标签显示文件名、未保存圆点、关闭按钮；关闭有未保存内容时二次确认。右键标签打开菜单：关闭 / 关闭其他 / 关闭右侧标签页 / 关闭已保存 / 全部关闭、复制路径 / 相对路径 / 痕迹导航路径、**在文件资源管理器中显示**、重新打开编辑器的方式、复制为聊天引用（`@相对路径`）、**将文件添加到对话**（把 `@相对路径` 直接插入当前会话输入框；路径含空格时用 `@"..."`）。
+- **Git 增强（0.17.1/0.18.0）**：差异浮层支持 **hunk 内行级暂存**（勾选 `+`/`-` 行后「暂存选中行 / 取消暂存选中行」）；历史页签支持**提交搜索**（`/git/log` 的 `grep`，300ms 去抖，可叠加本地 shortHash/作者过滤）；路径含双引号等特殊字符时 mention 改为复制回退，避免歧义。
+- **工作区搜索尊重 .gitignore**：仓库内默认只搜索「已跟踪 + 未忽略的未跟踪文件」（`git ls-files --exclude-standard`），搜索面板可取消勾选以包含被忽略文件；非仓库仍按原遍历。
+- **回收站（工作区本地）**：文件树删除改为**移到回收站**（`<root>/.ce-trash/`，可在插件内恢复），树工具栏/右键「回收站…」查看列表、恢复、彻底删除、清空；`.ce-trash` 不出现在文件树与搜索结果中。
 - **源代码管理（Git）**：工具栏「源代码管理」打开文件级 Git 面板——当前分支与 ↑ahead ↓behind、已暂存/更改两组、行内状态字母（M/A/D/R/?/U）、暂存/取消暂存/放弃更改（确认框）/查看差异（unified diff，+/-/@@ 着色、超大截断提示）、提交信息与「提交」「全部暂存并提交」、全部暂存/取消暂存/刷新、SSE 变化自动刷新；非 Git 仓库与 git 未安装有明确空态。不做网络与分支操作（见「已知限制」）。
 - **文件树右键菜单**：在文件/目录行上右键可「打开 / 展开或折叠 / 在文件资源管理器中显示 / 复制相对路径 / 重命名 / 删除」，目录额外提供「新建文件… / 新建文件夹…」；与标签右键菜单、编辑器选区菜单互斥，菜单打开时 F5/Ctrl+S 不穿透。
 - **查看方式下拉菜单**（类似 vs Code 的 Reopen Editor With / Markdown 预览）：活动标签上的 `⌄` 打开菜单，可在「代码编辑器 / Markdown 编辑器 / 文本编辑器 / Markdown 预览」之间切换；Markdown 文件提供渲染预览，非 Markdown 文件只提供两种编辑模式。选择会按文件记住。
@@ -114,6 +117,10 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | POST | `/git/resolve` | `{ root, path, side: "ours"\|"theirs" }` 整文件选用一侧并 `git add` 标记已解决 |
 | GET | `/git/log?root=&limit=&offset=&path=` | 提交历史（hash/短 hash/作者/时间/标题/refs）与 `hasMore` |
 | GET | `/git/show?root=&hash=&path=` | 不带 path 返回提交文件列表（含 rename oldPath）；带 path 返回该文件在该提交的 diff |
+| POST | `/trash` | `{ root, path }` 移到工作区回收站 `\<root\>/.ce-trash/`，返回 id/originalPath |
+| GET | `/trash?root=` | 回收站条目列表（名称/原路径/删除时间/大小/类型） |
+| POST | `/trash/restore` | `{ root, id }` 恢复到原路径；原路径已存在 409 |
+| POST | `/trash/purge` | `{ root, id? }` 彻底删除单条或清空 |
 | POST | `/reveal` | `{ root, path, dryRun? }` 在系统资源管理器里打开并选中文件/打开目录（Windows `explorer.exe /select,`、macOS `open -R`、Linux `xdg-open` 父目录）；路径限制在工作区内；`dryRun` 仅供测试/探针，只返回命令不启动 |
 | GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
 | GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
@@ -191,9 +198,9 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 318 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
-node scripts/test-client.mjs                # 777 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 35 条路由注册与释放
+node scripts/verify.mjs                     # 355 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
+node scripts/test-client.mjs                # 808 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 39 条路由注册与释放
 node scripts/verify-live.mjs                # 38 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
@@ -225,6 +232,9 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 - **在文件资源管理器中显示**：Windows 的 explorer.exe 常以退出码 1 结束（按 spawn 成功判定）；Linux 没有「选中文件」语义，只打开父目录；dryRun 在生产路由也可用（仅同源检查，供测试/探针）；真实窗口弹出未纳入自动化验证。
 - **源代码管理是文件级 v1**：只支持暂存/取消暂存/放弃/提交/看差异；**不做** pull/push/fetch、分支切换/合并/变基、reset --hard、冲突合并、hunk 级暂存、提交历史/amend/签名、stash、编辑器 gutter 标记。
 - **SCM 增强的限制**：hunk 级暂存基于标准 `--unified=3` diff 重组 patch，上下文漂移/块间依赖时可能 `apply-failed`（有可读提示，无三方重试）；reverse 依据当前暂存区 diff 的序号，应用后会重排；冲突解决是**整文件**选用我方/对方后 `git add`，无三方合并编辑器与逐行选择；历史是线性列表（无 merge 图/parents/按作者过滤），日期「本周」按最近 7 天计算，展开与折叠状态只在内存；历史 diff 只读、无 hunk 操作；二进制无专门提示。
+- **回收站是工作区本地的**（`<root>/.ce-trash/`，插件内恢复），不是 Windows 系统回收站；恢复不覆盖已存在路径（409）；清空不可撤销；`.ce-trash` 会出现在仓库 untracked 状态里，建议加入 `.gitignore`。
+- **行级暂存的限制**：`lines` 序号按该 hunk 内 `+`/`-` 行顺序（不含上下文），反向时未选 `+` 变上下文、未选 `-` 丢弃；整块与行级混合请求 400；二进制/截断 diff 不支持行级；每次应用后清空选择。
+- **历史搜索**只搜提交标题（`--grep`），作者/哈希由客户端本地过滤；搜索不持久化。
 - 输出面板有最大高度，长输出在面板内滚动；文件树不自动展开。
 - **终端不是 PTY**：每条命令是独立的 `cmd.exe /c` 进程，不保留 shell 状态（`export`、shell 内 `cd`、别名、后台作业都不延续）；没有交互式 stdin（不能输入密码 / REPL / `y/n` 确认）；停止是终止进程（不是发送 Ctrl+C）；ANSI 颜色被剥离成纯文本，`\r` 统一成换行（进度条会变成多行）；`cd` 只做路径解析与工作区边界检查，目录是否存在由下一条命令的 Host 校验返回。
 - **终端编码是启发式的**：优先 UTF-8，失败回退 GB18030（覆盖中文 Windows 的 cmd 内建输出）；Big5/Shift-JIS 等其它代码页不支持，GBK 双字节被 chunk 切断时可能显示替换字符，二进制输出会出现 `U+FFFD`。

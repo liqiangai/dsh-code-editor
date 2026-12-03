@@ -381,7 +381,7 @@ window.__ModuleLoader__.load({
       'tree.rename': '重命名',
       'tree.delete': '删除',
       'tree.renamePrompt': '新名称或路径',
-      'tree.deleteConfirm': '确定删除「{path}」？',
+      'tree.deleteConfirm': '将「{path}」移到回收站（可恢复）？',
       'tree.deleteRecursive': '「{path}」不是空目录，要连同其中的内容一起删除吗？',
       'find.placeholder': '查找',
       'find.replacePlaceholder': '替换',
@@ -410,6 +410,20 @@ window.__ModuleLoader__.load({
       'search.contentError': '内容搜索失败：{message}',
       'search.fileError': '文件名搜索失败：{message}',
       'search.scopeHint': 'Aa/W 仅作用于内容搜索；文件名匹配不区分大小写',
+      'search.respectGitignore': '忽略 .gitignore 文件',
+      'search.respectGitignoreHint': '勾选时只搜索已跟踪和未被 .gitignore 忽略的文件',
+      'trash.title': '回收站',
+      'trash.open': '回收站…',
+      'trash.empty': '回收站为空',
+      'trash.restore': '恢复',
+      'trash.purge': '彻底删除',
+      'trash.clear': '清空回收站',
+      'trash.purgeConfirm': '彻底删除「{name}」？此操作不可恢复。',
+      'trash.clearConfirm': '清空回收站？所有条目将被永久删除，不可恢复。',
+      'trash.restoreConflict': '恢复失败：原路径已存在',
+      'trash.restored': '已恢复',
+      'trash.purged': '已彻底删除',
+      'trash.trashed': '已移到回收站',
       'error.root-protected': '不能对工作区根目录执行此操作',
       'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
       'tree.menuLabel': '文件树操作',
@@ -475,6 +489,13 @@ window.__ModuleLoader__.load({
       'git.loadMore': '加载更多',
       'git.loadMoreFailed': '加载更多失败',
       'git.retry': '重试',
+      'git.historySearchPlaceholder': '搜索提交（标题/作者/哈希）',
+      'git.historySearchEmpty': '没有匹配的提交',
+      'git.selectedLines': '已选 {count} 行',
+      'git.selectAllLines': '全选',
+      'git.clearSelectedLines': '清空',
+      'git.stageSelectedLines': '暂存选中行',
+      'git.unstageSelectedLines': '取消暂存选中行',
       'find.wholeWord': '整词匹配',
       'find.regex': '正则匹配',
       'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
@@ -492,6 +513,7 @@ window.__ModuleLoader__.load({
       'tab.chatRefLabel': '聊天引用',
       'tab.fileToChat': '将文件添加到对话',
       'tab.fileCopied': '已复制文件引用，可粘贴到对话',
+      'tab.fileMentionCopiedSpecial': '路径含特殊字符，已复制，请手动粘贴',
       'tab.fileCopiedFallback': '插入失败，已复制文件引用，可粘贴到对话',
       'tab.fileCopyFailed': '复制文件引用失败',
       'selection.menuLabel': '选区菜单',
@@ -729,7 +751,7 @@ window.__ModuleLoader__.load({
       'tree.rename': 'Rename',
       'tree.delete': 'Delete',
       'tree.renamePrompt': 'New name or path',
-      'tree.deleteConfirm': 'Delete "{path}"?',
+      'tree.deleteConfirm': 'Move "{path}" to the recycle bin (restorable)?',
       'tree.deleteRecursive': '"{path}" is not empty. Delete everything inside too?',
       'find.placeholder': 'Find',
       'find.replacePlaceholder': 'Replace',
@@ -758,6 +780,20 @@ window.__ModuleLoader__.load({
       'search.contentError': 'Content search failed: {message}',
       'search.fileError': 'File-name search failed: {message}',
       'search.scopeHint': 'Aa/W only affect content search; file-name matching is case-insensitive',
+      'search.respectGitignore': 'Ignore .gitignore files',
+      'search.respectGitignoreHint': 'When checked, only tracked and non-ignored files are searched',
+      'trash.title': 'Recycle bin',
+      'trash.open': 'Recycle bin…',
+      'trash.empty': 'The recycle bin is empty',
+      'trash.restore': 'Restore',
+      'trash.purge': 'Delete permanently',
+      'trash.clear': 'Empty recycle bin',
+      'trash.purgeConfirm': 'Permanently delete "{name}"? This cannot be undone.',
+      'trash.clearConfirm': 'Empty the recycle bin? Every entry is permanently deleted.',
+      'trash.restoreConflict': 'Restore failed: the original path already exists',
+      'trash.restored': 'Restored',
+      'trash.purged': 'Permanently deleted',
+      'trash.trashed': 'Moved to the recycle bin',
       'error.root-protected': 'The workspace root cannot be modified',
       'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
       'tree.menuLabel': 'File tree actions',
@@ -823,6 +859,13 @@ window.__ModuleLoader__.load({
       'git.loadMore': 'Load more',
       'git.loadMoreFailed': 'Loading more failed',
       'git.retry': 'Retry',
+      'git.historySearchPlaceholder': 'Search commits (message/author/hash)',
+      'git.historySearchEmpty': 'No matching commits',
+      'git.selectedLines': '{count} line(s) selected',
+      'git.selectAllLines': 'Select all',
+      'git.clearSelectedLines': 'Clear',
+      'git.stageSelectedLines': 'Stage selected lines',
+      'git.unstageSelectedLines': 'Unstage selected lines',
       'find.wholeWord': 'Match whole word',
       'find.regex': 'Use regular expression',
       'find.tooMany': 'More than {count} matches; replace-all was refused',
@@ -840,6 +883,7 @@ window.__ModuleLoader__.load({
       'tab.chatRefLabel': 'chat reference',
       'tab.fileToChat': 'Add file to chat',
       'tab.fileCopied': 'File reference copied; paste it into the chat',
+      'tab.fileMentionCopiedSpecial': 'The path contains special characters; it was copied for manual pasting',
       'tab.fileCopiedFallback': 'Insert failed; the file reference was copied for pasting',
       'tab.fileCopyFailed': 'Could not copy the file reference',
       'selection.menuLabel': 'Selection menu',
@@ -1101,8 +1145,18 @@ window.__ModuleLoader__.load({
      */
     function formatFileMention(path) {
       const text = String(path ?? '')
-      const needsQuotes = /[\s"\u0000-\u001f]/.test(text)
+      // A double quote makes the quoted mention grammar ambiguous; emit the bare
+      // form here and let addFileToChat use the clipboard fallback instead.
+      if (text.includes('"')) return `@${text}`
+      const needsQuotes = /[\s\u0000-\u001f]/.test(text)
       return needsQuotes ? `@"${text}"` : `@${text}`
+    }
+
+    function mentionNeedsCopyFallback(path) {
+      const text = String(path ?? '')
+      if (/["\u0000-\u001f]/.test(text)) return true
+      // A quoted, backslash-containing path is ambiguous when pasted.
+      return /[\\]/.test(text) && /\s/.test(text)
     }
 
     const JS_KEYWORDS = 'const let var function return if else for while do switch case break continue class extends new this super typeof instanceof in of delete void yield await async import export from as default try catch finally throw static get set interface type enum implements readonly public private protected abstract namespace declare'
@@ -2246,6 +2300,19 @@ window.__ModuleLoader__.load({
 .dsh-ce-search-text{overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-search-hint{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-bad{padding:6px 10px;font-size:11px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-search-gitignore-label{display:flex;align-items:center;gap:3px;font-size:10.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.dsh-ce-search-gitignore{width:12px;height:12px;margin:0;accent-color:var(--dsw-alias-brand-primary)}
+.dsh-ce-trash-panel{position:absolute;left:12px;right:12px;top:8px;bottom:8px;z-index:8;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-trash-head{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;font-size:12px}
+.dsh-ce-trash-body{flex:1;min-height:0;overflow:auto}
+.dsh-ce-trash-row{display:flex;align-items:center;gap:6px;padding:3px 8px;font-size:12px}
+.dsh-ce-trash-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-trash-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:35%}
+.dsh-ce-trash-path{flex:1;color:var(--dsw-alias-label-secondary);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-trash-time{color:var(--dsw-alias-label-secondary);font-size:10.5px;flex:none}
+.dsh-ce-trash-actions{display:flex;gap:4px;flex:none}
+.dsh-ce-trash-foot{display:flex;align-items:center;gap:6px;padding:4px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-trash-empty{padding:12px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-panel{position:absolute;right:12px;top:8px;width:380px;max-width:calc(100% - 24px);max-height:calc(100% - 16px);z-index:7;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
 .dsh-ce-git-head{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-title{font-weight:600;color:var(--dsw-alias-label-primary)}
@@ -2321,6 +2388,13 @@ window.__ModuleLoader__.load({
 .dsh-ce-git-log-file:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-ce-git-history-more{margin:6px 8px}
 .dsh-ce-git-history-diff{z-index:10}
+.dsh-ce-git-history-search{flex:1;min-width:80px;max-width:240px;height:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:3px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;padding:0 6px}
+.dsh-ce-git-line-tools{display:flex;align-items:center;gap:6px;padding:3px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);flex-wrap:wrap}
+.dsh-ce-git-selected-lines{margin-right:auto}
+.dsh-ce-git-diff-row{display:flex;align-items:flex-start;gap:4px}
+.dsh-ce-git-line-check{width:12px;height:12px;margin:2px 0 0;flex:none;accent-color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-line-check-gap{width:12px;flex:none}
+.dsh-ce-git-line-text{flex:1;white-space:pre;min-width:0}
 .dsh-ce-search-file-row .dsh-ce-search-text{color:var(--dsw-alias-label-primary)}
 .dsh-ce-search-files-head{padding:4px 10px 2px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-more{padding:2px 10px 6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
@@ -2399,7 +2473,7 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
@@ -2656,18 +2730,8 @@ window.__ModuleLoader__.load({
           ? await askConfirm({ title: t('tree.delete'), message: t('tree.deleteConfirm', { path: entryPath }) })
           : false
         if (confirmed !== true) return
-        const attempt = (recursive) => callApi('delete', { method: 'POST', body: { root, path: entryPath, recursive } })
         try {
-          try {
-            await attempt(false)
-          } catch (apiError) {
-            if (apiError?.code !== 'not-empty') throw apiError
-            const recurse = typeof askConfirm === 'function'
-              ? await askConfirm({ title: t('tree.delete'), message: t('tree.deleteRecursive', { path: entryPath }) })
-              : false
-            if (recurse !== true) return
-            await attempt(true)
-          }
+          await callApi('trash', { method: 'POST', body: { root, path: entryPath } })
           setLevels((current) => {
             const nextLevels = { ...current }
             for (const key of Object.keys(nextLevels)) {
@@ -2687,9 +2751,10 @@ window.__ModuleLoader__.load({
           if (typeof onDeleted === 'function') onDeleted(entryPath)
           setOpError('')
         } catch (apiError) {
-          reportOperationError(apiError)
+          if (apiError?.code === 'conflict') reportOperationError(apiError)
+          else reportOperationError(apiError)
         }
-      }, [askConfirm, onDeleted, refreshLevels, root])
+      }, [askConfirm, onDeleted, refreshLevels, reportOperationError, root])
 
       const openTreeMenu = useCallback((event, entry) => {
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
@@ -2793,6 +2858,9 @@ window.__ModuleLoader__.load({
           h('li', { key: 'sep-edit', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
           menuRow('rename', t('tree.rename'), () => { void renameEntry(entry.path) }),
           menuRow('delete', t('tree.delete'), () => { void deleteEntry(entry.path) }),
+          menuRow('trashOpen', t('trash.open'), () => {
+            if (typeof onOpenTrash === 'function') onOpenTrash()
+          }),
           isDir ? h('li', { key: 'sep-new', className: 'dsh-ce-menu-sep', 'aria-hidden': true }) : null,
           isDir ? menuRow('newFile', t('tree.newFile'), () => { void createEntry(entry.path, 'file') }) : null,
           isDir ? menuRow('newFolder', t('tree.newFolder'), () => { void createEntry(entry.path, 'dir') }) : null,
@@ -2963,6 +3031,113 @@ window.__ModuleLoader__.load({
       return {}
     }
 
+    function TrashPanel({ root, askConfirm, onToast, onClose, onChanged }) {
+      const [state, setState] = useState({ loading: true, error: null, entries: [] })
+      const [busy, setBusy] = useState('')
+      const aliveRef = useRef(true)
+
+      const load = useCallback(async () => {
+        setState((current) => ({ ...current, loading: true, error: null }))
+        try {
+          const result = await callApi('trash', { params: { root } })
+          if (!aliveRef.current) return
+          setState({ loading: false, error: null, entries: Array.isArray(result?.entries) ? result.entries : [] })
+        } catch (error) {
+          if (!aliveRef.current) return
+          setState({ loading: false, error, entries: [] })
+        }
+      }, [root])
+
+      useEffect(() => {
+        aliveRef.current = true
+        void load()
+        return () => { aliveRef.current = false }
+      }, [load])
+
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          onClose()
+        }
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('.dsh-ce-trash-panel') !== null) return
+          onClose()
+        }
+        window.addEventListener('keydown', onKeyDown)
+        window.addEventListener('mousedown', onPointerDown)
+        return () => {
+          window.removeEventListener('keydown', onKeyDown)
+          window.removeEventListener('mousedown', onPointerDown)
+        }
+      }, [onClose])
+
+      const run = useCallback(async (label, action, successMessage) => {
+        setBusy(label)
+        try {
+          await action()
+          if (typeof onToast === 'function') onToast(successMessage)
+          if (typeof onChanged === 'function') onChanged()
+          await load()
+        } catch (error) {
+          const message = error?.code === 'conflict'
+            ? t('trash.restoreConflict')
+            : errorText(error?.code, error?.message)
+          if (typeof onToast === 'function') onToast(message)
+        } finally {
+          setBusy('')
+        }
+      }, [load, onChanged, onToast])
+
+      const restoreEntry = (entry) => run('restore',
+        () => callApi('trash/restore', { method: 'POST', body: { root, id: entry.id } }),
+        t('trash.restored'))
+      const purgeEntry = async (entry) => {
+        const confirmed = typeof askConfirm === 'function'
+          ? await askConfirm({ title: t('trash.purge'), message: t('trash.purgeConfirm', { name: entry.name }) })
+          : false
+        if (confirmed !== true) return
+        await run('purge', () => callApi('trash/purge', { method: 'POST', body: { root, id: entry.id } }), t('trash.purged'))
+      }
+      const clearAll = async () => {
+        const confirmed = typeof askConfirm === 'function'
+          ? await askConfirm({ title: t('trash.clear'), message: t('trash.clearConfirm') })
+          : false
+        if (confirmed !== true) return
+        await run('clear', () => callApi('trash/purge', { method: 'POST', body: { root } }), t('trash.purged'))
+      }
+
+      const entryRow = (entry) => h('div', { key: entry.id, className: 'dsh-ce-trash-row', 'data-id': entry.id, role: 'listitem' },
+        h('span', { className: 'dsh-ce-trash-name', title: entry.name }, entry.name),
+        h('span', { className: 'dsh-ce-trash-path', title: entry.originalPath ?? '' }, entry.originalPath ?? ''),
+        h('span', { className: 'dsh-ce-trash-time' }, String(entry.deletedAt ?? '').slice(0, 19).replace('T', ' ')),
+        h('span', { className: 'dsh-ce-trash-actions' },
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-restore', disabled: busy !== '', onClick: () => void restoreEntry(entry) }, t('trash.restore')),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-purge', disabled: busy !== '', onClick: () => void purgeEntry(entry) }, t('trash.purge')),
+        ),
+      )
+
+      let body
+      if (state.loading && state.entries.length === 0) body = h('div', { className: 'dsh-ce-trash-empty' }, t('panel.loading'))
+      else if (state.error !== null) body = h('div', { className: 'dsh-ce-git-bad', role: 'status' }, errorText(state.error?.code, state.error?.message))
+      else if (state.entries.length === 0) body = h('div', { className: 'dsh-ce-trash-empty' }, t('trash.empty'))
+      else body = h('div', { className: 'dsh-ce-trash-body', role: 'list' }, ...state.entries.map(entryRow))
+
+      return h('div', { className: 'dsh-ce-trash-panel', role: 'dialog', 'aria-label': t('trash.title') },
+        h('div', { className: 'dsh-ce-trash-head' },
+          h('span', { className: 'dsh-ce-git-title' }, t('trash.title')),
+          h('span', { className: 'dsh-ce-output-spacer' }),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-refresh', disabled: busy !== '', onClick: () => void load() }, t('git.refresh')),
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('diff.close')),
+        ),
+        body,
+        h('div', { className: 'dsh-ce-trash-foot' },
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-clear', disabled: busy !== '' || state.entries.length === 0, onClick: () => void clearAll() }, t('trash.clear')),
+        ),
+      )
+    }
+
     const GIT_VIEW_KEY = 'dsh-code-editor:git-view'
 
     function gitDiffHunks(diffText) {
@@ -3019,6 +3194,9 @@ window.__ModuleLoader__.load({
       const [historyDirCollapsed, setHistoryDirCollapsed] = useState(() => new Set())
       const [historyDiff, setHistoryDiff] = useState(null)
       const [historyFocus, setHistoryFocus] = useState('')
+      const [historySearch, setHistorySearch] = useState('')
+      const [historyQuery, setHistoryQuery] = useState('')
+      const [selectedDiffLines, setSelectedDiffLines] = useState(() => new Set())
       const historyRefs = useRef(new Map())
       const aliveRef = useRef(true)
       const rowRefs = useRef(new Map())
@@ -3121,6 +3299,7 @@ window.__ModuleLoader__.load({
       const openDiff = useCallback(async (path, staged) => {
         try {
           const result = await callApi('git/diff', { method: 'POST', body: { root, path, staged } })
+          setSelectedDiffLines(new Set())
           setDiff(result)
         } catch (error) {
           notifyError(error)
@@ -3162,6 +3341,7 @@ window.__ModuleLoader__.load({
           onToast(t('git.hunkStaged'))
           await load()
           const refreshed = await callApi('git/diff', { method: 'POST', body: { root, path: diff.path, staged: diff.staged === true } })
+          setSelectedDiffLines(new Set())
           setDiff(refreshed)
         } catch (error) {
           notifyError(error)
@@ -3169,6 +3349,46 @@ window.__ModuleLoader__.load({
           setBusy('')
         }
       }, [diff, load, notifyError, onToast, root])
+
+      const toggleDiffLine = useCallback((hunkIndex, lineIndex) => {
+        const key = `${hunkIndex}:${lineIndex}`
+        setSelectedDiffLines((current) => {
+          const next = new Set(current)
+          if (next.has(key)) next.delete(key)
+          else next.add(key)
+          return next
+        })
+      }, [])
+
+      const stageSelectedLines = useCallback(async () => {
+        if (diff === null || selectedDiffLines.size === 0) return
+        const grouped = new Map()
+        for (const key of selectedDiffLines) {
+          const [hunkText, lineText] = String(key).split(':')
+          const hunkIndex = Number(hunkText)
+          if (!grouped.has(hunkIndex)) grouped.set(hunkIndex, [])
+          grouped.get(hunkIndex).push(Number(lineText))
+        }
+        const payload = [...grouped.entries()]
+          .sort((left, right) => left[0] - right[0])
+          .map(([index, lines]) => ({ index, lines: lines.sort((a, b) => a - b) }))
+        setBusy('hunk')
+        try {
+          await callApi('git/stage-hunks', {
+            method: 'POST',
+            body: { root, path: diff.path, hunks: payload, reverse: diff.staged === true },
+          })
+          onToast(t('git.hunkStaged'))
+          await load()
+          const refreshed = await callApi('git/diff', { method: 'POST', body: { root, path: diff.path, staged: diff.staged === true } })
+          setSelectedDiffLines(new Set())
+          setDiff(refreshed)
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [diff, load, notifyError, onToast, root, selectedDiffLines])
       const commit = useCallback(async (stageAll) => {
         if (message.trim() === '') return
         setBusy('commit')
@@ -3184,11 +3404,14 @@ window.__ModuleLoader__.load({
         }
       }, [load, message, notifyError, onToast, root])
 
-      const loadHistory = useCallback(async (append = false) => {
+      const loadHistory = useCallback(async (append = false, queryOverride) => {
         setHistory((current) => ({ ...current, loading: true, error: null }))
         const offset = append ? history.commits.length : 0
+        const effective = (queryOverride === undefined ? historyQuery : String(queryOverride)).trim()
         try {
-          const result = await callApi('git/log', { params: { root, limit: 30, offset } })
+          const params = { root, limit: 30, offset }
+          if (effective !== '') params.grep = effective
+          const result = await callApi('git/log', { params })
           if (!aliveRef.current) return
           const incoming = Array.isArray(result?.commits) ? result.commits : []
           setHistory((current) => ({
@@ -3206,7 +3429,24 @@ window.__ModuleLoader__.load({
             ? { ...current, loading: false, error: null, appendError: error }
             : { ...current, loading: false, error }))
         }
-      }, [history.commits.length, root])
+      }, [history.commits.length, historyQuery, root])
+
+      const historySearchTimer = useRef(null)
+      const changeHistorySearch = useCallback((value) => {
+        setHistorySearch(value)
+        if (historySearchTimer.current !== null) window.clearTimeout(historySearchTimer.current)
+        historySearchTimer.current = window.setTimeout(() => {
+          const next = value.trim()
+          setHistoryQuery(next)
+          setHistoryExpanded('')
+          setHistoryFiles(null)
+          setHistoryDiff(null)
+          void loadHistory(false, next)
+        }, 300)
+      }, [loadHistory])
+      useEffect(() => () => {
+        if (historySearchTimer.current !== null) window.clearTimeout(historySearchTimer.current)
+      }, [])
 
       const switchTab = useCallback((next) => {
         setTab(next)
@@ -3643,9 +3883,23 @@ window.__ModuleLoader__.load({
 
       const historyBar = h('div', { key: 'hbar', className: 'dsh-ce-git-history-bar' },
         h('span', { className: 'dsh-ce-git-title' }, t('git.tabHistory')),
+        h('input', {
+          className: 'dsh-ce-git-history-search',
+          type: 'search',
+          value: historySearch,
+          placeholder: t('git.historySearchPlaceholder'),
+          'aria-label': t('git.historySearchPlaceholder'),
+          onChange: (event) => changeHistorySearch(event.target.value),
+        }),
         h('span', { className: 'dsh-ce-output-spacer' }),
-        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-history-refresh', disabled: history.loading, onClick: () => void loadHistory(false) }, t('git.refresh')),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-history-refresh', disabled: history.loading, onClick: () => void loadHistory(false, historySearch.trim()) }, t('git.refresh')),
       )
+      const historyNeedle = historyQuery.toLowerCase()
+      const historyFiltered = historyNeedle === ''
+        ? history.commits
+        : history.commits.filter((commit) => String(commit.shortHash ?? '').toLowerCase().includes(historyNeedle)
+          || String(commit.author ?? '').toLowerCase().includes(historyNeedle)
+          || String(commit.subject ?? '').toLowerCase().includes(historyNeedle))
       let historyContent
       if (history.loading && history.loaded === false) {
         historyContent = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
@@ -3654,10 +3908,12 @@ window.__ModuleLoader__.load({
           state.error?.code === 'git-unavailable' ? t('git.unavailable') : errorText(history.error?.code, history.error?.message))
       } else if (history.commits.length === 0) {
         historyContent = h('div', { className: 'dsh-ce-git-empty' }, t('git.historyEmpty'))
+      } else if (historyFiltered.length === 0) {
+        historyContent = h('div', { className: 'dsh-ce-git-empty dsh-ce-git-history-no-match' }, t('git.historySearchEmpty'))
       } else {
         const groups = historyGroupMeta.map((meta) => ({
           ...meta,
-          commits: history.commits.filter((commit) => historyGroupOf(commit.date) === meta.id),
+          commits: historyFiltered.filter((commit) => historyGroupOf(commit.date) === meta.id),
         })).filter((group) => group.commits.length > 0)
         historyContent = [
           ...groups.map((group) => h('div', { key: `group:${group.id}`, className: 'dsh-ce-git-log-group' },
@@ -3751,6 +4007,18 @@ window.__ModuleLoader__.load({
           onClick: () => void stageHunk(parsedDiff.hunks.map((_, index) => index)),
         }, diff.staged === true ? t('git.unstageAllHunks') : t('git.stageAllHunks')))
       }
+      const allDiffLineKeys = []
+      if (parsedDiff !== null) {
+        parsedDiff.hunks.forEach((hunk, index) => {
+          let ordinal = 0
+          for (const line of hunk.lines.slice(1)) {
+            if (line.startsWith('+') || line.startsWith('-')) {
+              allDiffLineKeys.push(`${index}:${ordinal}`)
+              ordinal += 1
+            }
+          }
+        })
+      }
       const diffLines = []
       if (diff !== null) {
         if (parsedDiff.hunks.length === 0) {
@@ -3772,8 +4040,29 @@ window.__ModuleLoader__.load({
                 onClick: () => void stageHunk([index]),
               }, diff.staged === true ? t('git.unstageHunk') : t('git.stageHunk')),
             ))
+            let ordinal = 0
             hunk.lines.slice(1).forEach((line, lineIndex) => {
-              diffLines.push(h('div', { key: `hunk:${index}:${lineIndex}`, className: gitDiffLineClass(line) }, line === '' ? ' ' : line))
+              const isChange = line.startsWith('+') || line.startsWith('-')
+              const currentOrdinal = ordinal
+              if (isChange) ordinal += 1
+              diffLines.push(h('div', {
+                key: `hunk:${index}:${lineIndex}`,
+                className: `${gitDiffLineClass(line)} dsh-ce-git-diff-row`,
+              },
+                isChange
+                  ? h('input', {
+                    type: 'checkbox',
+                    className: 'dsh-ce-git-line-check',
+                    'data-hunk': String(index),
+                    'data-line': String(currentOrdinal),
+                    checked: selectedDiffLines.has(`${index}:${currentOrdinal}`),
+                    'aria-label': `${diff.path} ${index}:${currentOrdinal}`,
+                    disabled: busy !== '',
+                    onChange: () => toggleDiffLine(index, currentOrdinal),
+                  })
+                  : h('span', { className: 'dsh-ce-git-line-check-gap' }),
+                h('span', { className: 'dsh-ce-git-line-text' }, line === '' ? ' ' : line),
+              ))
             })
           })
         }
@@ -3785,6 +4074,27 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-ce-output-spacer' }),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setDiff(null) }, t('diff.close')),
         ),
+        parsedDiff !== null && parsedDiff.hunks.length > 0 ? h('div', { className: 'dsh-ce-git-line-tools' },
+          h('span', { className: 'dsh-ce-git-selected-lines' }, t('git.selectedLines', { count: selectedDiffLines.size })),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-select-all-lines',
+            disabled: busy !== '' || allDiffLineKeys.length === 0,
+            onClick: () => setSelectedDiffLines(new Set(allDiffLineKeys)),
+          }, t('git.selectAllLines')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-clear-lines',
+            disabled: busy !== '' || selectedDiffLines.size === 0,
+            onClick: () => setSelectedDiffLines(new Set()),
+          }, t('git.clearSelectedLines')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-stage-selected-lines',
+            disabled: busy !== '' || selectedDiffLines.size === 0,
+            onClick: () => void stageSelectedLines(),
+          }, diff.staged === true ? t('git.unstageSelectedLines') : t('git.stageSelectedLines')),
+        ) : null,
         diff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
         h('pre', { className: 'dsh-ce-git-diff-body' }, ...diffLines),
       )
@@ -3885,6 +4195,7 @@ window.__ModuleLoader__.load({
       const [quickOpen, setQuickOpen] = useState(false)
       const [reloadToken, setReloadToken] = useState(0)
       const [gitPanel, setGitPanel] = useState(false)
+      const [trashOpen, setTrashOpen] = useState(false)
       const [gitChangeTick, setGitChangeTick] = useState(0)
       const [cursor, setCursor] = useState({ line: 1, col: 1 })
       const [modeMenu, setModeMenu] = useState(null)
@@ -4252,6 +4563,11 @@ window.__ModuleLoader__.load({
       // Insert a file mention into the current chat draft. The span comes from the
       // compose box so the mention lands where the caret already is.
       const addFileToChat = useCallback(async (path) => {
+        if (mentionNeedsCopyFallback(path)) {
+          const copied = await writeClipboard(`@${path}`)
+          flash(copied ? t('tab.fileMentionCopiedSpecial') : t('tab.fileCopyFailed'))
+          return
+        }
         const mention = `${formatFileMention(path)} `
         const actions = inputActions
         if (actions !== null && actions !== undefined
@@ -5754,7 +6070,7 @@ window.__ModuleLoader__.load({
         const hasOverlay = selectionMenu !== null || tabMenu !== null || modeMenu !== null
           || launchMenu !== null || envPicker === true || quickOpen === true
           || commandOpen === true || searchOpen === true || findOpen === true
-          || treeMenuOpen === true || gitPanel === true
+          || treeMenuOpen === true || gitPanel === true || trashOpen === true
         const modifier = event.ctrlKey === true || event.metaKey === true
         const key = modifier ? event.key.toLowerCase() : ''
         if (hasOverlay && (event.key === 'F5' || event.key === 'F12' || (modifier && (key === 's' || key === 'w')))) {
@@ -5817,7 +6133,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, gitPanel, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, treeMenuOpen])
+      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, gitPanel, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, trashOpen, treeMenuOpen])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -5985,6 +6301,20 @@ window.__ModuleLoader__.load({
           }, t('quick.title')),
           h('button', {
             type: 'button',
+            className: 'dsh-ce-btn dsh-ce-head-trash',
+            disabled: root === '',
+            title: t('trash.title'),
+            onClick: () => {
+              setSearchOpen(false)
+              setQuickOpen(false)
+              setCommandOpen(false)
+              setFindOpen(false)
+              setGitPanel(false)
+              setTrashOpen(true)
+            },
+          }, t('trash.open')),
+          h('button', {
+            type: 'button',
             className: 'dsh-ce-btn dsh-ce-head-git',
             disabled: root === '',
             title: t('git.title'),
@@ -6093,6 +6423,7 @@ window.__ModuleLoader__.load({
               revealToken,
               onReveal: (path) => void revealPath(path),
               onCopyPath: (path) => void copyToClipboard(path, t('tree.pathLabel')),
+              onOpenTrash: () => setTrashOpen(true),
               onMenuOpenChange: handleTreeMenuOpenChange,
               treeMenuCloseRef,
               beforeMenuOpen: handleTreeMenuBeforeOpen,
@@ -6431,6 +6762,13 @@ window.__ModuleLoader__.load({
                 askConfirm,
                 onToast: (message) => flash(message),
                 onClose: () => setGitPanel(false),
+              }) : null,
+              trashOpen ? h(TrashPanel, {
+                root,
+                askConfirm,
+                onToast: (message) => flash(message),
+                onClose: () => setTrashOpen(false),
+                onChanged: () => setReloadToken((token) => token + 1),
               }) : null,
               commandOpen ? h(CommandPalette, {
                 commands,
@@ -6775,6 +7113,13 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [caseSensitive, setCaseSensitive] = useState(false)
       const [wholeWord, setWholeWord] = useState(false)
+      const [respectGitignore, setRespectGitignore] = useState(() => {
+        try {
+          return window.localStorage?.getItem('dsh-code-editor:grep-gitignore') !== '0'
+        } catch {
+          return true
+        }
+      })
       const [state, setState] = useState({
         loading: false,
         resultsQuery: '',
@@ -6789,6 +7134,14 @@ window.__ModuleLoader__.load({
       })
       const inputRef = useRef(null)
       const busyRef = useRef(false)
+
+      useEffect(() => {
+        try {
+          window.localStorage?.setItem?.('dsh-code-editor:grep-gitignore', respectGitignore ? '1' : '0')
+        } catch {
+          /* storage can be unavailable */
+        }
+      }, [respectGitignore])
 
       useEffect(() => {
         const timer = window.setTimeout(() => {
@@ -6823,7 +7176,7 @@ window.__ModuleLoader__.load({
           const [contentOutcome, filesOutcome] = await Promise.allSettled([
             callApi('grep', {
               method: 'POST',
-              body: { root, q: needle, caseSensitive: caseSensitive === true, wholeWord: wholeWord === true },
+              body: { root, q: needle, caseSensitive: caseSensitive === true, wholeWord: wholeWord === true, respectGitignore: respectGitignore !== false },
             }),
             callApi('search', { params: { root, q: needle } }),
           ])
@@ -6872,7 +7225,7 @@ window.__ModuleLoader__.load({
           alive = false
           window.clearTimeout(timer)
         }
-      }, [root, needle, caseSensitive, wholeWord])
+      }, [root, needle, caseSensitive, wholeWord, respectGitignore])
 
       const groups = useMemo(() => {
         const map = new Map()
@@ -6990,6 +7343,16 @@ window.__ModuleLoader__.load({
             'data-active': wholeWord ? 'true' : undefined,
             onClick: () => setWholeWord((current) => !current),
           }, 'W'),
+          h('label', { className: 'dsh-ce-search-gitignore-label', title: t('search.respectGitignoreHint') },
+            h('input', {
+              type: 'checkbox',
+              className: 'dsh-ce-search-gitignore',
+              checked: respectGitignore,
+              'aria-label': t('search.respectGitignore'),
+              onChange: (event) => setRespectGitignore(event.target.checked === true),
+            }),
+            t('search.respectGitignore'),
+          ),
           h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-search-close', title: t('panel.close'), onClick: onClose }, '×'),
         ),
         h('input', {

@@ -1967,6 +1967,348 @@ check('git D-4: a subdirectory log only lists commits touching the subtree',
   && (root45Log.json?.commits ?? []).some((commit) => commit.subject === 'root only change'),
   JSON.stringify({ sub: sub45Subjects, root: (root45Log.json?.commits ?? []).map((commit) => commit.subject) }))
 
+/* ---- source control: history grep and line-level hunk staging ---------------- */
+const t47GrepBase = `/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}`
+const t47GrepHit = await call(`${t47GrepBase}&grep=fifth`)
+check('git log grep: a message search returns the matching commit',
+  t47GrepHit.status === 200 && t47GrepHit.json?.commits?.length === 1 && t47GrepHit.json.commits[0].subject === 'fifth add')
+const t47GrepCase = await call(`${t47GrepBase}&grep=FIFTH`)
+check('git log grep: the search is case-insensitive',
+  t47GrepCase.status === 200 && t47GrepCase.json?.commits?.length === 1 && t47GrepCase.json.commits[0].subject === 'fifth add')
+const t47GrepMiss = await call(`${t47GrepBase}&grep=no-such-subject`)
+check('git log grep: a miss returns an empty page',
+  t47GrepMiss.status === 200 && t47GrepMiss.json?.commits?.length === 0 && t47GrepMiss.json.hasMore === false)
+const t47GrepPath = await call(`${t47GrepBase}&grep=fifth&path=b.txt`)
+const t47GrepPathMiss = await call(`${t47GrepBase}&grep=fifth&path=dir%2Fone.txt`)
+check('git log grep: the message search combines with the path filter',
+  t47GrepPath.status === 200 && t47GrepPath.json?.commits?.length === 1
+  && t47GrepPathMiss.status === 200 && t47GrepPathMiss.json?.commits?.length === 0,
+  JSON.stringify({ hit: t47GrepPath.json?.commits?.length, miss: t47GrepPathMiss.json?.commits?.length }))
+const t47GrepPage1 = await call(`${t47GrepBase}&grep=commit&limit=1&offset=0`)
+const t47GrepPage2 = await call(`${t47GrepBase}&grep=commit&limit=1&offset=1`)
+check('git log grep: hasMore paginates the filtered result',
+  t47GrepPage1.status === 200 && t47GrepPage1.json?.commits?.length === 1 && t47GrepPage1.json.hasMore === true
+  && t47GrepPage2.status === 200 && t47GrepPage2.json?.commits?.length === 1 && t47GrepPage2.json.hasMore === false,
+  JSON.stringify({ one: t47GrepPage1.json, two: t47GrepPage2.json?.commits?.length }))
+const t47GrepTooLong = await call(`${t47GrepBase}&grep=${'x'.repeat(201)}`)
+const t47GrepEmpty = await call(`${t47GrepBase}&grep=`)
+check('git log grep: empty or over-long searches are 400 invalid-request',
+  t47GrepTooLong.status === 400 && t47GrepTooLong.json?.error === 'invalid-request'
+  && t47GrepEmpty.status === 400 && t47GrepEmpty.json?.error === 'invalid-request',
+  `${t47GrepTooLong.status}/${t47GrepEmpty.status}`)
+
+const t47LineRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-lines47-'))
+const t47LineRun = (args) => execFileSync('git', ['-C', t47LineRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+t47LineRun(['init', '-q', '-b', 'main'])
+t47LineRun(['config', 'user.email', 'qa@example.com'])
+t47LineRun(['config', 'user.name', 'QA'])
+writeFileSync(join(t47LineRepo, 'plus.txt'), 'x\ny\nz\n')
+writeFileSync(join(t47LineRepo, 'minus.txt'), 'keep\nremove me\nkeep2\n')
+t47LineRun(['add', '.'])
+t47LineRun(['commit', '-q', '-m', 'base'])
+writeFileSync(join(t47LineRepo, 'plus.txt'), 'x\np1\np2\np3\nz\n')
+writeFileSync(join(t47LineRepo, 'minus.txt'), 'keep\nkeep2\n')
+const t47PlusStage = await call('/plugins/dsh-code-editor/git/stage-hunks', {
+  method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', hunks: [{ index: 0, lines: [1, 3] }] },
+})
+const t47PlusCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', staged: true } })
+const t47PlusUnstaged = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', staged: false } })
+check('git line staging: only selected + lines enter the index',
+  t47PlusStage.status === 200 && t47PlusCached.json?.diff?.includes('+p1') && t47PlusCached.json.diff.includes('+p3')
+  && !t47PlusCached.json.diff.includes('+p2') && t47PlusUnstaged.json?.diff?.includes('+p2'),
+  JSON.stringify({ cached: t47PlusCached.json?.diff?.slice(0, 120), unstaged: t47PlusUnstaged.json?.diff?.slice(0, 80) }))
+const t47MinusStage = await call('/plugins/dsh-code-editor/git/stage-hunks', {
+  method: 'POST', body: { root: t47LineRepo, path: 'minus.txt', hunks: [{ index: 0, lines: [0] }] },
+})
+const t47MinusCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: t47LineRepo, path: 'minus.txt', staged: true } })
+check('git line staging: a selected - line is removed while unselected - lines become context',
+  t47MinusStage.status === 200 && t47MinusCached.json?.diff?.includes('-remove me')
+  && !t47MinusCached.json.diff.includes('+keep'),
+  JSON.stringify(t47MinusCached.json?.diff?.slice(0, 120)))
+const t47PlusReverse = await call('/plugins/dsh-code-editor/git/stage-hunks', {
+  method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', hunks: [{ index: 0, lines: [0] }], reverse: true },
+})
+const t47PlusCachedAfterReverse = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', staged: true } })
+check('git line staging: reverse unstages only the selected + line',
+  t47PlusReverse.status === 200 && t47PlusCachedAfterReverse.json?.diff?.includes('+p3')
+  && !t47PlusCachedAfterReverse.json.diff.includes('+p1'),
+  JSON.stringify(t47PlusCachedAfterReverse.json?.diff?.slice(0, 120)))
+const t47LineInvalid = await call('/plugins/dsh-code-editor/git/stage-hunks', {
+  method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', hunks: [{ index: 0, lines: [99] }] },
+})
+const t47LineMixed = await call('/plugins/dsh-code-editor/git/stage-hunks', {
+  method: 'POST', body: { root: t47LineRepo, path: 'plus.txt', hunks: [0, { index: 0, lines: [0] }] },
+})
+check('git line staging: out-of-range lines and mixed whole/line requests are 400',
+  t47LineInvalid.status === 400 && t47LineInvalid.json?.error === 'invalid-request'
+  && t47LineMixed.status === 400 && t47LineMixed.json?.error === 'invalid-request',
+  `${t47LineInvalid.status}/${t47LineMixed.status}`)
+
+/* ---- workspace search gitignore and local recycle bin ----------------------- */
+const t48Repo = mkdtempSync(join(tmpdir(), 'dsh-ce-t48repo-'))
+const t48Run = (args) => execFileSync('git', ['-C', t48Repo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+t48Run(['init', '-q', '-b', 'main'])
+t48Run(['config', 'user.email', 'qa@example.com'])
+t48Run(['config', 'user.name', 'QA'])
+writeFileSync(join(t48Repo, '.gitignore'), 'secret.txt\ngenerated/\nignored_tracked.txt\n')
+writeFileSync(join(t48Repo, 'visible.txt'), 'needle visible\n')
+writeFileSync(join(t48Repo, 'ignored_tracked.txt'), 'needle tracked but ignored\n')
+writeFileSync(join(t48Repo, 'secret.txt'), 'needle secret\n')
+mkdirSync(join(t48Repo, 'generated'))
+writeFileSync(join(t48Repo, 'generated', 'out.txt'), 'needle generated\n')
+t48Run(['add', '.gitignore', 'visible.txt'])
+t48Run(['add', '-f', 'ignored_tracked.txt'])
+t48Run(['commit', '-q', '-m', 'base'])
+const t48GrepDefault = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: t48Repo, q: 'needle' } })
+const t48PathsDefault = (t48GrepDefault.json?.results ?? []).map((result) => result.path)
+const t48GrepAll = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: t48Repo, q: 'needle', respectGitignore: false } })
+const t48PathsAll = (t48GrepAll.json?.results ?? []).map((result) => result.path)
+check('grep gitignore: ignored files are excluded by default but tracked ones still match',
+  t48GrepDefault.status === 200 && t48PathsDefault.includes('visible.txt')
+  && t48PathsDefault.includes('ignored_tracked.txt') && !t48PathsDefault.includes('secret.txt')
+  && !t48PathsDefault.includes('generated/out.txt'),
+  JSON.stringify(t48PathsDefault))
+check('grep gitignore: respectGitignore=false includes untracked ignored files',
+  t48GrepAll.status === 200 && t48PathsAll.includes('secret.txt') && t48PathsAll.includes('generated/out.txt'),
+  JSON.stringify(t48PathsAll))
+const t48TrashDir = join(t48Repo, '.ce-trash')
+mkdirSync(t48TrashDir, { recursive: true })
+writeFileSync(join(t48TrashDir, 'hidden.txt'), 'needle in trash\n')
+const t48GrepTrash = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: t48Repo, q: 'needle' } })
+check('grep gitignore: the local recycle bin is never searched',
+  !(t48GrepTrash.json?.results ?? []).some((result) => result.path.includes('.ce-trash')))
+const t48Plain = mkdtempSync(join(tmpdir(), 'dsh-ce-t48plain-'))
+writeFileSync(join(t48Plain, 'plain.txt'), 'needle plain\n')
+const t48PlainGrep = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: t48Plain, q: 'needle' } })
+check('grep gitignore: a non-repository workspace keeps the plain traversal',
+  t48PlainGrep.status === 200 && (t48PlainGrep.json?.results ?? []).some((result) => result.path === 'plain.txt'))
+
+const t48Root = mkdtempSync(join(tmpdir(), 'dsh-ce-t48trash-'))
+writeFileSync(join(t48Root, 'gone.txt'), 'trash me\n')
+mkdirSync(join(t48Root, 'folder'))
+writeFileSync(join(t48Root, 'folder', 'deep.txt'), 'deep\n')
+const t48Trash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: 'gone.txt' } })
+const t48TrashDirExists = existsSync(join(t48Root, '.ce-trash'))
+const t48SidecarExists = existsSync(join(t48Root, '.ce-trash', `${t48Trash.json?.id ?? 'missing'}.json`))
+check('trash: a file is moved into .ce-trash with a sidecar and leaves its original path',
+  t48Trash.status === 200 && t48Trash.json?.trashed === true && t48Trash.json.id !== undefined
+  && !existsSync(join(t48Root, 'gone.txt')) && t48TrashDirExists && t48SidecarExists,
+  JSON.stringify(t48Trash.json))
+const t48List = await call(`/plugins/dsh-code-editor/trash?root=${encodeURIComponent(t48Root)}`)
+const t48Entry = (t48List.json?.entries ?? []).find((entry) => entry.id === t48Trash.json?.id)
+check('trash: listing returns id/name/originalPath/deletedAt/kind',
+  t48List.status === 200 && t48Entry?.name === 'gone.txt' && t48Entry?.originalPath === 'gone.txt'
+  && typeof t48Entry?.deletedAt === 'string' && t48Entry?.kind === 'file',
+  JSON.stringify(t48List.json))
+const t48Restore = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: t48Root, id: t48Trash.json.id } })
+check('trash: restore puts the file back with its content',
+  t48Restore.status === 200 && t48Restore.json?.restored === true && t48Restore.json.path === 'gone.txt'
+  && readFileSync(join(t48Root, 'gone.txt'), 'utf8') === 'trash me\n')
+const t48Trash2 = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: 'gone.txt' } })
+writeFileSync(join(t48Root, 'gone.txt'), 'occupied\n')
+const t48Conflict = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: t48Root, id: t48Trash2.json.id } })
+check('trash: restoring over an existing path is 409 conflict', t48Conflict.status === 409 && t48Conflict.json?.error === 'conflict',
+  `${t48Conflict.status} ${t48Conflict.json?.error}`)
+const t48TrashDir2 = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: 'folder' } })
+const t48PurgeOne = await call('/plugins/dsh-code-editor/trash/purge', { method: 'POST', body: { root: t48Root, id: t48TrashDir2.json.id } })
+const t48PurgeAll = await call('/plugins/dsh-code-editor/trash/purge', { method: 'POST', body: { root: t48Root } })
+check('trash: purge removes one entry and then clears the rest',
+  t48PurgeOne.status === 200 && t48PurgeOne.json?.purged === 1 && t48PurgeAll.status === 200 && t48PurgeAll.json?.purged >= 1,
+  JSON.stringify({ one: t48PurgeOne.json, all: t48PurgeAll.json }))
+const t48OutsideTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: '../outside.txt' } })
+const t48RootTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: '.' } })
+const t48TrashTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: '.ce-trash' } })
+check('trash: ../ is 403, the root itself is 400 and .ce-trash is protected',
+  t48OutsideTrash.status === 403 && t48RootTrash.status === 400 && t48TrashTrash.status === 400,
+  `${t48OutsideTrash.status}/${t48RootTrash.status}/${t48TrashTrash.status}`)
+writeFileSync(join(t48Root, 'keep.txt'), 'keep\n')
+await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t48Root, path: 'keep.txt' } })
+const t48Tree = await call(`/plugins/dsh-code-editor/tree?root=${encodeURIComponent(t48Root)}`)
+check('trash: .ce-trash never appears in the file tree',
+  t48Tree.status === 200 && !(t48Tree.json?.entries ?? []).some((entry) => entry.name === '.ce-trash'))
+
+/* ---- source control/search/trash: tester4 adversarial 0.17.1 + 0.18.0 ------- */
+const run49 = (dir, args) => execFileSync('git', ['-C', dir, ...args], {
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+}).toString()
+
+// A. Directory trash (Chinese/spaced name) keeps the nested content and restores.
+const trash49 = mkdtempSync(join(tmpdir(), 'dsh-ce-trash49-'))
+mkdirSync(join(trash49, '中文 目录', 'deep'), { recursive: true })
+writeFileSync(join(trash49, '中文 目录', 'deep', 'nested.txt'), 'nested content\n')
+const trash49Dir = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: '中文 目录' } })
+const trash49DirMeta = trash49Dir.json?.id === undefined ? null : readFileSync(join(trash49, '.ce-trash', `${trash49Dir.json.id}.json`), 'utf8')
+const trash49DirList = await call(`/plugins/dsh-code-editor/trash/list?root=${encodeURIComponent(trash49)}`)
+const trash49DirEntry = (trash49DirList.json?.entries ?? []).find((entry) => entry.id === trash49Dir.json?.id)
+check('trash: a Chinese/spaced directory moves with a sidecar and leaves the tree',
+  trash49Dir.status === 200 && trash49Dir.json?.kind === 'dir'
+  && trash49Dir.json?.originalPath === '中文 目录'
+  && existsSync(join(trash49, '中文 目录')) === false
+  && trash49DirMeta !== null && JSON.parse(trash49DirMeta).kind === 'dir'
+  && trash49DirEntry?.name === '中文 目录' && trash49DirEntry?.kind === 'dir',
+  JSON.stringify(trash49Dir.json))
+const trash49DirRestore = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: trash49, id: trash49Dir.json?.id } })
+check('trash: restoring a directory brings back its nested content',
+  trash49DirRestore.status === 200 && readFileSync(join(trash49, '中文 目录', 'deep', 'nested.txt'), 'utf8') === 'nested content\n')
+
+// B. Same-name files trashed twice, restore conflict, purge then restore 404.
+writeFileSync(join(trash49, 'dup.txt'), 'first\n')
+const trash49Dup1 = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: 'dup.txt' } })
+writeFileSync(join(trash49, 'dup.txt'), 'second\n')
+const trash49Dup2 = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: 'dup.txt' } })
+const trash49DupList = await call(`/plugins/dsh-code-editor/trash?root=${encodeURIComponent(trash49)}`)
+check('trash: trashing the same name twice creates two distinct entries',
+  trash49Dup1.status === 200 && trash49Dup2.status === 200 && trash49Dup1.json?.id !== trash49Dup2.json?.id
+  && (trash49DupList.json?.entries ?? []).filter((entry) => entry.name === 'dup.txt').length === 2,
+  JSON.stringify({ first: trash49Dup1.json?.id, second: trash49Dup2.json?.id }))
+const trash49Restore1 = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: trash49, id: trash49Dup1.json?.id } })
+const trash49Restore2 = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: trash49, id: trash49Dup2.json?.id } })
+check('trash: restoring the second same-name entry conflicts with the restored first',
+  trash49Restore1.status === 200 && trash49Restore2.status === 409 && trash49Restore2.json?.error === 'conflict'
+  && readFileSync(join(trash49, 'dup.txt'), 'utf8') === 'first\n',
+  `${trash49Restore2.status} ${trash49Restore2.json?.error}`)
+const trash49Purge2 = await call('/plugins/dsh-code-editor/trash/purge', { method: 'POST', body: { root: trash49, id: trash49Dup2.json?.id } })
+const trash49RestorePurged = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: trash49, id: trash49Dup2.json?.id } })
+const trash49PurgeAll = await call('/plugins/dsh-code-editor/trash/purge', { method: 'POST', body: { root: trash49 } })
+const trash49PurgeEmpty = await call('/plugins/dsh-code-editor/trash/purge', { method: 'POST', body: { root: trash49 } })
+check('trash: purging one entry makes it unrestorable and purging all drains the bin',
+  trash49Purge2.status === 200 && trash49Purge2.json?.purged === 1
+  && trash49RestorePurged.status === 404 && trash49RestorePurged.json?.error === 'not-found'
+  && trash49PurgeAll.status === 200 && trash49PurgeAll.json?.purged === 0
+  && trash49PurgeEmpty.status === 200 && trash49PurgeEmpty.json?.purged === 0,
+  JSON.stringify({ restoredPurged: trash49RestorePurged.status, purgeAll: trash49PurgeAll.json }))
+
+// C. Path/id safety and the protected trash folder.
+const trash49Escape = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: '../outside.txt' } })
+const trash49Absolute = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: 'C:\\\\Windows\\\\win.ini' } })
+const trash49Root = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: '' } })
+const trash49Protected = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: '.ce-trash/anything' } })
+const trash49Missing = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: trash49, path: 'no-such-49.txt' } })
+const trash49BadId = await call('/plugins/dsh-code-editor/trash/restore', { method: 'POST', body: { root: trash49, id: '../x' } })
+check('trash: escapes, absolute/root paths, .ce-trash and missing paths are refused',
+  trash49Escape.status === 403 && trash49Absolute.status === 400 && trash49Root.status === 400
+  && trash49Protected.status === 400 && trash49Missing.status === 404 && trash49BadId.status === 400,
+  `${trash49Escape.status}/${trash49Absolute.status}/${trash49Root.status}/${trash49Protected.status}/${trash49Missing.status}/${trash49BadId.status}`)
+
+// D. grep respects .gitignore (files + directories + tracked-but-ignored).
+const g49 = mkdtempSync(join(tmpdir(), 'dsh-ce-grep49-'))
+run49(g49, ['init', '-q', '-b', 'main'])
+run49(g49, ['config', 'user.email', 'qa@example.com'])
+run49(g49, ['config', 'user.name', 'QA'])
+writeFileSync(join(g49, 'tracked.txt'), 'needle tracked\n')
+writeFileSync(join(g49, 'tracked-old.txt'), 'needle tracked-old\n')
+run49(g49, ['add', '.'])
+run49(g49, ['commit', '-q', '-m', 'base'])
+writeFileSync(join(g49, '.gitignore'), 'ignored.txt\nignored-dir/\ntracked-old.txt\n')
+writeFileSync(join(g49, 'ignored.txt'), 'needle ignored\n')
+mkdirSync(join(g49, 'ignored-dir'))
+writeFileSync(join(g49, 'ignored-dir', 'secret.txt'), 'needle ignored dir\n')
+const g49Default = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: g49, q: 'needle' } })
+const g49Paths = (g49Default.json?.results ?? []).map((row) => row.path).sort()
+const g49All = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: g49, q: 'needle', respectGitignore: false } })
+const g49AllPaths = (g49All.json?.results ?? []).map((row) => row.path).sort()
+check('grep gitignore: ignored files and directories are excluded, tracked-but-ignored still matches',
+  g49Default.status === 200 && JSON.stringify(g49Paths) === JSON.stringify(['tracked-old.txt', 'tracked.txt']),
+  JSON.stringify(g49Paths))
+check('grep gitignore: respectGitignore=false also searches the ignored files',
+  g49All.status === 200 && g49AllPaths.includes('ignored.txt') && g49AllPaths.includes('ignored-dir/secret.txt')
+  && g49AllPaths.includes('tracked.txt'),
+  JSON.stringify(g49AllPaths))
+mkdirSync(join(g49, '.ce-trash'))
+writeFileSync(join(g49, '.ce-trash', 'old-file.txt'), 'needle in trash\n')
+const g49Trash = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: g49, q: 'needle', respectGitignore: false } })
+check('grep gitignore: .ce-trash is never searched even without the gitignore filter',
+  !(g49Trash.json?.results ?? []).some((row) => row.path.includes('.ce-trash')),
+  JSON.stringify((g49Trash.json?.results ?? []).map((row) => row.path)))
+// A subdirectory workspace greps only its own subtree (git ls-files is cwd-relative).
+const g49sub = mkdtempSync(join(tmpdir(), 'dsh-ce-grep49sub-'))
+run49(g49sub, ['init', '-q', '-b', 'main'])
+run49(g49sub, ['config', 'user.email', 'qa@example.com'])
+run49(g49sub, ['config', 'user.name', 'QA'])
+mkdirSync(join(g49sub, 'sub'))
+writeFileSync(join(g49sub, 'outside.txt'), 'needle outside\n')
+writeFileSync(join(g49sub, 'sub', 'inside.txt'), 'needle inside\n')
+run49(g49sub, ['add', '.'])
+run49(g49sub, ['commit', '-q', '-m', 'base'])
+const g49subSearch = await call('/plugins/dsh-code-editor/grep', { method: 'POST', body: { root: join(g49sub, 'sub'), q: 'needle' } })
+const g49subPaths = (g49subSearch.json?.results ?? []).map((row) => row.path)
+check('grep: a subdirectory workspace searches only its own subtree with root-relative paths',
+  g49subSearch.status === 200 && JSON.stringify(g49subPaths) === JSON.stringify(['inside.txt']),
+  JSON.stringify(g49subPaths))
+
+// E. git log grep pagination boundaries and combination.
+const h49 = mkdtempSync(join(tmpdir(), 'dsh-ce-hist49-'))
+run49(h49, ['init', '-q', '-b', 'main'])
+run49(h49, ['config', 'user.email', 'qa@example.com'])
+run49(h49, ['config', 'user.name', 'QA'])
+for (let index = 0; index < 4; index += 1) {
+  const name = index % 2 === 0 ? 'a.txt' : 'b.txt'
+  writeFileSync(join(h49, name), `line ${index}\n`)
+  run49(h49, ['add', '.'])
+  run49(h49, ['commit', '-q', '-m', `${index < 3 ? 'Fix' : 'Other'} commit ${index}`])
+}
+const h49GrepPage1 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(h49)}&grep=fix&limit=1&offset=0`)
+const h49GrepPage2 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(h49)}&grep=fix&limit=1&offset=1`)
+const h49GrepPage3 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(h49)}&grep=fix&limit=1&offset=2`)
+const h49GrepPage4 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(h49)}&grep=fix&limit=1&offset=3`)
+const h49GrepPath = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(h49)}&grep=fix&path=b.txt`)
+check('git log grep: pagination boundaries follow the filtered commits',
+  h49GrepPage1.status === 200 && h49GrepPage1.json?.commits?.length === 1 && h49GrepPage1.json?.hasMore === true
+  && h49GrepPage2.status === 200 && h49GrepPage2.json?.hasMore === true
+  && h49GrepPage3.status === 200 && h49GrepPage3.json?.commits?.length === 1 && h49GrepPage3.json?.hasMore === false
+  && h49GrepPage4.status === 200 && h49GrepPage4.json?.commits?.length === 0 && h49GrepPage4.json?.hasMore === false
+  && (h49GrepPath.json?.commits ?? []).length === 1,
+  JSON.stringify({ p1: h49GrepPage1.json?.hasMore, p2: h49GrepPage2.json?.hasMore, p3: h49GrepPage3.json?.hasMore, p4: h49GrepPage4.json?.commits?.length, path: (h49GrepPath.json?.commits ?? []).length }))
+
+// F. Line-level staging: selecting all change lines equals the whole hunk; partial
+//    additions leave the rest in the working tree; reverse only removes what was selected.
+const l49 = mkdtempSync(join(tmpdir(), 'dsh-ce-line49-'))
+run49(l49, ['init', '-q', '-b', 'main'])
+run49(l49, ['config', 'user.email', 'qa@example.com'])
+run49(l49, ['config', 'user.name', 'QA'])
+writeFileSync(join(l49, 'a.txt'), 'alpha\nbravo\ncharlie\n')
+run49(l49, ['add', '.'])
+run49(l49, ['commit', '-q', '-m', 'base'])
+writeFileSync(join(l49, 'a.txt'), 'alpha\nBRAVO\nCHARLIE\n')
+const l49All = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [0, 1, 2, 3] }] } })
+const l49AllCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: l49, path: 'a.txt', staged: true } })
+check('git line staging: selecting every change line stages the whole hunk',
+  l49All.status === 200 && l49AllCached.json?.diff?.includes('+BRAVO') && l49AllCached.json.diff.includes('+CHARLIE')
+  && l49AllCached.json.diff.includes('-bravo') && l49AllCached.json.diff.includes('-charlie'),
+  JSON.stringify(l49All.json))
+const l49Unstage = await call('/plugins/dsh-code-editor/git/unstage', { method: 'POST', body: { root: l49, paths: ['a.txt'] } })
+const l49PlusOnly = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [2] }] } })
+const l49PlusCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: l49, path: 'a.txt', staged: true } })
+check('git line staging: one selected + line enters the index while its - line stays unstaged',
+  l49Unstage.status === 200 && l49PlusOnly.status === 200
+  && l49PlusCached.json?.diff?.includes('+BRAVO') && !l49PlusCached.json.diff.includes('-bravo')
+  && !l49PlusCached.json.diff.includes('+CHARLIE'),
+  JSON.stringify((l49PlusCached.json?.diff ?? '').slice(0, 120)))
+const l49ReversePlus = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [0] }], reverse: true } })
+const l49ReverseCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: l49, path: 'a.txt', staged: true } })
+check('git line staging: reversing one selected line removes only that line from the index',
+  l49ReversePlus.status === 200 && !(l49ReverseCached.json?.diff ?? '').includes('+BRAVO'),
+  JSON.stringify((l49ReverseCached.json?.diff ?? '').slice(0, 120)))
+const l49Dup = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [0] }, { index: 0, lines: [1] }] } })
+const l49EmptyLines = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [] }] } })
+const l49BadLine = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [99] }] } })
+const l49Mixed = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [0, { index: 0, lines: [1] }] } })
+check('git line staging: duplicate, empty, out-of-range and mixed line requests are 400',
+  l49Dup.status === 400 && l49EmptyLines.status === 400 && l49BadLine.status === 400 && l49Mixed.status === 400
+  && l49Dup.json?.error === 'invalid-request',
+  `${l49Dup.status}/${l49EmptyLines.status}/${l49BadLine.status}/${l49Mixed.status}`)
+// Unstage everything again so the forward deletion-only selection starts from a clean index.
+await call('/plugins/dsh-code-editor/git/unstage', { method: 'POST', body: { root: l49, paths: ['a.txt'] } })
+const l49MinusOnly = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: l49, path: 'a.txt', hunks: [{ index: 0, lines: [0] }] } })
+const l49MinusCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: l49, path: 'a.txt', staged: true } })
+const l49MinusStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(l49)}`)
+const l49MinusRow = (l49MinusStatus.json?.changes ?? []).find((change) => change.path === 'a.txt')
+check('git line staging: a deletion-only selection stages the removal without the kept additions',
+  l49MinusOnly.status === 200 && (l49MinusCached.json?.diff ?? '').includes('-bravo')
+  && !(l49MinusCached.json?.diff ?? '').includes('+BRAVO')
+  && l49MinusRow?.staged === true && l49MinusRow?.unstaged === true,
+  JSON.stringify({ status: l49MinusRow, cached: (l49MinusCached.json?.diff ?? '').slice(0, 100) }))
+
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))
 const condaBase = join(fakeHome, 'anaconda3')
