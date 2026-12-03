@@ -1461,6 +1461,512 @@ const d1MissingDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 
 check('git D-3: a missing untracked path with no diff stays 404',
   d1MissingDiff.status === 404 && d1MissingDiff.json?.error === 'not-found', `${d1MissingDiff.status} ${d1MissingDiff.json?.error}`)
 
+/* ---- source control: hunk staging and conflict resolution --------------------- */
+const hunkRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-hunk-'))
+const hunkRun = (args) => execFileSync('git', ['-C', hunkRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+hunkRun(['init', '-q', '-b', 'main'])
+hunkRun(['config', 'user.email', 'qa@example.com'])
+hunkRun(['config', 'user.name', 'QA'])
+const hunkLines = (first, last) => `${Array.from({ length: 30 }, (_, i) => (i === 0 ? first : i === 29 ? last : `line ${i + 1}`)).join('\n')}\n`
+writeFileSync(join(hunkRepo, 'two.txt'), hunkLines('first base', 'last base'))
+writeFileSync(join(hunkRepo, 'clean.txt'), 'clean\n')
+hunkRun(['add', '.'])
+hunkRun(['commit', '-q', '-m', 'base'])
+writeFileSync(join(hunkRepo, 'two.txt'), hunkLines('first changed', 'last changed'))
+const hunkStage = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunkRepo, path: 'two.txt', hunks: [0] } })
+const hunkStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(hunkRepo)}`)
+const hunkChange = (hunkStatus.json?.changes ?? []).find((change) => change.path === 'two.txt')
+const hunkCached = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: hunkRepo, path: 'two.txt', staged: true } })
+check('git hunks: staging one hunk leaves both staged and unstaged changes',
+  hunkStage.status === 200 && JSON.stringify(hunkStage.json?.applied) === JSON.stringify([0])
+  && hunkStage.json?.remaining === 1 && hunkChange?.staged === true && hunkChange?.unstaged === true,
+  JSON.stringify({ response: hunkStage.json, change: hunkChange }))
+check('git hunks: only the selected hunk is in the index',
+  hunkCached.status === 200 && hunkCached.json?.diff?.includes('+first changed')
+  && !hunkCached.json.diff.includes('+last changed'), JSON.stringify(hunkCached.json?.diff?.slice(0, 120)))
+const hunkReverse = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunkRepo, path: 'two.txt', hunks: [0], reverse: true } })
+const hunkStatusAfterReverse = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(hunkRepo)}`)
+const hunkChangeAfterReverse = (hunkStatusAfterReverse.json?.changes ?? []).find((change) => change.path === 'two.txt')
+check('git hunks: reverse unstages the selected hunk again',
+  hunkReverse.status === 200 && hunkChangeAfterReverse?.staged === false && hunkChangeAfterReverse?.unstaged === true,
+  JSON.stringify(hunkChangeAfterReverse))
+const hunkInvalid = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunkRepo, path: 'two.txt', hunks: [9] } })
+check('git hunks: an out-of-range hunk index is 400 invalid-request',
+  hunkInvalid.status === 400 && hunkInvalid.json?.error === 'invalid-request', `${hunkInvalid.status} ${hunkInvalid.json?.error}`)
+const hunkClean = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunkRepo, path: 'clean.txt', hunks: [0] } })
+check('git hunks: an unmodified file reports 400 no-changes',
+  hunkClean.status === 400 && hunkClean.json?.error === 'no-changes', `${hunkClean.status} ${hunkClean.json?.error}`)
+
+const conflictRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-conflict-'))
+const conflictRun = (args) => execFileSync('git', ['-C', conflictRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+conflictRun(['init', '-q', '-b', 'main'])
+conflictRun(['config', 'user.email', 'qa@example.com'])
+conflictRun(['config', 'user.name', 'QA'])
+writeFileSync(join(conflictRepo, 'a.txt'), 'base A\n')
+writeFileSync(join(conflictRepo, 'b.txt'), 'base B\n')
+conflictRun(['add', '.'])
+conflictRun(['commit', '-q', '-m', 'base'])
+conflictRun(['checkout', '-q', '-b', 'other'])
+writeFileSync(join(conflictRepo, 'a.txt'), 'theirs A\n')
+writeFileSync(join(conflictRepo, 'b.txt'), 'theirs B\n')
+conflictRun(['commit', '-q', '-am', 'theirs'])
+conflictRun(['checkout', '-q', 'main'])
+writeFileSync(join(conflictRepo, 'a.txt'), 'ours A\n')
+writeFileSync(join(conflictRepo, 'b.txt'), 'ours B\n')
+conflictRun(['commit', '-q', '-am', 'ours'])
+try { conflictRun(['merge', 'other']) } catch { /* expected conflict */ }
+const conflictInfo = await call(`/plugins/dsh-code-editor/git/conflict?root=${encodeURIComponent(conflictRepo)}&path=a.txt`)
+check('git conflict: base/ours/theirs are returned for a conflicted file',
+  conflictInfo.status === 200 && conflictInfo.json?.base === 'base A\n'
+  && conflictInfo.json?.ours === 'ours A\n' && conflictInfo.json?.theirs === 'theirs A\n',
+  JSON.stringify(conflictInfo.json))
+const resolveOurs = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conflictRepo, path: 'a.txt', side: 'ours' } })
+const resolveTheirs = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conflictRepo, path: 'b.txt', side: 'theirs' } })
+const resolvedStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(conflictRepo)}`)
+const resolvedA = (resolvedStatus.json?.changes ?? []).find((change) => change.path === 'a.txt')
+const resolvedB = (resolvedStatus.json?.changes ?? []).find((change) => change.path === 'b.txt')
+check('git conflict: resolve ours/theirs writes the chosen side and stages the file',
+  resolveOurs.status === 200 && resolveTheirs.status === 200
+  && readFileSync(join(conflictRepo, 'a.txt'), 'utf8') === 'ours A\n'
+  && readFileSync(join(conflictRepo, 'b.txt'), 'utf8') === 'theirs B\n'
+  && !(resolvedStatus.json?.changes ?? []).some((change) => change.kind === 'conflicted')
+  && resolvedA?.staged !== false && resolvedB?.staged === true
+  && resolvedB?.kind !== 'conflicted',
+  JSON.stringify({ a: resolvedA, b: resolvedB }))
+const resolveNonConflicted = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conflictRepo, path: 'a.txt', side: 'ours' } })
+check('git conflict: resolving a non-conflicted file is 400 not-conflicted',
+  resolveNonConflicted.status === 400 && resolveNonConflicted.json?.error === 'not-conflicted',
+  `${resolveNonConflicted.status} ${resolveNonConflicted.json?.error}`)
+const conflictBadSide = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: hunkRepo, path: 'two.txt', side: 'mine' } })
+check('git conflict: an invalid side is 400 invalid-request',
+  conflictBadSide.status === 400 && conflictBadSide.json?.error === 'invalid-request', `${conflictBadSide.status} ${conflictBadSide.json?.error}`)
+
+/* ---- source control: commit history log/show --------------------------------- */
+const hlogRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-hlog-'))
+const hlogRun = (args) => execFileSync('git', ['-C', hlogRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+hlogRun(['init', '-q', '-b', 'main'])
+hlogRun(['config', 'user.email', 'qa@example.com'])
+hlogRun(['config', 'user.name', 'QA'])
+mkdirSync(join(hlogRepo, 'dir'))
+writeFileSync(join(hlogRepo, 'a.txt'), 'alpha\n')
+writeFileSync(join(hlogRepo, 'dir', 'one.txt'), 'one\n')
+hlogRun(['add', '.'])
+hlogRun(['commit', '-q', '-m', 'first commit'])
+writeFileSync(join(hlogRepo, 'a.txt'), 'alpha changed\n')
+hlogRun(['commit', '-q', '-am', 'second commit'])
+hlogRun(['mv', 'a.txt', 'renamed.txt'])
+hlogRun(['commit', '-q', '-m', 'third rename'])
+unlinkSync(join(hlogRepo, 'dir', 'one.txt'))
+hlogRun(['commit', '-q', '-am', 'fourth delete'])
+writeFileSync(join(hlogRepo, 'b.txt'), 'bee\n')
+hlogRun(['add', 'b.txt'])
+hlogRun(['commit', '-q', '-m', 'fifth add'])
+hlogRun(['tag', 'v1'])
+const hlogPage = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}&limit=2&offset=0`)
+check('git log: returns the newest commits with fields and a hasMore flag',
+  hlogPage.status === 200 && hlogPage.json?.commits?.length === 2
+  && hlogPage.json.commits[0].subject === 'fifth add' && hlogPage.json.commits[1].subject === 'fourth delete'
+  && /^[0-9a-f]{40}$/.test(hlogPage.json.commits[0].hash)
+  && hlogPage.json.commits[0].shortHash.length >= 7
+  && typeof hlogPage.json.commits[0].author === 'string' && hlogPage.json.commits[0].email === 'qa@example.com'
+  && typeof hlogPage.json.commits[0].date === 'string'
+  && hlogPage.json.hasMore === true,
+  JSON.stringify(hlogPage.json?.commits?.map((commit) => commit.subject)))
+check('git log: the newest commit carries its refs decoration',
+  String(hlogPage.json?.commits?.[0]?.refs ?? '').includes('v1'), String(hlogPage.json?.commits?.[0]?.refs))
+const hlogPage2 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}&limit=2&offset=2`)
+check('git log: offset pages through the history',
+  hlogPage2.status === 200 && hlogPage2.json?.commits?.map((commit) => commit.subject).join('|') === 'third rename|second commit')
+const hlogPath = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}&limit=30&path=b.txt`)
+check('git log: a path filter only lists commits touching that file',
+  hlogPath.status === 200 && hlogPath.json?.commits?.length === 1 && hlogPath.json.commits[0].subject === 'fifth add')
+const hlogBadLimit = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}&limit=0`)
+check('git log: an out-of-range limit is 400 invalid-request',
+  hlogBadLimit.status === 400 && hlogBadLimit.json?.error === 'invalid-request')
+const hlogRename = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogRepo)}&limit=30`)
+const renameHash = (hlogRename.json?.commits ?? []).find((commit) => commit.subject === 'third rename')?.hash
+const hlogShow = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hlogRepo)}&hash=${renameHash}`)
+const renameFile = (hlogShow.json?.files ?? []).find((file) => file.path === 'renamed.txt')
+check('git show: the commit file list includes rename oldPath and status',
+  hlogShow.status === 200 && renameFile?.status?.startsWith('R') && renameFile?.oldPath === 'a.txt',
+  JSON.stringify(hlogShow.json?.files))
+const fifthHash = (hlogRename.json?.commits ?? []).find((commit) => commit.subject === 'fifth add')?.hash
+const hlogFileDiff = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hlogRepo)}&hash=${fifthHash}&path=b.txt`)
+check('git show: a per-file diff contains the hunk and added line',
+  hlogFileDiff.status === 200 && hlogFileDiff.json?.diff?.includes('@@') && hlogFileDiff.json.diff.includes('+bee'),
+  JSON.stringify(hlogFileDiff.json?.diff?.slice(0, 80)))
+const hlogBadHash = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hlogRepo)}&hash=xyz`)
+check('git show: an invalid hash is 400 invalid-request', hlogBadHash.status === 400 && hlogBadHash.json?.error === 'invalid-request')
+const hlogUnknown = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hlogRepo)}&hash=0123456789abcdef0123456789abcdef01234567`)
+check('git show: an unknown commit is 404 not-found', hlogUnknown.status === 404 && hlogUnknown.json?.error === 'not-found')
+const hlogEmptyRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-hempty-'))
+execFileSync('git', ['-C', hlogEmptyRepo, 'init', '-q', '-b', 'main'])
+const hlogEmpty = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hlogEmptyRepo)}`)
+check('git log: an empty repository returns an empty page',
+  hlogEmpty.status === 200 && Array.isArray(hlogEmpty.json?.commits) && hlogEmpty.json.commits.length === 0
+  && hlogEmpty.json.hasMore === false)
+const hlogSubRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-hsub-'))
+mkdirSync(join(hlogSubRepo, 'sub'))
+const hlogSubRun = (args) => execFileSync('git', ['-C', hlogSubRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+hlogSubRun(['init', '-q', '-b', 'main'])
+hlogSubRun(['config', 'user.email', 'qa@example.com'])
+hlogSubRun(['config', 'user.name', 'QA'])
+writeFileSync(join(hlogSubRepo, 'sub', 'inner.txt'), 'inner\n')
+hlogSubRun(['add', '.'])
+hlogSubRun(['commit', '-q', '-m', 'sub commit'])
+const hlogSubLog = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(join(hlogSubRepo, 'sub'))}&path=inner.txt`)
+const hlogSubHash = hlogSubLog.json?.commits?.[0]?.hash
+const hlogSubShow = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(join(hlogSubRepo, 'sub'))}&hash=${hlogSubHash}`)
+check('git history: a subdirectory workspace filters log/show paths to its subtree',
+  hlogSubLog.status === 200 && hlogSubLog.json?.commits?.length === 1
+  && (hlogSubShow.json?.files ?? []).length === 1 && hlogSubShow.json.files[0].path === 'inner.txt',
+  JSON.stringify(hlogSubShow.json?.files))
+
+/* ---- source control: tester4 adversarial hunk/conflict/log/show matrix ------- */
+const gap44 = (label, condition, detail = '') => {
+  console.log(`${condition ? 'PASS' : 'GAP'}  ${label}${detail ? `  ${detail}` : ''}`)
+}
+const run44 = (dir, args) => execFileSync('git', ['-C', dir, ...args], {
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+}).toString()
+const git44 = (dir, args) => {
+  try { return { code: 0, out: run44(dir, args) } } catch (error) {
+    return { code: error?.status ?? 1, out: `${error?.stdout ?? ''}${error?.stderr ?? ''}` }
+  }
+}
+const hunk44 = mkdtempSync(join(tmpdir(), 'dsh-ce-hunk44-'))
+run44(hunk44, ['init', '-q', '-b', 'main'])
+run44(hunk44, ['config', 'user.email', 'qa@example.com'])
+run44(hunk44, ['config', 'user.name', 'QA'])
+const hunk44Lines = (first, last) => `${Array.from({ length: 30 }, (_, i) => (i === 0 ? first : i === 29 ? last : `line ${i + 1}`)).join('\n')}\n`
+writeFileSync(join(hunk44, 'two.txt'), hunk44Lines('first base', 'last base'))
+writeFileSync(join(hunk44, 'bin.dat'), Buffer.from([0, 1, 2, 3]))
+run44(hunk44, ['add', '.'])
+run44(hunk44, ['commit', '-q', '-m', 'hunk base'])
+writeFileSync(join(hunk44, 'two.txt'), hunk44Lines('first changed', 'last changed'))
+// Stage the first hunk, then the hunk indices shift: staging index 0 again must take the
+// remaining (last) hunk, not fail on a stale index.
+const hunk44First = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [0] } })
+const hunk44Second = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [0] } })
+const hunk44CachedAll = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: hunk44, path: 'two.txt', staged: true } })
+const hunk44StatusAll = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(hunk44)}`)
+check('git hunks: staging a remaining hunk after the index shifts works in sequence',
+  hunk44First.status === 200 && hunk44Second.status === 200
+  && JSON.stringify(hunk44Second.json?.applied) === JSON.stringify([0])
+  && hunk44Second.json?.remaining === 0
+  && hunk44CachedAll.json?.diff?.includes('+first changed') && hunk44CachedAll.json.diff.includes('+last changed')
+  && (hunk44StatusAll.json?.changes ?? []).find((change) => change.path === 'two.txt')?.unstaged === false,
+  JSON.stringify({ first: hunk44First.json, second: hunk44Second.json }))
+// Reverse one staged hunk at a time.
+const hunk44ReverseFirst = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [0], reverse: true } })
+const hunk44CachedPartial = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: hunk44, path: 'two.txt', staged: true } })
+check('git hunks: reversing one staged hunk leaves the other staged hunk in the index',
+  hunk44ReverseFirst.status === 200
+  && !(hunk44CachedPartial.json?.diff ?? '').includes('+first changed')
+  && (hunk44CachedPartial.json?.diff ?? '').includes('+last changed'),
+  JSON.stringify((hunk44CachedPartial.json?.diff ?? '').slice(0, 120)))
+const hunk44ReverseSecond = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [0], reverse: true } })
+const hunk44ReverseEmpty = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [0], reverse: true } })
+check('git hunks: reversing with nothing staged is 400 no-changes (direction mismatch)',
+  hunk44ReverseSecond.status === 200 && hunk44ReverseEmpty.status === 400
+  && hunk44ReverseEmpty.json?.error === 'no-changes',
+  `${hunk44ReverseEmpty.status} ${hunk44ReverseEmpty.json?.error}`)
+// Duplicate and out-of-order selections are de-duplicated and sorted.
+const hunk44Dup = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [1, 0, 0] } })
+check('git hunks: duplicate/out-of-order selections are applied once and sorted',
+  hunk44Dup.status === 200 && JSON.stringify(hunk44Dup.json?.applied) === JSON.stringify([0, 1])
+  && hunk44Dup.json?.remaining === 0, JSON.stringify(hunk44Dup.json))
+const hunk44Empty = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [] } })
+const hunk44BadType = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: ['x'] } })
+const hunk44Neg = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'two.txt', hunks: [-1] } })
+check('git hunks: empty, non-integer and negative hunk lists are 400 invalid-request',
+  hunk44Empty.status === 400 && hunk44BadType.status === 400 && hunk44Neg.status === 400
+  && hunk44Empty.json?.error === 'invalid-request' && hunk44BadType.json?.error === 'invalid-request',
+  `${hunk44Empty.status}/${hunk44BadType.status}/${hunk44Neg.status}`)
+const hunk44Escape = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: '../two.txt', hunks: [0] } })
+const hunk44Absolute = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: join(hunk44, 'two.txt'), hunks: [0] } })
+check('git hunks: escaping and absolute hunk paths are refused before git runs',
+  hunk44Escape.status === 403 && hunk44Absolute.status === 400,
+  `${hunk44Escape.status}/${hunk44Absolute.status}`)
+writeFileSync(join(hunk44, 'bin.dat'), Buffer.from([0, 9, 8, 7, 6]))
+const hunk44Binary = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'bin.dat', hunks: [0] } })
+writeFileSync(join(hunk44, 'new44.txt'), 'new\n')
+const hunk44Untracked = await call('/plugins/dsh-code-editor/git/stage-hunks', { method: 'POST', body: { root: hunk44, path: 'new44.txt', hunks: [0] } })
+check('git hunks: binary and untracked files have no text hunks (400 no-changes)',
+  hunk44Binary.status === 400 && hunk44Binary.json?.error === 'no-changes'
+  && hunk44Untracked.status === 400 && hunk44Untracked.json?.error === 'no-changes',
+  `${hunk44Binary.status}/${hunk44Untracked.status}`)
+
+// Delete/modify conflict: one stage is missing, and resolving an existing side commits.
+const conf44 = mkdtempSync(join(tmpdir(), 'dsh-ce-conf44-'))
+run44(conf44, ['init', '-q', '-b', 'main'])
+run44(conf44, ['config', 'user.email', 'qa@example.com'])
+run44(conf44, ['config', 'user.name', 'QA'])
+writeFileSync(join(conf44, 'mod.txt'), 'base\n')
+run44(conf44, ['add', '.'])
+run44(conf44, ['commit', '-q', '-m', 'base'])
+run44(conf44, ['checkout', '-q', '-b', 'feature'])
+run44(conf44, ['rm', '-q', 'mod.txt'])
+run44(conf44, ['commit', '-q', '-m', 'delete on feature'])
+run44(conf44, ['checkout', '-q', 'main'])
+writeFileSync(join(conf44, 'mod.txt'), 'main side\n')
+run44(conf44, ['commit', '-q', '-am', 'modify on main'])
+git44(conf44, ['merge', 'feature'])
+const conf44Info = await call(`/plugins/dsh-code-editor/git/conflict?root=${encodeURIComponent(conf44)}&path=mod.txt`)
+check('git conflict: a delete/modify conflict exposes base and one existing side',
+  conf44Info.status === 200 && conf44Info.json?.base === 'base\n'
+  && conf44Info.json?.ours === 'main side\n' && conf44Info.json?.theirs === null
+  && conf44Info.json?.binary === false,
+  JSON.stringify({ base: conf44Info.json?.base, ours: conf44Info.json?.ours, theirs: conf44Info.json?.theirs }))
+const conf44NonConflict = await call(`/plugins/dsh-code-editor/git/conflict?root=${encodeURIComponent(conf44)}&path=clean-44.txt`)
+check('git conflict: asking for a missing/non-conflicted path is 400 not-conflicted',
+  conf44NonConflict.status === 400 && conf44NonConflict.json?.error === 'not-conflicted',
+  `${conf44NonConflict.status} ${conf44NonConflict.json?.error}`)
+const conf44Escape = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conf44, path: '../mod.txt', side: 'ours' } })
+check('git conflict: resolving with an escaping path is 403', conf44Escape.status === 403, String(conf44Escape.status))
+const conf44Resolve = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conf44, path: 'mod.txt', side: 'ours' } })
+const conf44Status = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(conf44)}`)
+const conf44Row = (conf44Status.json?.changes ?? []).find((change) => change.path === 'mod.txt')
+const conf44Commit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: conf44, message: 'resolve delete/modify' } })
+const conf44MergeHead = git44(conf44, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'])
+const conf44Parents = git44(conf44, ['log', '-1', '--format=%P']).out.trim().split(/\s+/).filter((hash) => hash !== '')
+const conf44Subject = git44(conf44, ['log', '-1', '--format=%s']).out.trim()
+check('git conflict: resolving a merge to ours commits with two parents and clears MERGE_HEAD',
+  conf44Resolve.status === 200 && conf44Resolve.json?.resolved === true
+  && readFileSync(join(conf44, 'mod.txt'), 'utf8') === 'main side\n'
+  && conf44Row?.kind !== 'conflicted' && conf44Commit.status === 200 && conf44Commit.json?.committed === true
+  && conf44MergeHead.code !== 0 && conf44Parents.length === 2 && conf44Subject === 'resolve delete/modify',
+  JSON.stringify({
+    mergeHead: conf44MergeHead.code,
+    parents: conf44Parents.length,
+    subject: conf44Subject,
+    commitStatus: conf44Commit.status,
+    commitError: conf44Commit.json?.error ?? null,
+  }))
+// Outside a merge, an index that already equals HEAD still reports nothing-to-commit.
+const plain44 = mkdtempSync(join(tmpdir(), 'dsh-ce-plain44-'))
+run44(plain44, ['init', '-q', '-b', 'main'])
+run44(plain44, ['config', 'user.email', 'qa@example.com'])
+run44(plain44, ['config', 'user.name', 'QA'])
+writeFileSync(join(plain44, 'a.txt'), 'clean\n')
+run44(plain44, ['add', '.'])
+run44(plain44, ['commit', '-q', '-m', 'clean base'])
+const plain44Commit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: plain44, message: 'nothing' } })
+check('git conflict: a non-merge commit with no staged changes is still 400 nothing-to-commit',
+  plain44Commit.status === 400 && plain44Commit.json?.error === 'nothing-to-commit',
+  `${plain44Commit.status} ${plain44Commit.json?.error}`)
+// A delete/modify conflict resolved to the deleted side: try it on a fresh repository.
+const conf44b = mkdtempSync(join(tmpdir(), 'dsh-ce-conf44b-'))
+run44(conf44b, ['init', '-q', '-b', 'main'])
+run44(conf44b, ['config', 'user.email', 'qa@example.com'])
+run44(conf44b, ['config', 'user.name', 'QA'])
+writeFileSync(join(conf44b, 'mod.txt'), 'base\n')
+run44(conf44b, ['add', '.'])
+run44(conf44b, ['commit', '-q', '-m', 'base'])
+run44(conf44b, ['checkout', '-q', '-b', 'feature'])
+run44(conf44b, ['rm', '-q', 'mod.txt'])
+run44(conf44b, ['commit', '-q', '-m', 'delete on feature'])
+run44(conf44b, ['checkout', '-q', 'main'])
+writeFileSync(join(conf44b, 'mod.txt'), 'main side\n')
+run44(conf44b, ['commit', '-q', '-am', 'modify on main'])
+git44(conf44b, ['merge', 'feature'])
+const conf44bTheirs = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conf44b, path: 'mod.txt', side: 'theirs' } })
+const conf44bStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(conf44b)}`)
+const conf44bRow = (conf44bStatus.json?.changes ?? []).find((change) => change.path === 'mod.txt')
+const conf44bCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: conf44b, message: 'accept deletion' } })
+const conf44bMergeHead = git44(conf44b, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'])
+const conf44bParents = git44(conf44b, ['log', '-1', '--format=%P']).out.trim().split(/\s+/).filter((hash) => hash !== '')
+check('git conflict: resolving a delete/modify conflict to the deleted side removes the file and commits the merge',
+  conf44bTheirs.status === 200 && conf44bTheirs.json?.resolved === true && conf44bTheirs.json?.deleted === true
+  && existsSync(join(conf44b, 'mod.txt')) === false
+  && conf44bRow?.kind === 'deleted' && conf44bRow?.staged === true
+  && conf44bCommit.status === 200 && conf44bCommit.json?.committed === true
+  && conf44bMergeHead.code !== 0 && conf44bParents.length === 2,
+  JSON.stringify({ resolve: conf44bTheirs.json, row: conf44bRow, commit: conf44bCommit.json?.committed, parents: conf44bParents.length }))
+const conf44bAgain = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: conf44b, path: 'mod.txt', side: 'theirs' } })
+check('git conflict: re-resolving an already resolved conflict is a readable 400 (never 500)',
+  conf44bAgain.status === 400 && conf44bAgain.json?.error === 'not-conflicted',
+  `${conf44bAgain.status} ${conf44bAgain.json?.error}`)
+
+// History paging/path-filter edge cases and show diff details.
+const hist44 = mkdtempSync(join(tmpdir(), 'dsh-ce-hist44-'))
+run44(hist44, ['init', '-q', '-b', 'main'])
+run44(hist44, ['config', 'user.email', 'qa@example.com'])
+run44(hist44, ['config', 'user.name', 'QA'])
+writeFileSync(join(hist44, 'a.txt'), 'one\n')
+run44(hist44, ['add', '.'])
+run44(hist44, ['commit', '-q', '-m', 'c1 add a'])
+writeFileSync(join(hist44, 'a.txt'), 'two\n')
+run44(hist44, ['commit', '-q', '-am', 'c2 edit a'])
+writeFileSync(join(hist44, 'b.txt'), 'bee\n')
+run44(hist44, ['add', '.'])
+run44(hist44, ['commit', '-q', '-m', 'c3 add b'])
+run44(hist44, ['rm', '-q', 'a.txt'])
+run44(hist44, ['commit', '-q', '-m', 'c4 delete a'])
+writeFileSync(join(hist44, 'big44.txt'), `${Array.from({ length: 12000 }, (_, i) => `big line number ${i}`).join('\n')}\n`)
+run44(hist44, ['add', '.'])
+run44(hist44, ['commit', '-q', '-m', 'c5 add big'])
+const hist44Limit0 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&limit=0`)
+const hist44Limit101 = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&limit=101`)
+const hist44LimitNaN = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&limit=abc`)
+const hist44OffsetNeg = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&offset=-1`)
+check('git log: invalid limit/offset values are 400 invalid-request',
+  hist44Limit0.status === 400 && hist44Limit101.status === 400 && hist44LimitNaN.status === 400
+  && hist44OffsetNeg.status === 400 && hist44Limit0.json?.error === 'invalid-request',
+  `${hist44Limit0.status}/${hist44Limit101.status}/${hist44LimitNaN.status}/${hist44OffsetNeg.status}`)
+const hist44Beyond = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&offset=50`)
+const hist44PageOne = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&limit=1`)
+check('git log: an offset past the history is an empty page and limit=1 still reports hasMore',
+  hist44Beyond.status === 200 && (hist44Beyond.json?.commits ?? []).length === 0 && hist44Beyond.json?.hasMore === false
+  && (hist44PageOne.json?.commits ?? []).length === 1 && hist44PageOne.json?.hasMore === true,
+  JSON.stringify({ beyond: hist44Beyond.json, pageOne: hist44PageOne.json?.hasMore }))
+const hist44DeletedPath = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&path=a.txt`)
+check('git log: a path filter for a deleted file still returns its commits',
+  hist44DeletedPath.status === 200 && (hist44DeletedPath.json?.commits ?? []).length >= 2,
+  String((hist44DeletedPath.json?.commits ?? []).length))
+const hist44Escape = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&path=${encodeURIComponent('../a.txt')}`)
+const hist44Absolute = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&path=${encodeURIComponent(join(hist44, 'a.txt'))}`)
+check('git log: escaping and absolute path filters are refused',
+  hist44Escape.status === 403 && hist44Absolute.status === 400,
+  `${hist44Escape.status}/${hist44Absolute.status}`)
+const hist44Big = (await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&limit=1`)).json?.commits?.[0]?.hash
+const hist44BigShow = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hist44)}&hash=${hist44Big}&path=big44.txt`)
+check('git show: a large per-file commit diff is truncated at the byte budget',
+  hist44BigShow.status === 200 && hist44BigShow.json?.truncated === true
+  && hist44BigShow.json.diff.length <= 200 * 1024 && hist44BigShow.json.diff.length > 150 * 1024,
+  `${hist44BigShow.status} truncated=${hist44BigShow.json?.truncated} len=${hist44BigShow.json?.diff?.length}`)
+const hist44DeletedHash = (await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(hist44)}&path=a.txt&limit=1`)).json?.commits?.[0]?.hash
+const hist44DeletedShow = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hist44)}&hash=${hist44DeletedHash}&path=a.txt`)
+check('git show: the deletion commit has a per-file diff with removed lines',
+  hist44DeletedShow.status === 200 && hist44DeletedShow.json?.diff?.includes('@@')
+  && hist44DeletedShow.json.diff.includes('-two'),
+  JSON.stringify((hist44DeletedShow.json?.diff ?? '').slice(0, 60)))
+const hist44BadHash = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(hist44)}&hash=zzz`)
+check('git show: a non-hex hash is 400 invalid-request', hist44BadHash.status === 400, String(hist44BadHash.status))
+// A subdirectory workspace: log without a path filter should ideally be scoped to the
+// workspace like show's file list is (VS Code scopes history to the folder). Record
+// the current behaviour without failing the suite.
+const sub44 = mkdtempSync(join(tmpdir(), 'dsh-ce-sub44-'))
+run44(sub44, ['init', '-q', '-b', 'main'])
+run44(sub44, ['config', 'user.email', 'qa@example.com'])
+run44(sub44, ['config', 'user.name', 'QA'])
+writeFileSync(join(sub44, 'root-only.txt'), 'root\n')
+run44(sub44, ['add', '.'])
+run44(sub44, ['commit', '-q', '-m', 'root only'])
+mkdirSync(join(sub44, 'sub'))
+writeFileSync(join(sub44, 'sub', 'inner.txt'), 'inner\n')
+run44(sub44, ['add', '.'])
+run44(sub44, ['commit', '-q', '-m', 'sub only'])
+const sub44Log = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(join(sub44, 'sub'))}`)
+const sub44RootOnlyHash = (await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(sub44)}&path=root-only.txt`)).json?.commits?.[0]?.hash
+const sub44Show = await call(`/plugins/dsh-code-editor/git/show?root=${encodeURIComponent(join(sub44, 'sub'))}&hash=${sub44RootOnlyHash}`)
+const sub44RootLog = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(sub44)}`)
+const sub44PathLog = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(join(sub44, 'sub'))}&path=inner.txt`)
+check('git history: an unfiltered log from a subdirectory workspace only lists commits touching its subtree',
+  sub44Log.status === 200 && (sub44Log.json?.commits ?? []).length === 1
+  && !(sub44Log.json?.commits ?? []).some((commit) => commit.hash === sub44RootOnlyHash)
+  && (sub44Show.json?.files ?? []).length === 0
+  && (sub44PathLog.json?.commits ?? []).length === 1,
+  JSON.stringify({ commits: (sub44Log.json?.commits ?? []).map((commit) => commit.subject), showFiles: (sub44Show.json?.files ?? []).length }))
+check('git history: the repository-root workspace still sees the full history',
+  sub44RootLog.status === 200 && (sub44RootLog.json?.commits ?? []).length === 2,
+  JSON.stringify((sub44RootLog.json?.commits ?? []).map((commit) => commit.subject)))
+// Method rules for the new routes.
+const hunksGet = await call(`/plugins/dsh-code-editor/git/stage-hunks?root=${encodeURIComponent(hunk44)}`)
+const conflictPost = await call('/plugins/dsh-code-editor/git/conflict', { method: 'POST', body: { root: conf44, path: 'mod.txt' } })
+const showPost = await call('/plugins/dsh-code-editor/git/show', { method: 'POST', body: { root: hist44, hash: hist44Big } })
+check('git history: hunk/conflict/show endpoints reject the wrong HTTP method',
+  hunksGet.status === 405 && conflictPost.status === 405 && showPost.status === 405,
+  `${hunksGet.status}/${conflictPost.status}/${showPost.status}`)
+
+/* ---- source control: merge commit closure, delete-side resolve, subdir log ---- */
+const mergeRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-merge45-'))
+const mergeRun = (args) => execFileSync('git', ['-C', mergeRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+mergeRun(['init', '-q', '-b', 'main'])
+mergeRun(['config', 'user.email', 'qa@example.com'])
+mergeRun(['config', 'user.name', 'QA'])
+writeFileSync(join(mergeRepo, 'a.txt'), 'base\n')
+mergeRun(['add', '.'])
+mergeRun(['commit', '-q', '-m', 'base'])
+mergeRun(['checkout', '-q', '-b', 'side'])
+writeFileSync(join(mergeRepo, 'a.txt'), 'side\n')
+mergeRun(['commit', '-q', '-am', 'side'])
+mergeRun(['checkout', '-q', 'main'])
+writeFileSync(join(mergeRepo, 'a.txt'), 'main\n')
+mergeRun(['commit', '-q', '-am', 'main'])
+try { mergeRun(['merge', 'side']) } catch { /* expected conflict */ }
+const mergeOurs = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: mergeRepo, path: 'a.txt', side: 'ours' } })
+const mergeStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(mergeRepo)}`)
+const mergeCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: mergeRepo, message: 'merge resolved with ours' } })
+let mergeHeadLeft = true
+try { mergeRun(['rev-parse', '-q', '--verify', 'MERGE_HEAD']); mergeHeadLeft = true } catch { mergeHeadLeft = false }
+const mergeParents = mergeRun(['log', '-1', '--pretty=%P']).trim().split(/\s+/).filter(Boolean)
+check('git D-1: after resolving ours an in-progress merge can still be committed',
+  mergeOurs.status === 200 && (mergeStatus.json?.changes ?? []).every((change) => change.kind !== 'conflicted')
+  && mergeCommit.status === 200 && /^[0-9a-f]{7,}$/.test(mergeCommit.json?.hash ?? '')
+  && mergeHeadLeft === false && mergeParents.length === 2,
+  JSON.stringify({ resolve: mergeOurs.status, commit: mergeCommit.status, head: mergeHeadLeft, parents: mergeParents.length }))
+
+const dmRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-dm45-'))
+const dmRun = (args) => execFileSync('git', ['-C', dmRepo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+dmRun(['init', '-q', '-b', 'main'])
+dmRun(['config', 'user.email', 'qa@example.com'])
+dmRun(['config', 'user.name', 'QA'])
+for (const name of ['dmA.txt', 'dmB.txt', 'dmC.txt']) writeFileSync(join(dmRepo, name), 'base\n')
+dmRun(['add', '.'])
+dmRun(['commit', '-q', '-m', 'base'])
+dmRun(['checkout', '-q', '-b', 'side'])
+unlinkSync(join(dmRepo, 'dmA.txt'))
+writeFileSync(join(dmRepo, 'dmB.txt'), 'side modified\n')
+unlinkSync(join(dmRepo, 'dmC.txt'))
+dmRun(['commit', '-q', '-am', 'side deletes and modifies'])
+dmRun(['checkout', '-q', 'main'])
+writeFileSync(join(dmRepo, 'dmA.txt'), 'main modified\n')
+unlinkSync(join(dmRepo, 'dmB.txt'))
+writeFileSync(join(dmRepo, 'dmC.txt'), 'main modified C\n')
+dmRun(['commit', '-q', '-am', 'main deletes and modifies'])
+try { dmRun(['merge', 'side']) } catch { /* expected conflicts */ }
+const dmA = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: dmRepo, path: 'dmA.txt', side: 'ours' } })
+const dmB = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: dmRepo, path: 'dmB.txt', side: 'ours' } })
+const dmC = await call('/plugins/dsh-code-editor/git/resolve', { method: 'POST', body: { root: dmRepo, path: 'dmC.txt', side: 'theirs' } })
+const dmStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(dmRepo)}`)
+const dmChanges = dmStatus.json?.changes ?? []
+let dmBMissing = false
+try { readFileSync(join(dmRepo, 'dmB.txt')); dmBMissing = false } catch { dmBMissing = true }
+const dmCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: dmRepo, message: 'merge delete/modify' } })
+check('git D-2: delete/modify conflicts resolve to both an existing side and a deleted side',
+  dmA.status === 200 && dmA.json?.deleted === false && readFileSync(join(dmRepo, 'dmA.txt'), 'utf8') === 'main modified\n'
+  && dmB.status === 200 && dmB.json?.deleted === true && dmBMissing === true
+  && dmC.status === 200 && dmC.json?.deleted === true
+  && dmChanges.every((change) => change.kind !== 'conflicted')
+  && !dmChanges.some((change) => change.path === 'dmB.txt' && change.kind === 'conflicted')
+  && dmChanges.find((change) => change.path === 'dmC.txt')?.kind === 'deleted'
+  && dmChanges.find((change) => change.path === 'dmC.txt')?.staged === true
+  && dmCommit.status === 200,
+  JSON.stringify({ a: dmA.status, b: dmB.status, deleted: dmB.json?.deleted, c: dmC.status, commit: dmCommit.status, changes: dmChanges }))
+
+const sub45 = mkdtempSync(join(tmpdir(), 'dsh-ce-sub45-'))
+mkdirSync(join(sub45, 'sub'))
+const sub45Run = (args) => execFileSync('git', ['-C', sub45, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+sub45Run(['init', '-q', '-b', 'main'])
+sub45Run(['config', 'user.email', 'qa@example.com'])
+sub45Run(['config', 'user.name', 'QA'])
+writeFileSync(join(sub45, 'root.txt'), 'root\n')
+writeFileSync(join(sub45, 'sub', 'inner.txt'), 'inner\n')
+sub45Run(['add', '.'])
+sub45Run(['commit', '-q', '-m', 'initial both'])
+writeFileSync(join(sub45, 'root.txt'), 'root changed\n')
+sub45Run(['commit', '-q', '-am', 'root only change'])
+writeFileSync(join(sub45, 'sub', 'inner.txt'), 'inner changed\n')
+sub45Run(['commit', '-q', '-am', 'sub change'])
+const sub45Log = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(join(sub45, 'sub'))}`)
+const sub45Subjects = (sub45Log.json?.commits ?? []).map((commit) => commit.subject)
+const root45Log = await call(`/plugins/dsh-code-editor/git/log?root=${encodeURIComponent(sub45)}`)
+check('git D-4: a subdirectory log only lists commits touching the subtree',
+  sub45Log.status === 200 && sub45Subjects.includes('sub change') && !sub45Subjects.includes('root only change')
+  && (root45Log.json?.commits ?? []).some((commit) => commit.subject === 'root only change'),
+  JSON.stringify({ sub: sub45Subjects, root: (root45Log.json?.commits ?? []).map((commit) => commit.subject) }))
+
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))
 const condaBase = join(fakeHome, 'anaconda3')

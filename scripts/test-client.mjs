@@ -492,9 +492,106 @@ globalThis.fetch = async (url, options = {}) => {
         '-old line',
         '+new line',
         ' same line',
+        '@@ -20,2 +20,2 @@',
+        '-old tail',
+        '+new tail',
+        ' tail context',
       ].join('\n'),
       truncated: gitStub?.diffTruncated === true,
     }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/stage-hunks')) {
+    if (gitStub?.hunkFail !== undefined) {
+      const failure = { error: gitStub.hunkFail.code ?? 'apply-failed', message: 'apply failed' }
+      return { ok: false, status: gitStub.hunkFail.status ?? 400, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = { root: body?.root ?? '', staged: body?.reverse !== true, applied: body?.hunks ?? [], remaining: 1 }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/log')) {
+    if (gitStub?.logFail !== undefined) {
+      const failure = { error: gitStub.logFail.code ?? 'git-failed', message: 'log failed' }
+      return { ok: false, status: gitStub.logFail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    if (gitStub?.log !== undefined) {
+      const payload = { root: params.get('root') ?? '', commits: gitStub.log.commits ?? [], hasMore: gitStub.log.hasMore === true }
+      return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+    }
+    const now = Date.now()
+    const at = (days, hours) => new Date(now - days * 86400000 - hours * 3600000).toISOString()
+    const commits = [
+      { hash: 'a'.repeat(40), shortHash: 'aaaaaaa', author: 'QA', email: 'qa@example.com', date: at(0, 1), subject: 'today commit one', refs: 'HEAD -> main' },
+      { hash: 'b'.repeat(40), shortHash: 'bbbbbbb', author: 'QA', email: 'qa@example.com', date: at(0, 2), subject: 'today commit two', refs: 'tag: v1, origin/main' },
+      { hash: 'c'.repeat(40), shortHash: 'ccccccc', author: 'QA', email: 'qa@example.com', date: at(1, 1), subject: 'yesterday commit', refs: '' },
+      { hash: 'd'.repeat(40), shortHash: 'ddddddd', author: 'QA', email: 'qa@example.com', date: at(3, 1), subject: 'week commit', refs: '' },
+      { hash: 'e'.repeat(40), shortHash: 'eeeeeee', author: 'QA', email: 'qa@example.com', date: at(20, 1), subject: 'old commit', refs: '' },
+    ]
+    const offset = Number(params.get('offset') ?? 0)
+    const limit = Number(params.get('limit') ?? 30)
+    if (gitStub?.logAppendFail !== undefined && offset > 0) {
+      const failure = { error: gitStub.logAppendFail.code ?? 'internal', message: 'load more failed' }
+      return { ok: false, status: gitStub.logAppendFail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const firstPage = commits.slice(0, 3)
+    const secondPage = commits.slice(3)
+    const page = offset === 0 ? firstPage : (offset === firstPage.length ? secondPage : [])
+    const payload = { root: params.get('root') ?? '', commits: page.slice(0, limit), hasMore: offset === 0 }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/show')) {
+    if (gitStub?.showFail !== undefined) {
+      const failure = { error: gitStub.showFail.code ?? 'git-failed', message: 'show failed' }
+      return { ok: false, status: gitStub.showFail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const hash = params.get('hash') ?? ''
+    const file = params.get('path')
+    if (file !== null && file !== undefined && file !== '') {
+      const payload = {
+        hash,
+        path: file,
+        diff: [
+          `diff --git a/${file} b/${file}`,
+          'index 1111111..2222222 100644',
+          `--- a/${file}`,
+          `+++ b/${file}`,
+          '@@ -1,2 +1,2 @@',
+          '-old history line',
+          '+new history line',
+          ' same history line',
+        ].join('\n'),
+        truncated: gitStub?.historyDiffTruncated === true,
+      }
+      return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+    }
+    const payload = {
+      hash,
+      files: gitStub?.show?.files ?? [
+        { status: 'M', path: 'src/app.js' },
+        { status: 'A', path: 'src/new.txt' },
+        { status: 'R100', path: 'lib/b.js', oldPath: 'lib/a.js' },
+        { status: 'D', path: 'gone.txt' },
+      ],
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/conflict')) {
+    if (gitStub?.conflictFail !== undefined) {
+      const failure = { error: gitStub.conflictFail.code ?? 'not-conflicted', message: 'not conflicted' }
+      return { ok: false, status: gitStub.conflictFail.status ?? 400, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const payload = gitStub?.conflict ?? {
+      path: params.get('path') ?? '',
+      base: 'base line\n',
+      ours: 'ours line\n',
+      theirs: 'theirs line\n',
+      binary: false,
+      truncated: false,
+    }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/resolve')) {
+    const payload = { root: body?.root ?? '', resolved: true, side: body?.side ?? '' }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/git/stage') || path.endsWith('/git/unstage') || path.endsWith('/git/discard') || path.endsWith('/git/commit')) {
@@ -6764,6 +6861,562 @@ check('git D-2: a resolved conflict moves into the staged group with Unstage ava
   labelOf(gitPanelNode()).slice(0, 120))
 gitStub = null
 await gitRefresh()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+
+/* ---- task-42: tree view, hunk staging, conflict resolution, keyboard -------- */
+await openGitPanel()
+const gitViewButton = (name) => find(gitTree, (element) => classIncludes(element, `dsh-ce-git-view-${name}`))[0]
+const gitDirRow = (path) => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-dir') && element.props['data-path'] === path)[0]
+const gitHunkButtons = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-hunk-action'))
+const gitConflictNode = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-conflict'))[0]
+const GIT_VIEW_STORAGE = 'dsh-code-editor:git-view'
+
+check('git tree: tree view is the default and is remembered in localStorage',
+  gitViewButton('tree')?.props?.['aria-pressed'] === true
+  && globalThis.window.localStorage.getItem(GIT_VIEW_STORAGE) === 'tree',
+  String(globalThis.window.localStorage.getItem(GIT_VIEW_STORAGE)))
+
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [
+      { path: 'staged/keep.txt', index: 'M', worktree: ' ', staged: true, untracked: false, unstaged: false, kind: 'modified' },
+      { path: 'a/b/one.txt', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' },
+      { path: 'a/two.txt', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' },
+      { path: 'root.txt', index: '?', worktree: '?', staged: false, untracked: true, unstaged: false, kind: 'untracked' },
+    ],
+  },
+}
+await gitRefresh()
+check('git tree: nested directories group files and show subtree counts',
+  labelOf(gitDirRow('a') ?? {}).includes('a (2)') && labelOf(gitDirRow('a/b') ?? {}).includes('b (1)')
+  && labelOf(gitDirRow('staged') ?? {}).includes('staged (1)')
+  && gitRow('a/b/one.txt') !== undefined && gitRow('root.txt') !== undefined,
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-dir')).map((row) => labelOf(row)).join('|'))
+check('git tree: directory rows are not leaf rows and carry the full path as a title',
+  gitRows().every((row) => classIncludes(row, 'dsh-ce-git-row'))
+  && gitRow('a/b/one.txt')?.props?.title === 'a/b/one.txt')
+gitDirRow('a')?.props?.onClick?.()
+gitTree = await paint()
+check('git tree: clicking a directory collapses its subtree',
+  gitDirRow('a')?.props?.['aria-expanded'] === false && gitRow('a/b/one.txt') === undefined)
+gitDirRow('a')?.props?.onKeyDown?.({ key: 'ArrowRight', preventDefault() {} })
+gitTree = await paint()
+check('git tree: ArrowRight expands the directory again',
+  gitDirRow('a')?.props?.['aria-expanded'] === true && gitRow('a/b/one.txt') !== undefined)
+
+gitViewButton('list')?.props?.onClick?.()
+gitTree = await paint()
+check('git tree: the list toggle flattens the rows and persists the choice',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-dir')).length === 0
+  && gitRows().length === 4 && gitViewButton('list')?.props?.['aria-pressed'] === true
+  && globalThis.window.localStorage.getItem(GIT_VIEW_STORAGE) === 'list')
+gitViewButton('tree')?.props?.onClick?.()
+gitTree = await paint()
+check('git tree: the tree toggle restores the grouped view',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-dir')).length === 3
+  && globalThis.window.localStorage.getItem(GIT_VIEW_STORAGE) === 'tree')
+
+// Restore the default status for the hunk and keyboard checks.
+gitStub = null
+await gitRefresh()
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git hunks: an unstaged diff renders one button per hunk plus stage-all',
+  gitHunkButtons().length === 2 && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-hunks-all')).length === 1,
+  String(gitHunkButtons().length))
+const gitHunkCallsBefore = gitActionCalls('stage-hunks').length
+const gitHunkStatusBefore = gitStatusCalls()
+gitHunkButtons()[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitHunkCall = gitActionCalls('stage-hunks').pop()
+check('git hunks: staging one hunk posts its index and refreshes status and diff',
+  gitActionCalls('stage-hunks').length === gitHunkCallsBefore + 1
+  && gitHunkCall?.body?.path === 'module.py' && JSON.stringify(gitHunkCall?.body?.hunks) === JSON.stringify([0])
+  && gitHunkCall?.body?.reverse === false && gitStatusCalls() > gitHunkStatusBefore,
+  JSON.stringify(gitHunkCall?.body ?? null))
+find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-hunks-all'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git hunks: stage-all sends every hunk index',
+  JSON.stringify(gitActionCalls('stage-hunks').pop()?.body?.hunks) === JSON.stringify([0, 1]),
+  JSON.stringify(gitActionCalls('stage-hunks').pop()?.body?.hunks ?? null))
+gitStub = { hunkFail: { status: 400, code: 'apply-failed' } }
+gitHunkButtons()[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git hunks: an apply failure shows a readable toast', labelOf(gitTree).includes('应用补丁失败'))
+gitStub = null
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+
+// Reverse mode: a staged diff unstages its hunk.
+gitRowButton('script.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git hunks: a staged diff offers the unstage-hunk action',
+  gitHunkButtons().length >= 1 && labelOf(gitHunkButtons()[0]).includes('取消暂存此块'))
+gitHunkButtons()[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git hunks: reverse staging sends reverse=true',
+  gitActionCalls('stage-hunks').pop()?.body?.reverse === true
+  && gitActionCalls('stage-hunks').pop()?.body?.path === 'script.py',
+  JSON.stringify(gitActionCalls('stage-hunks').pop()?.body ?? null))
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+
+// Conflict view with three tabs, resolve requests and binary fallback.
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'conflict.txt', index: 'U', worktree: 'U', staged: true, untracked: false, unstaged: false, kind: 'conflicted' }],
+  },
+}
+await gitRefresh()
+gitRowButton('conflict.txt', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitConflictCall = calls.filter((call) => call.path.endsWith('/git/conflict')).pop()
+check('git conflict: the row diff opens the conflict view with base/ours/theirs tabs',
+  gitConflictCall?.file === 'conflict.txt' && gitConflictNode() !== undefined
+  && find(gitConflictNode(), (element) => classIncludes(element, 'dsh-ce-git-conflict-tab')).length === 3
+  && labelOf(gitConflictNode()).includes('ours line'),
+  JSON.stringify(gitConflictCall ?? null))
+find(gitConflictNode(), (element) => classIncludes(element, 'dsh-ce-git-conflict-tab') && labelOf(element).trim() === '基础')[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git conflict: the base tab shows the base stage', labelOf(gitConflictNode()).includes('base line'))
+const gitResolveBefore = gitActionCalls('resolve').length
+find(gitConflictNode(), (element) => element.type === 'button' && labelOf(element).trim() === '用对方')[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git conflict: resolving posts the chosen side and refreshes',
+  gitActionCalls('resolve').length === gitResolveBefore + 1
+  && gitActionCalls('resolve').pop()?.body?.side === 'theirs'
+  && gitActionCalls('resolve').pop()?.body?.path === 'conflict.txt'
+  && gitConflictNode() === undefined)
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'binary.bin', index: 'U', worktree: 'U', staged: true, untracked: false, unstaged: false, kind: 'conflicted' }],
+  },
+  conflict: { path: 'binary.bin', base: null, ours: null, theirs: null, binary: true, truncated: false },
+}
+await gitRefresh()
+gitRowButton('binary.bin', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git conflict: a binary or missing stage shows a hint instead of text',
+  labelOf(gitConflictNode() ?? {}).includes('该版本为二进制或缺失'))
+find(gitConflictNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitStub = null
+await gitRefresh()
+
+// Keyboard: rows are focusable and the shortcuts work on the focused row.
+gitViewButton('list')?.props?.onClick?.()
+gitTree = await paint()
+const gitModuleRow = gitRow('module.py')
+check('git keyboard: change rows are focusable treeitems',
+  gitModuleRow?.props?.tabIndex === 0 && gitModuleRow?.props?.role === 'treeitem'
+  && gitRow('script.py')?.props?.tabIndex === 0)
+const gitKeyStageBefore = gitActionCalls('stage').length
+gitModuleRow?.props?.onKeyDown?.({ key: 's', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git keyboard: s stages the focused unstaged row',
+  gitActionCalls('stage').length === gitKeyStageBefore + 1
+  && JSON.stringify(gitActionCalls('stage').pop()?.body?.paths) === JSON.stringify(['module.py']))
+const gitKeyUnstageBefore = gitActionCalls('unstage').length
+gitRow('script.py')?.props?.onKeyDown?.({ key: 'u', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git keyboard: u unstages the focused staged row',
+  gitActionCalls('unstage').length === gitKeyUnstageBefore + 1
+  && JSON.stringify(gitActionCalls('unstage').pop()?.body?.paths) === JSON.stringify(['script.py']))
+gitModuleRow?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git keyboard: Enter opens the focused row diff',
+  gitDiffNode()?.props?.['data-path'] === 'module.py')
+find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+autoDialog = false
+gitRow('module.py')?.props?.onKeyDown?.({ key: 'd', preventDefault() {} })
+gitTree = await paint()
+check('git keyboard: d opens the discard confirmation',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-dialog')).length === 1)
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-dialog'))[0]?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+autoDialog = true
+gitRow('script.py')?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+gitTree = await paint()
+check('git keyboard: ArrowDown moves focus to the next visible row',
+  gitRows().some((row) => row.props['data-path'] === 'module.py' && classIncludes(row, 'is-focused')
+    && row.props['aria-selected'] === true),
+  gitRows().filter((row) => classIncludes(row, 'is-focused')).map((row) => row.props['data-path']).join(','))
+gitRow('module.py')?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git keyboard: Escape on a focused row closes the panel', gitPanelNode() === undefined)
+
+// The view choice survives a close/reopen cycle.
+gitStub = null
+await openGitPanel()
+check('git tree: the stored list view is restored after reopening the panel',
+  gitViewButton('list')?.props?.['aria-pressed'] === true
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-dir')).length === 0)
+gitViewButton('tree')?.props?.onClick?.()
+gitTree = await paint()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+
+/* ---- task-43: commit history tab, date groups, commit file tree, history diff */
+gitStub = null
+await openGitPanel()
+const gitTabButton = (name) => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-tab') && element.props['data-tab'] === name)[0]
+const gitLogCalls = () => calls.filter((call) => call.path.endsWith('/git/log'))
+const gitShowCalls = () => calls.filter((call) => call.path.endsWith('/git/show'))
+const gitLogCommit = (hash) => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-commit') && element.props['data-hash'] === hash)[0]
+const gitLogFile = (path) => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-file') && element.props['data-path'] === path)[0]
+const gitLogDir = (path) => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-dir') && element.props['data-path'] === path)[0]
+const gitHistoryDiffNode = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-diff'))[0]
+
+const gitLogBefore = gitLogCalls().length
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitLogCall = gitLogCalls().pop()
+check('git history: the History tab loads the first log page',
+  gitLogCalls().length === gitLogBefore + 1 && gitLogCall !== undefined,
+  JSON.stringify(gitLogCall ?? null))
+check('git history: commits are grouped into today/yesterday date groups',
+  labelOf(gitTree).includes('今天 (2)') && labelOf(gitTree).includes('昨天 (1)'),
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-group-head')).map((row) => labelOf(row)).join('|'))
+check('git history: commit rows show short hash, subject, author and refs badges',
+  labelOf(gitLogCommit('a'.repeat(40))).includes('aaaaaaa') && labelOf(gitLogCommit('a'.repeat(40))).includes('today commit one')
+  && labelOf(gitLogCommit('a'.repeat(40))).includes('QA')
+  && find(gitLogCommit('a'.repeat(40)), (element) => classIncludes(element, 'dsh-ce-git-ref') && element.props['data-kind'] === 'head').length === 1
+  && find(gitLogCommit('b'.repeat(40)), (element) => classIncludes(element, 'dsh-ce-git-ref') && element.props['data-kind'] === 'tag').length === 1,
+  labelOf(gitLogCommit('a'.repeat(40))))
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-group-head') && element.props['data-group'] === 'today')[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git history: a date group collapses and hides its commits',
+  gitLogCommit('a'.repeat(40)) === undefined && labelOf(gitTree).includes('今天 (2)'))
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-group-head') && element.props['data-group'] === 'today')[0]?.props?.onClick?.()
+gitTree = await paint()
+
+const gitShowBefore = gitShowCalls().length
+gitLogCommit('a'.repeat(40))?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitShowCall = gitShowCalls().pop()
+check('git history: expanding a commit loads its file list from /git/show',
+  gitShowCalls().length === gitShowBefore + 1 && gitShowCall?.body === null
+  && calls.some((call) => call.path.endsWith('/git/show')),
+  JSON.stringify(gitShowCall ?? null))
+check('git history: the commit file list is a directory tree with counts and status letters',
+  labelOf(gitLogDir('src') ?? {}).includes('src (2)') && labelOf(gitLogDir('lib') ?? {}).includes('lib (1)')
+  && gitLogFile('src/app.js') !== undefined && gitLogFile('gone.txt') !== undefined
+  && labelOf(gitLogFile('src/app.js')).trim().startsWith('M')
+  && labelOf(gitLogFile('gone.txt')).trim().startsWith('D')
+  && gitLogFile('lib/b.js')?.props?.title?.includes('lib/a.js'),
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-dir')).map((row) => labelOf(row)).join('|'))
+gitLogDir('src')?.props?.onClick?.()
+gitTree = await paint()
+check('git history: a commit file directory collapses', gitLogFile('src/app.js') === undefined)
+gitLogDir('src')?.props?.onClick?.()
+gitTree = await paint()
+
+const gitFileShowBefore = gitShowCalls().length
+gitLogFile('src/app.js')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: clicking a file opens that commit file diff',
+  gitShowCalls().length === gitFileShowBefore + 1
+  && calls.filter((call) => call.path.endsWith('/git/show')).some((call) => call.file === 'src/app.js')
+  && gitHistoryDiffNode() !== undefined
+  && find(gitHistoryDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-add')).length >= 1
+  && find(gitHistoryDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-del')).length >= 1
+  && find(gitHistoryDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-hunk')).length >= 1,
+  JSON.stringify(calls.filter((call) => call.path.endsWith('/git/show')).slice(-1)[0] ?? null))
+find(gitHistoryDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git history: closing the history diff returns to the history list', gitHistoryDiffNode() === undefined)
+gitStub = { historyDiffTruncated: true }
+gitLogFile('src/app.js')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: a truncated commit diff shows the truncation hint',
+  labelOf(gitHistoryDiffNode() ?? {}).includes('差异过大，已截断显示'))
+find(gitHistoryDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitStub = null
+
+const gitMoreBefore = gitLogCalls().length
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-more'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitMoreCall = gitLogCalls().pop()
+check('git history: Load more requests the next offset and appends commits',
+  gitLogCalls().length === gitMoreBefore + 1 && labelOf(gitTree).includes('本周 (1)')
+  && labelOf(gitTree).includes('更早 (1)'),
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-group-head')).map((row) => labelOf(row)).join('|'))
+
+// The expanded commit survives a tab switch (history state lives in the panel).
+gitLogCommit('d'.repeat(40))?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+check('git history: an expanded commit stays expanded across tab switches',
+  gitLogCommit('d'.repeat(40))?.props?.['aria-expanded'] === true)
+
+// Keyboard: commit rows are focusable, Enter expands, arrows move, Escape closes.
+check('git history: commit rows are focusable tree entries', gitLogCommit('a'.repeat(40))?.props?.tabIndex === 0)
+gitLogCommit('b'.repeat(40))?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+gitTree = await paint()
+gitTree = await paint()
+check('git history: Enter expands the focused commit',
+  gitLogCommit('b'.repeat(40))?.props?.['aria-expanded'] === true)
+gitLogCommit('b'.repeat(40))?.props?.onKeyDown?.({ key: 'Enter', preventDefault() {} })
+gitTree = await paint()
+gitLogCommit('b'.repeat(40))?.props?.onKeyDown?.({ key: 'ArrowDown', preventDefault() {} })
+gitTree = await paint()
+check('git history: ArrowDown moves the history focus',
+  classIncludes(gitLogCommit('c'.repeat(40)) ?? {}, 'is-focused'), String(gitLogCommit('c'.repeat(40))?.props?.className ?? ''))
+gitLogCommit('b'.repeat(40))?.props?.onKeyDown?.({ key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git history: Escape on a focused commit closes the panel', gitPanelNode() === undefined)
+
+// Empty and error states, and the commit message survives tab switches.
+gitStub = { log: { commits: [], hasMore: false } }
+await openGitPanel()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: an empty repository shows the empty state', labelOf(gitTree).includes('暂无提交历史'))
+gitStub = { logFail: { status: 500, code: 'git-failed' } }
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: a failed log request shows an error state',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-bad')).length >= 1)
+gitStub = null
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-message'))[0]?.props?.onChange?.({ target: { value: 'keep my message' } })
+gitTree = await paint()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+check('git history: switching to history and back keeps the commit message draft',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-message'))[0]?.props?.value === 'keep my message')
+
+// History does not refresh from SSE storms; the explicit refresh button does.
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const gitLogBeforeSse = gitLogCalls().length
+eventSources[eventSources.length - 1]?.onmessage?.({ data: JSON.stringify({ path: 'script.py', kind: 'change' }) })
+await new Promise((resolve) => nativeSetTimeout(resolve, 750))
+gitTree = await paint()
+gitTree = await paint()
+check('git history: SSE changes do not auto-refresh the history tab',
+  gitLogCalls().length === gitLogBeforeSse, `${gitLogBeforeSse} -> ${gitLogCalls().length}`)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+
+/* ---- task-44: tester4 adversarial 0.16.1/0.17 client checks ----------------- */
+{
+const rev44HunkCalls = () => calls.filter((call) => call.path.endsWith('/git/stage-hunks')).length
+const rev44LogRows = () => find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-commit')).length
+const rev44Commit = (hash, subject, days) => ({
+  hash,
+  shortHash: hash.slice(0, 7),
+  author: 'QA',
+  email: 'qa@example.com',
+  date: new Date(Date.now() - (days ?? 0) * 86400000).toISOString(),
+  subject,
+  refs: '',
+})
+
+// A failed hunk apply keeps the diff overlay and its hunk actions in place.
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+gitStub = null
+await openGitPanel()
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitStub = {
+  status: {
+    root: '/tmp/work', repo: true, branch: 'main', ahead: null, behind: null,
+    changes: [{ path: 'module.py', index: ' ', worktree: 'M', staged: false, untracked: false, unstaged: true, kind: 'modified' }],
+  },
+  hunkFail: { code: 'apply-failed', status: 400 },
+}
+await gitRefresh()
+gitRowButton('module.py', '查看差异')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev44HunksBefore = gitHunkButtons().length
+const rev44HunkCallsBefore = rev44HunkCalls()
+gitHunkButtons()[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.16.1: a failed hunk apply keeps the diff open with its hunk actions',
+  rev44HunksBefore >= 2 && rev44HunkCalls() === rev44HunkCallsBefore + 1
+  && gitDiffNode() !== undefined && gitHunkButtons().length === rev44HunksBefore
+  && labelOf(gitTree).includes('应用补丁失败'),
+  `hunks=${rev44HunksBefore} calls=${rev44HunkCalls() - rev44HunkCallsBefore}`)
+find(gitDiffNode() ?? {}, (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitStub = null
+
+// Loading more history keeps an expanded commit expanded (and does not reload it).
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+gitLogCommit('a'.repeat(40))?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev44ShowBefore = gitShowCalls().length
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-more'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.17: loading more history keeps an expanded commit expanded',
+  gitShowCalls().length === rev44ShowBefore && gitLogFile('src/app.js') !== undefined
+  && gitLogCommit('d'.repeat(40)) !== undefined,
+  `show=${gitShowCalls().length - rev44ShowBefore} files=${gitLogFile('src/app.js') !== undefined}`)
+
+// A failed load-more keeps the commits already rendered.
+const rev44Page = [rev44Commit('1'.repeat(40), 'page one', 0), rev44Commit('2'.repeat(40), 'page two', 0)]
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitStub = { log: { commits: rev44Page, hasMore: true } }
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev44RowsBeforeFail = rev44LogRows()
+gitStub.logFail = { status: 500, code: 'git-failed' }
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-more'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev44RowsAfterFail = rev44LogRows()
+// D-3 fix: the loaded rows stay, plus an inline load-more error with a retry action.
+check('reverify D-3: a failed load-more keeps the commits on screen with an inline retry',
+  rev44RowsBeforeFail === 2 && rev44RowsAfterFail === rev44RowsBeforeFail
+  && labelOf(gitTree).includes('加载更多失败')
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-retry')).length === 1,
+  `${rev44RowsBeforeFail} -> ${rev44RowsAfterFail} inline=${labelOf(gitTree).includes('加载更多失败')}`)
+// Retrying appends the next page and clears the inline error.
+gitStub = { log: { commits: [rev44Commit('3'.repeat(40), 'page three', 0), rev44Commit('4'.repeat(40), 'page four', 0)], hasMore: false } }
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-retry'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify D-3: retrying a failed load-more appends the next page and clears the error',
+  rev44LogRows() === 4 && !labelOf(gitTree).includes('加载更多失败')
+  && gitLogCommit('3'.repeat(40)) !== undefined,
+  `rows=${rev44LogRows()} inline=${labelOf(gitTree).includes('加载更多失败')}`)
+
+// SSE ticks must not refresh or clear the history view.
+const rev44LogCallsBefore = gitLogCalls().length
+const rev44StatusCallsBefore = calls.filter((call) => call.path.endsWith('/git/status')).length
+eventSources[eventSources.length - 1]?.onmessage?.({ data: JSON.stringify({ path: 'script.py', kind: 'change' }) })
+await new Promise((resolve) => nativeSetTimeout(resolve, 750))
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.17: SSE ticks neither refetch nor clear the loaded history',
+  gitLogCalls().length === rev44LogCallsBefore && rev44LogRows() === 4
+  && gitTabButton('history')?.props?.['aria-selected'] === true,
+  `rows=${rev44LogRows()} log=${rev44LogCallsBefore}->${gitLogCalls().length} statusRefreshes=${calls.filter((call) => call.path.endsWith('/git/status')).length - rev44StatusCallsBefore}`)
+
+// Empty history, then a populated one: switching tabs reloads rather than sticking.
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitStub = { log: { commits: [], hasMore: false } }
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+const rev44Empty = labelOf(gitTree).includes('暂无提交历史')
+gitStub = { log: { commits: [rev44Commit('9'.repeat(40), 'recovered commit', 0)], hasMore: false } }
+gitTabButton('changes')?.props?.onClick?.()
+gitTree = await paint()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('reverify 0.17: an empty history then a populated one reloads on the next tab switch',
+  rev44Empty && rev44LogRows() === 1 && gitLogCommit('9'.repeat(40)) !== undefined,
+  JSON.stringify({ empty: rev44Empty, rows: rev44LogRows() }))
+gitStub = null
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+}
+
+// D-3: a failed "load more" keeps the commits already on screen.
+gitStub = null
+for (let attempt = 0; attempt < 4 && gitPanelNode() !== undefined; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  gitTree = await paint()
+}
+await openGitPanel()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+// The React stub keeps component state across remounts, so force a fresh first page.
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: the first page is visible before the load-more failure',
+  labelOf(gitTree).includes('今天 (2)'), JSON.stringify(labelOf(gitTree).slice(-160)))
+gitStub = { logAppendFail: { status: 500, code: 'internal' } }
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-more'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: a failed load-more keeps the existing commits and shows a retry hint',
+  labelOf(gitTree).includes('今天 (2)') && labelOf(gitTree).includes('昨天 (1)')
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-append-error')).length === 1
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-retry')).length === 1,
+  labelOf(gitTree).slice(-160))
+gitStub = null
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-retry'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: retrying after a failed load-more appends the next page and clears the hint',
+  labelOf(gitTree).includes('本周 (1)')
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-append-error')).length === 0)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+gitStub = { logFail: { status: 500, code: 'internal' } }
+await openGitPanel()
+gitTabButton('history')?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-history-refresh'))[0]?.props?.onClick?.()
+gitTree = await paint()
+gitTree = await paint()
+check('git history: a first-page failure still shows the full error state',
+  find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-bad')).length >= 1
+  && find(gitTree, (element) => classIncludes(element, 'dsh-ce-git-log-commit')).length === 0)
+gitStub = null
 dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
 gitTree = await paint()
 

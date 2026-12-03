@@ -33,7 +33,7 @@ const ctx = {
 try {
   module_.apply(ctx)
   check('apply() ran without throwing', true)
-  check('routes registered', routes.size === 30, `${routes.size}: ${[...routes.keys()].join(',')}`)
+  check('routes registered', routes.size === 35, `${routes.size}: ${[...routes.keys()].join(',')}`)
   check('effect labelled', effects.length >= 1, effects.join(','))
 
   const server = createServer((req, res) => {

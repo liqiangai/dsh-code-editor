@@ -109,6 +109,11 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | POST | `/git/stage` / `/git/unstage` | `{ root, paths }` 暂存/取消暂存（文件级） |
 | POST | `/git/discard` | `{ root, paths }` 放弃已跟踪未暂存修改；untracked/已暂存 400 `discard-refused` |
 | POST | `/git/commit` | `{ root, message, stageAll? }` 提交；空消息/无暂存/缺身份分别 400 |
+| POST | `/git/stage-hunks` | `{ root, path, hunks: number[], reverse? }` 按 hunk 暂存/取消暂存（`git apply --cached --recount`） |
+| GET | `/git/conflict?root=&path=` | 冲突文件的 base/ours/theirs 三份内容（200 KB 截断，二进制/缺失为 null） |
+| POST | `/git/resolve` | `{ root, path, side: "ours"\|"theirs" }` 整文件选用一侧并 `git add` 标记已解决 |
+| GET | `/git/log?root=&limit=&offset=&path=` | 提交历史（hash/短 hash/作者/时间/标题/refs）与 `hasMore` |
+| GET | `/git/show?root=&hash=&path=` | 不带 path 返回提交文件列表（含 rename oldPath）；带 path 返回该文件在该提交的 diff |
 | POST | `/reveal` | `{ root, path, dryRun? }` 在系统资源管理器里打开并选中文件/打开目录（Windows `explorer.exe /select,`、macOS `open -R`、Linux `xdg-open` 父目录）；路径限制在工作区内；`dryRun` 仅供测试/探针，只返回命令不启动 |
 | GET/POST | `/config` | 读取/写入 `{ interpreter, followChanges, timeoutMs }`，附探测到的解释器与版本 |
 | GET/POST | `/envs` | GET 列出探测到的解释器（含版本/种类/作用域）；POST `{ root, name }` 创建 `.venv` 并选中 |
@@ -186,9 +191,9 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
-node scripts/verify.mjs                     # 271 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
-node scripts/test-client.mjs                # 722 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
-node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 30 条路由注册与释放
+node scripts/verify.mjs                     # 318 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
+node scripts/test-client.mjs                # 777 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
+node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 35 条路由注册与释放
 node scripts/verify-live.mjs                # 38 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
@@ -219,6 +224,7 @@ node scripts/verify.mjs http://127.0.0.1:59965   # 附带真实网关探测
 - **将文件添加到对话**：插入的是**普通 prompt 文本** mention（`@路径 ` / `@"含空格路径" `），不附带文件内容（模型按 `read` 工具自行读取），是否渲染成可视化 chip 取决于 DSH 输入框；路径内部的 `"` 与 `\` 未转义（极端文件名可能产生歧义）；无会话时回退为复制到剪贴板。
 - **在文件资源管理器中显示**：Windows 的 explorer.exe 常以退出码 1 结束（按 spawn 成功判定）；Linux 没有「选中文件」语义，只打开父目录；dryRun 在生产路由也可用（仅同源检查，供测试/探针）；真实窗口弹出未纳入自动化验证。
 - **源代码管理是文件级 v1**：只支持暂存/取消暂存/放弃/提交/看差异；**不做** pull/push/fetch、分支切换/合并/变基、reset --hard、冲突合并、hunk 级暂存、提交历史/amend/签名、stash、编辑器 gutter 标记。
+- **SCM 增强的限制**：hunk 级暂存基于标准 `--unified=3` diff 重组 patch，上下文漂移/块间依赖时可能 `apply-failed`（有可读提示，无三方重试）；reverse 依据当前暂存区 diff 的序号，应用后会重排；冲突解决是**整文件**选用我方/对方后 `git add`，无三方合并编辑器与逐行选择；历史是线性列表（无 merge 图/parents/按作者过滤），日期「本周」按最近 7 天计算，展开与折叠状态只在内存；历史 diff 只读、无 hunk 操作；二进制无专门提示。
 - 输出面板有最大高度，长输出在面板内滚动；文件树不自动展开。
 - **终端不是 PTY**：每条命令是独立的 `cmd.exe /c` 进程，不保留 shell 状态（`export`、shell 内 `cd`、别名、后台作业都不延续）；没有交互式 stdin（不能输入密码 / REPL / `y/n` 确认）；停止是终止进程（不是发送 Ctrl+C）；ANSI 颜色被剥离成纯文本，`\r` 统一成换行（进度条会变成多行）；`cd` 只做路径解析与工作区边界检查，目录是否存在由下一条命令的 Host 校验返回。
 - **终端编码是启发式的**：优先 UTF-8，失败回退 GB18030（覆盖中文 Windows 的 cmd 内建输出）；Big5/Shift-JIS 等其它代码页不支持，GBK 双字节被 chunk 切断时可能显示替换字符，二进制输出会出现 `U+FFFD`。
@@ -249,6 +255,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.17.0**（含 0.16.1 内容）：源代码管理增强——变更列表**树形/列表**切换（默认树形、目录折叠与计数、记忆）、**hunk 级暂存/取消暂存**、冲突「基础/我方/对方」三栏与整文件解决、行键盘可达；新增「历史」页签：`/git/log` 提交按日期分组树（refs 徽标、加载更多），展开提交看**文件目录树**与单文件 diff。新增 5 条路由（30 → 35）：`/git/stage-hunks`、`/git/conflict`、`/git/resolve`、`/git/log`、`/git/show`。
 - **0.16.0**：新增「源代码管理」文件级 Git 面板与 6 条路由（24 → 30）——分支与 ahead/behind、已暂存/更改分组、状态字母、暂存/取消暂存/放弃（确认）/查看 diff、提交与全部暂存并提交、全部暂存/取消暂存/刷新、SSE 去抖刷新；非仓库与 git 缺失有明确空态；不做网络/分支/冲突合并（见「已知限制」）。
 - **0.15.0**：跟随打开开启时，文件树点击把标签置顶（新文件插到索引 0、已打开文件移到 0，跟随关闭仍追加到末尾）；点击标签会把文件树逐级展开到该文件、高亮选中并 scrollIntoView 定位（重复点击同一标签也会重新滚动）。修复置顶导致活动索引不变时选区/撤销栈、测试列表、lint 不刷新的问题（改为按活动文件路径变化）。
 - **0.14.0**：新增「**在文件资源管理器中显示**」——标签右键菜单与新的文件树行右键菜单都可调用 POST /reveal（路由 23 → 24），Windows 用 explorer.exe /select, 选中文件/打开目录，macOS open -R，Linux xdg-open 父目录；路径限制在工作区内，绝对路径/越界/不存在分别 400/403/404；测试与探针走 dryRun，不会真的弹资源管理器。文件树右键菜单同时提供 打开/展开折叠/复制相对路径/重命名/删除/新建文件/新建文件夹，并接入统一的浮层快捷键守卫。

@@ -447,6 +447,34 @@ window.__ModuleLoader__.load({
       'git.stagedLabel': '已暂存',
       'git.diffTruncated': '差异过大，已截断显示',
       'git.markResolved': '标记已解决',
+      'git.viewTree': '树形',
+      'git.viewList': '列表',
+      'git.stageHunk': '暂存此块',
+      'git.unstageHunk': '取消暂存此块',
+      'git.stageAllHunks': '暂存全部块',
+      'git.unstageAllHunks': '取消暂存全部块',
+      'git.hunkStaged': '已暂存所选块',
+      'git.conflictTitle': '冲突',
+      'git.base': '基础',
+      'git.ours': '我方',
+      'git.theirs': '对方',
+      'git.useOurs': '用我方',
+      'git.useTheirs': '用对方',
+      'git.resolved': '冲突已解决',
+      'git.binaryStage': '该版本为二进制或缺失，无法显示文本',
+      'git.applyFailed': '应用补丁失败',
+      'git.noChanges': '没有可应用的变更',
+      'git.tabChanges': '更改',
+      'git.tabHistory': '历史',
+      'git.historyToday': '今天',
+      'git.historyYesterday': '昨天',
+      'git.historyWeek': '本周',
+      'git.historyEarlier': '更早',
+      'git.historyEmpty': '暂无提交历史',
+      'git.historyNoFiles': '该提交没有文件变更',
+      'git.loadMore': '加载更多',
+      'git.loadMoreFailed': '加载更多失败',
+      'git.retry': '重试',
       'find.wholeWord': '整词匹配',
       'find.regex': '正则匹配',
       'find.tooMany': '匹配数超过 {count}，已拒绝全部替换（请缩小查找范围）',
@@ -767,6 +795,34 @@ window.__ModuleLoader__.load({
       'git.stagedLabel': 'staged',
       'git.diffTruncated': 'The diff is large and was truncated',
       'git.markResolved': 'Mark resolved',
+      'git.viewTree': 'Tree',
+      'git.viewList': 'List',
+      'git.stageHunk': 'Stage hunk',
+      'git.unstageHunk': 'Unstage hunk',
+      'git.stageAllHunks': 'Stage all hunks',
+      'git.unstageAllHunks': 'Unstage all hunks',
+      'git.hunkStaged': 'Staged the selected hunks',
+      'git.conflictTitle': 'Conflict',
+      'git.base': 'Base',
+      'git.ours': 'Ours',
+      'git.theirs': 'Theirs',
+      'git.useOurs': 'Use ours',
+      'git.useTheirs': 'Use theirs',
+      'git.resolved': 'Conflict resolved',
+      'git.binaryStage': 'This side is binary or missing; no text to show',
+      'git.applyFailed': 'Applying the patch failed',
+      'git.noChanges': 'There are no changes to apply',
+      'git.tabChanges': 'Changes',
+      'git.tabHistory': 'History',
+      'git.historyToday': 'Today',
+      'git.historyYesterday': 'Yesterday',
+      'git.historyWeek': 'This week',
+      'git.historyEarlier': 'Earlier',
+      'git.historyEmpty': 'No commit history yet',
+      'git.historyNoFiles': 'This commit changed no files',
+      'git.loadMore': 'Load more',
+      'git.loadMoreFailed': 'Loading more failed',
+      'git.retry': 'Retry',
       'find.wholeWord': 'Match whole word',
       'find.regex': 'Use regular expression',
       'find.tooMany': 'More than {count} matches; replace-all was refused',
@@ -2225,6 +2281,46 @@ window.__ModuleLoader__.load({
 .dsh-ce-git-diff-del{color:var(--dsw-alias-state-error-primary)}
 .dsh-ce-git-diff-hunk{color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-diff-file{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-viewbar{display:flex;align-items:center;gap:4px;padding:3px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-git-viewbar button{border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;padding:1px 6px;border-radius:3px;cursor:pointer}
+.dsh-ce-git-viewbar button[aria-pressed='true']{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-git-dir{display:flex;align-items:center;gap:4px;height:22px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.dsh-ce-git-dir:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-dir-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-row:focus-visible,.dsh-ce-git-dir:focus-visible,.dsh-ce-git-row.is-focused,.dsh-ce-git-dir.is-focused{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ce-git-hunk-head{display:flex;align-items:center;gap:6px;padding:0 6px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-git-hunk-head .dsh-ce-git-diff-hunk{flex:1;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-hunk-action{height:18px;padding:0 6px;font-size:10.5px}
+.dsh-ce-git-conflict{position:absolute;left:12px;right:12px;top:8px;bottom:8px;z-index:9;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-git-conflict-tabs{display:flex;gap:2px;padding:3px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-git-conflict-tab{border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;padding:1px 8px;border-radius:3px;cursor:pointer}
+.dsh-ce-git-conflict-tab[data-active='true']{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-git-conflict-actions{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;flex-wrap:wrap}
+.dsh-ce-git-conflict-body{flex:1;min-height:0;overflow:auto;margin:0;padding:8px 10px;font-family:var(--ce-mono);font-size:11.5px;line-height:1.45;white-space:pre;color:var(--dsw-alias-label-primary)}
+.dsh-ce-git-tabs{display:flex;align-items:center;gap:2px;padding:3px 8px 0;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-git-tab{border:1px solid transparent;border-bottom:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;padding:3px 10px;border-radius:3px 3px 0 0;cursor:pointer}
+.dsh-ce-git-tab[aria-selected='true']{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-git-history-bar{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-ce-git-log-group{padding:2px 0 4px}
+.dsh-ce-git-log-group-head{display:flex;align-items:center;width:100%;border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;text-align:left;padding:4px 8px;cursor:pointer}
+.dsh-ce-git-log-group-head:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-log-commit{display:flex;align-items:center;gap:6px;padding:3px 8px;font-size:12px;cursor:pointer;color:var(--dsw-alias-label-primary)}
+.dsh-ce-git-log-commit:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-log-commit:focus-visible,.dsh-ce-git-log-commit.is-focused,.dsh-ce-git-log-file:focus-visible,.dsh-ce-git-log-file.is-focused,.dsh-ce-git-log-dir:focus-visible,.dsh-ce-git-log-dir.is-focused{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ce-git-commit-twisty{width:10px;flex:none;color:var(--dsw-alias-label-secondary);font-size:9px}
+.dsh-ce-git-commit-hash{font-family:var(--ce-mono);font-size:11px;color:var(--dsw-alias-brand-primary);flex:none}
+.dsh-ce-git-commit-subject{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-commit-meta{font-size:10.5px;color:var(--dsw-alias-label-secondary);flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px}
+.dsh-ce-git-ref{font-size:9.5px;line-height:1.3;padding:0 4px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);flex:none;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-ref[data-kind='head']{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-ref[data-kind='tag']{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-brand-primary))}
+.dsh-ce-git-ref[data-kind='remote']{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-log-dir{display:flex;align-items:center;gap:4px;height:22px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.dsh-ce-git-log-dir:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-log-file{display:flex;align-items:center;gap:6px;height:22px;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;user-select:none}
+.dsh-ce-git-log-file:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-git-history-more{margin:6px 8px}
+.dsh-ce-git-history-diff{z-index:10}
 .dsh-ce-search-file-row .dsh-ce-search-text{color:var(--dsw-alias-label-primary)}
 .dsh-ce-search-files-head{padding:4px 10px 2px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-more{padding:2px 10px 6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
@@ -2867,12 +2963,65 @@ window.__ModuleLoader__.load({
       return {}
     }
 
+    const GIT_VIEW_KEY = 'dsh-code-editor:git-view'
+
+    function gitDiffHunks(diffText) {
+      const lines = String(diffText ?? '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+      let index = 0
+      const header = []
+      while (index < lines.length && !lines[index].startsWith('@@')) {
+        header.push(lines[index])
+        index += 1
+      }
+      const hunks = []
+      while (index < lines.length) {
+        if (!lines[index].startsWith('@@')) { index += 1; continue }
+        const hunkLines = [lines[index]]
+        index += 1
+        while (index < lines.length && !lines[index].startsWith('@@') && !lines[index].startsWith('diff --git ')) {
+          hunkLines.push(lines[index])
+          index += 1
+        }
+        hunks.push({ header: hunkLines[0], lines: hunkLines })
+      }
+      return { header, hunks }
+    }
+
+    function gitDiffLineClass(line) {
+      if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) return 'dsh-ce-git-diff-file'
+      if (line.startsWith('@@')) return 'dsh-ce-git-diff-hunk'
+      if (line.startsWith('+')) return 'dsh-ce-git-diff-add'
+      if (line.startsWith('-')) return 'dsh-ce-git-diff-del'
+      return 'dsh-ce-git-diff-line'
+    }
+
     function GitPanel({ root, changeTick, askConfirm, onToast, onClose }) {
       const [state, setState] = useState({ loading: true, status: null, error: null })
       const [message, setMessage] = useState('')
       const [busy, setBusy] = useState('')
       const [diff, setDiff] = useState(null)
+      const [conflict, setConflict] = useState(null)
+      const [view, setView] = useState(() => {
+        try {
+          const saved = window.localStorage?.getItem(GIT_VIEW_KEY)
+          return saved === 'list' ? 'list' : 'tree'
+        } catch {
+          return 'tree'
+        }
+      })
+      const [collapsed, setCollapsed] = useState(() => new Set())
+      const [focusedPath, setFocusedPath] = useState('')
+      const [tab, setTab] = useState('changes')
+      const [history, setHistory] = useState({ loading: false, loaded: false, error: null, appendError: null, commits: [], hasMore: false })
+      const [historyExpanded, setHistoryExpanded] = useState('')
+      const [historyFiles, setHistoryFiles] = useState(null)
+      const [historyCollapsed, setHistoryCollapsed] = useState(() => new Set())
+      const [historyDirCollapsed, setHistoryDirCollapsed] = useState(() => new Set())
+      const [historyDiff, setHistoryDiff] = useState(null)
+      const [historyFocus, setHistoryFocus] = useState('')
+      const historyRefs = useRef(new Map())
       const aliveRef = useRef(true)
+      const rowRefs = useRef(new Map())
 
       const load = useCallback(async () => {
         setState((current) => ({ ...current, loading: true }))
@@ -2892,6 +3041,14 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [load])
 
+      useEffect(() => {
+        try {
+          window.localStorage?.setItem?.(GIT_VIEW_KEY, view)
+        } catch {
+          /* storage can be unavailable */
+        }
+      }, [view])
+
       // SSE file changes while the panel is open refresh the status after a short
       // debounce so a burst of writes does not hammer git.
       useEffect(() => {
@@ -2904,14 +3061,21 @@ window.__ModuleLoader__.load({
         const onKeyDown = (event) => {
           if (event.key !== 'Escape') return
           if (typeof event.preventDefault === 'function') event.preventDefault()
-          if (diff !== null) setDiff(null)
+          if (conflict !== null) setConflict(null)
+          else if (historyDiff !== null) setHistoryDiff(null)
+          else if (diff !== null) setDiff(null)
           else onClose()
         }
         const onPointerDown = (event) => {
           const target = event.target
           if (target && typeof target.closest === 'function'
-            && (target.closest('.dsh-ce-git-panel') !== null || target.closest('.dsh-ce-git-diff') !== null)) return
-          if (diff !== null) setDiff(null)
+            && (target.closest('.dsh-ce-git-panel') !== null
+              || target.closest('.dsh-ce-git-diff') !== null
+              || target.closest('.dsh-ce-git-history-diff') !== null
+              || target.closest('.dsh-ce-git-conflict') !== null)) return
+          if (conflict !== null) setConflict(null)
+          else if (historyDiff !== null) setHistoryDiff(null)
+          else if (diff !== null) setDiff(null)
           else onClose()
         }
         window.addEventListener('keydown', onKeyDown)
@@ -2920,7 +3084,7 @@ window.__ModuleLoader__.load({
           window.removeEventListener('keydown', onKeyDown)
           window.removeEventListener('mousedown', onPointerDown)
         }
-      }, [diff, onClose])
+      }, [conflict, diff, historyDiff, onClose])
 
       const notifyError = useCallback((error) => {
         const code = error?.code
@@ -2928,6 +3092,8 @@ window.__ModuleLoader__.load({
         else if (code === 'identity-missing') onToast(t('git.identityMissing'))
         else if (code === 'git-unavailable') onToast(t('git.unavailable'))
         else if (code === 'discard-refused') onToast(t('git.discardRefused'))
+        else if (code === 'apply-failed') onToast(t('git.applyFailed'))
+        else if (code === 'no-changes') onToast(t('git.noChanges'))
         else onToast(errorText(code, error?.message))
       }, [onToast])
 
@@ -2960,6 +3126,49 @@ window.__ModuleLoader__.load({
           notifyError(error)
         }
       }, [notifyError, root])
+      const openConflict = useCallback(async (path) => {
+        setConflict({ path, tab: 'ours', loading: true, data: null })
+        try {
+          const result = await callApi('git/conflict', { params: { root, path } })
+          setConflict((current) => current === null || current.path !== path ? current : { path, tab: current.tab, loading: false, data: result })
+        } catch (error) {
+          setConflict(null)
+          notifyError(error)
+        }
+      }, [notifyError, root])
+      const resolveSide = useCallback(async (path, side) => {
+        setBusy('resolve')
+        try {
+          await callApi('git/resolve', { method: 'POST', body: { root, path, side } })
+          onToast(t('git.resolved'))
+          setConflict(null)
+          await load()
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [load, notifyError, onToast, root])
+      const stageHunk = useCallback(async (indices) => {
+        if (diff === null) return
+        const parsed = gitDiffHunks(diff.diff)
+        const selected = Array.isArray(indices) ? indices : parsed.hunks.map((_, index) => index)
+        setBusy('hunk')
+        try {
+          await callApi('git/stage-hunks', {
+            method: 'POST',
+            body: { root, path: diff.path, hunks: selected, reverse: diff.staged === true },
+          })
+          onToast(t('git.hunkStaged'))
+          await load()
+          const refreshed = await callApi('git/diff', { method: 'POST', body: { root, path: diff.path, staged: diff.staged === true } })
+          setDiff(refreshed)
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [diff, load, notifyError, onToast, root])
       const commit = useCallback(async (stageAll) => {
         if (message.trim() === '') return
         setBusy('commit')
@@ -2975,6 +3184,78 @@ window.__ModuleLoader__.load({
         }
       }, [load, message, notifyError, onToast, root])
 
+      const loadHistory = useCallback(async (append = false) => {
+        setHistory((current) => ({ ...current, loading: true, error: null }))
+        const offset = append ? history.commits.length : 0
+        try {
+          const result = await callApi('git/log', { params: { root, limit: 30, offset } })
+          if (!aliveRef.current) return
+          const incoming = Array.isArray(result?.commits) ? result.commits : []
+          setHistory((current) => ({
+            loading: false,
+            loaded: true,
+            error: null,
+            appendError: null,
+            commits: append ? [...current.commits, ...incoming] : incoming,
+            hasMore: result?.hasMore === true,
+          }))
+        } catch (error) {
+          if (!aliveRef.current) return
+          // A failed "load more" must keep the commits already on screen.
+          setHistory((current) => (append
+            ? { ...current, loading: false, error: null, appendError: error }
+            : { ...current, loading: false, error }))
+        }
+      }, [history.commits.length, root])
+
+      const switchTab = useCallback((next) => {
+        setTab(next)
+        if (next === 'history' && history.loaded === false && history.loading === false) void loadHistory(false)
+      }, [history.loaded, history.loading, loadHistory])
+
+      const toggleCommit = useCallback(async (commit) => {
+        if (historyExpanded === commit.hash) {
+          setHistoryExpanded('')
+          setHistoryFiles(null)
+          return
+        }
+        setHistoryExpanded(commit.hash)
+        setHistoryFiles({ hash: commit.hash, loading: true, files: [], error: null })
+        try {
+          const result = await callApi('git/show', { params: { root, hash: commit.hash } })
+          setHistoryFiles({ hash: commit.hash, loading: false, files: Array.isArray(result?.files) ? result.files : [], error: null })
+        } catch (error) {
+          setHistoryFiles({ hash: commit.hash, loading: false, files: [], error })
+          notifyError(error)
+        }
+      }, [historyExpanded, notifyError, root])
+
+      const openHistoryFile = useCallback(async (hash, path) => {
+        try {
+          const result = await callApi('git/show', { params: { root, hash, path } })
+          setHistoryDiff({ ...result, hash, path })
+        } catch (error) {
+          notifyError(error)
+        }
+      }, [notifyError, root])
+
+      const toggleHistoryGroup = useCallback((group) => {
+        setHistoryCollapsed((current) => {
+          const next = new Set(current)
+          if (next.has(group)) next.delete(group)
+          else next.add(group)
+          return next
+        })
+      }, [])
+
+      const toggleHistoryDir = useCallback((key) => {
+        setHistoryDirCollapsed((current) => {
+          const next = new Set(current)
+          if (next.has(key)) next.delete(key)
+          else next.add(key)
+          return next
+        })
+      }, [])
       const status = state.status
       const repo = status?.repo === true
       const changes = Array.isArray(status?.changes) ? status.changes : []
@@ -2988,7 +3269,71 @@ window.__ModuleLoader__.load({
         const letter = String(raw).trim()
         return letter === '' ? 'M' : letter
       }
-      const row = (change) => {
+      const toggleDir = (key) => {
+        setCollapsed((current) => {
+          const next = new Set(current)
+          if (next.has(key)) next.delete(key)
+          else next.add(key)
+          return next
+        })
+      }
+      const dirKey = (groupKey, path) => `${groupKey}:${path}`
+      const visibleEntries = []
+      const onFileKeyDown = (event, change, groupKey) => {
+        const key = event.key
+        if (key === 'Enter') {
+          event.preventDefault()
+          if (change.kind === 'conflicted') void openConflict(change.path)
+          else void openDiff(change.path, change.staged === true && change.kind !== 'conflicted')
+        } else if (key === 's') {
+          if (change.staged === true && change.kind !== 'conflicted') return
+          event.preventDefault()
+          void stagePaths([change.path])
+        } else if (key === 'u') {
+          if (change.staged !== true || change.kind === 'conflicted') return
+          event.preventDefault()
+          void unstagePaths([change.path])
+        } else if (key === 'd' || key === 'D') {
+          if (change.untracked === true || change.kind === 'conflicted' || change.staged === true) return
+          event.preventDefault()
+          void discardPath(change.path)
+        } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+          event.preventDefault()
+          moveFocus(change.path, key === 'ArrowDown' ? 1 : -1)
+        } else if (key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+      }
+      const onDirKeyDown = (event, key, dirPath) => {
+        if (event.key === 'Enter' || event.key === 'ArrowRight') {
+          event.preventDefault()
+          setCollapsed((current) => {
+            const next = new Set(current)
+            next.delete(key)
+            return next
+          })
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          setCollapsed((current) => new Set(current).add(key))
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          moveFocus(dirPath, event.key === 'ArrowDown' ? 1 : -1)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+      }
+      const moveFocus = (path, delta) => {
+        const index = visibleEntries.findIndex((entry) => entry.path === path)
+        if (index < 0) return
+        const next = Math.max(0, Math.min(visibleEntries.length - 1, index + delta))
+        const target = visibleEntries[next]
+        setFocusedPath(target.path)
+        const node = rowRefs.current.get(target.path)
+        if (node && typeof node.focus === 'function') node.focus()
+      }
+      const row = (change, depth = 0, groupKey = '') => {
         const stagedRow = change.staged === true && change.kind !== 'conflicted'
         const actions = []
         if (stagedRow) {
@@ -3005,24 +3350,351 @@ window.__ModuleLoader__.load({
             actions.push(h('button', { key: 'discard', type: 'button', disabled: busy !== '', onClick: () => void discardPath(change.path) }, t('git.discard')))
           }
         }
-        actions.push(h('button', { key: 'diff', type: 'button', disabled: busy !== '', onClick: () => void openDiff(change.path, stagedRow) }, t('git.diff')))
-        return h('div', { key: `${stagedRow ? 's' : 'u'}:${change.path}`, className: 'dsh-ce-git-row', 'data-kind': change.kind, 'data-path': change.path, 'data-staged': stagedRow ? 'true' : undefined, title: change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path },
+        actions.push(h('button', {
+          key: 'diff',
+          type: 'button',
+          disabled: busy !== '',
+          onClick: () => { if (change.kind === 'conflicted') void openConflict(change.path); else void openDiff(change.path, stagedRow) },
+        }, t('git.diff')))
+        return h('div', {
+          key: `${groupKey}:${stagedRow ? 's' : 'u'}:${change.path}`,
+          className: `dsh-ce-git-row${focusedPath === change.path ? ' is-focused' : ''}`,
+          role: 'treeitem',
+          tabIndex: 0,
+          'aria-selected': focusedPath === change.path,
+          'data-kind': change.kind,
+          'data-path': change.path,
+          'data-staged': stagedRow ? 'true' : undefined,
+          'data-group': groupKey,
+          title: change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path,
+          style: { paddingLeft: 8 + depth * 10 },
+          ref: (node) => {
+            if (node) rowRefs.current.set(change.path, node)
+            else rowRefs.current.delete(change.path)
+          },
+          onKeyDown: (event) => onFileKeyDown(event, change, groupKey),
+        },
           h('span', { className: 'dsh-ce-git-letter', 'data-kind': change.kind }, letterFor(change)),
-          h('span', { className: 'dsh-ce-git-path' }, change.path),
+          h('span', { className: 'dsh-ce-git-path' }, change.path.split('/').pop()),
           h('span', { className: 'dsh-ce-git-row-actions' }, ...actions),
         )
       }
+      const countFiles = (node) => {
+        let count = node.files.length
+        for (const dir of node.dirs.values()) count += countFiles(dir)
+        return count
+      }
+      const renderTree = (node, depth, groupKey) => {
+        const out = []
+        for (const dir of [...node.dirs.values()].sort((left, right) => left.name.localeCompare(right.name))) {
+          const key = dirKey(groupKey, dir.path)
+          const isCollapsed = collapsed.has(key)
+          out.push(h('div', {
+            key: `d:${key}`,
+            className: `dsh-ce-git-dir${focusedPath === dir.path ? ' is-focused' : ''}`,
+            role: 'treeitem',
+            tabIndex: 0,
+            'aria-expanded': !isCollapsed,
+            'aria-selected': focusedPath === dir.path,
+            'data-kind': 'dir',
+            'data-path': dir.path,
+            'data-group': groupKey,
+            style: { paddingLeft: 8 + depth * 10 },
+            ref: (element) => {
+              if (element) rowRefs.current.set(dir.path, element)
+              else rowRefs.current.delete(dir.path)
+            },
+            onClick: () => toggleDir(key),
+            onKeyDown: (event) => onDirKeyDown(event, key, dir.path),
+          },
+            h('span', { className: 'dsh-ce-twisty' }, isCollapsed ? '▸' : '▾'),
+            h('span', { className: 'dsh-ce-git-dir-name' }, `${dir.name} (${countFiles(dir)})`),
+          ))
+          visibleEntries.push({ kind: 'dir', path: dir.path })
+          if (!isCollapsed) out.push(...renderTree(dir, depth + 1, groupKey))
+        }
+        for (const change of [...node.files].sort((left, right) => left.path.localeCompare(right.path))) {
+          visibleEntries.push({ kind: 'file', path: change.path })
+          out.push(row(change, depth, groupKey))
+        }
+        return out
+      }
+      const buildTree = (list) => {
+        const tree = { dirs: new Map(), files: [] }
+        for (const change of list) {
+          const segments = change.path.split('/')
+          let node = tree
+          for (let index = 0; index < segments.length - 1; index += 1) {
+            const path = segments.slice(0, index + 1).join('/')
+            if (!node.dirs.has(path)) node.dirs.set(path, { name: segments[index], path, dirs: new Map(), files: [] })
+            node = node.dirs.get(path)
+          }
+          node.files.push(change)
+        }
+        return tree
+      }
+      const groupRows = (list, groupKey) => {
+        if (view === 'list') {
+          for (const change of list) visibleEntries.push({ kind: 'file', path: change.path })
+          return list.map((change) => row(change, 0, groupKey))
+        }
+        return renderTree(buildTree(list), 0, groupKey)
+      }
 
-      let body
+      const historyGroupMeta = [
+        { id: 'today', label: t('git.historyToday') },
+        { id: 'yesterday', label: t('git.historyYesterday') },
+        { id: 'week', label: t('git.historyWeek') },
+        { id: 'earlier', label: t('git.historyEarlier') },
+      ]
+      const historyStartOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+      const historyGroupOf = (iso) => {
+        const date = new Date(iso)
+        if (Number.isNaN(date.getTime())) return 'earlier'
+        const days = Math.round((historyStartOfDay(new Date()) - historyStartOfDay(date)) / 86400000)
+        if (days <= 0) return 'today'
+        if (days === 1) return 'yesterday'
+        if (days < 7) return 'week'
+        return 'earlier'
+      }
+      const historyVisible = []
+      const historyMoveFocus = (key, delta) => {
+        const index = historyVisible.findIndex((entry) => entry.key === key)
+        if (index < 0) return
+        const next = historyVisible[Math.max(0, Math.min(historyVisible.length - 1, index + delta))]
+        setHistoryFocus(next.key)
+        const node = historyRefs.current.get(next.key)
+        if (node && typeof node.focus === 'function') node.focus()
+      }
+      const historyStatusKind = (status) => {
+        const letter = String(status ?? '').charAt(0).toUpperCase()
+        if (letter === 'A') return 'added'
+        if (letter === 'D') return 'deleted'
+        if (letter === 'R' || letter === 'C') return 'renamed'
+        return 'modified'
+      }
+      const refBadges = (raw) => String(raw ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '').map((token, index) => {
+        const kind = token.includes('HEAD') ? 'head' : token.startsWith('tag:') ? 'tag' : token.includes('/') ? 'remote' : 'branch'
+        return h('span', { key: `ref:${index}`, className: 'dsh-ce-git-ref', 'data-kind': kind, title: token }, token.replace(/^tag:\s*/, ''))
+      })
+      const buildHistoryTree = (files) => {
+        const tree = { dirs: new Map(), files: [] }
+        for (const file of files) {
+          const segments = String(file.path).split('/')
+          let node = tree
+          for (let index = 0; index < segments.length - 1; index += 1) {
+            const path = segments.slice(0, index + 1).join('/')
+            if (!node.dirs.has(path)) node.dirs.set(path, { name: segments[index], path, dirs: new Map(), files: [] })
+            node = node.dirs.get(path)
+          }
+          node.files.push(file)
+        }
+        return tree
+      }
+      const historyFileCount = (node) => {
+        let total = node.files.length
+        for (const dir of node.dirs.values()) total += historyFileCount(dir)
+        return total
+      }
+      const historyFileKey = (hash, path) => `${hash}:${path}`
+      const historyTreeRows = (node, depth, hash) => {
+        const rows = []
+        for (const dir of [...node.dirs.values()].sort((left, right) => left.name.localeCompare(right.name))) {
+          const key = historyFileKey(hash, dir.path)
+          const closed = historyDirCollapsed.has(key)
+          rows.push(h('div', {
+            key: `hd:${key}`,
+            className: `dsh-ce-git-log-dir${historyFocus === key ? ' is-focused' : ''}`,
+            role: 'treeitem',
+            tabIndex: 0,
+            'data-path': dir.path,
+            'aria-expanded': !closed,
+            style: { paddingLeft: 16 + depth * 10 },
+            ref: (node) => {
+              if (node && typeof node === 'object') historyRefs.current.set(key, node)
+            },
+            onClick: () => toggleHistoryDir(key),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' || event.key === 'ArrowRight') {
+                event.preventDefault()
+                setHistoryDirCollapsed((current) => {
+                  const next = new Set(current)
+                  next.delete(key)
+                  return next
+                })
+              } else if (event.key === 'ArrowLeft') {
+                event.preventDefault()
+                setHistoryDirCollapsed((current) => new Set(current).add(key))
+              } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                historyMoveFocus(key, event.key === 'ArrowDown' ? 1 : -1)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                onClose()
+              }
+            },
+          },
+            h('span', { className: 'dsh-ce-twisty' }, closed ? '▸' : '▾'),
+            h('span', { className: 'dsh-ce-git-dir-name' }, `${dir.name} (${historyFileCount(dir)})`),
+          ))
+          historyVisible.push({ key })
+          if (!closed) rows.push(...historyTreeRows(dir, depth + 1, hash))
+        }
+        for (const file of [...node.files].sort((left, right) => left.path.localeCompare(right.path))) {
+          const key = historyFileKey(hash, file.path)
+          rows.push(h('div', {
+            key: `hf:${key}`,
+            className: `dsh-ce-git-log-file${historyFocus === key ? ' is-focused' : ''}`,
+            role: 'treeitem',
+            tabIndex: 0,
+            'data-path': file.path,
+            title: file.oldPath ? `${file.oldPath} -> ${file.path}` : file.path,
+            style: { paddingLeft: 16 + depth * 10 },
+            ref: (node) => {
+              if (node && typeof node === 'object') historyRefs.current.set(key, node)
+            },
+            onClick: () => void openHistoryFile(hash, file.path),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void openHistoryFile(hash, file.path)
+              } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                historyMoveFocus(key, event.key === 'ArrowDown' ? 1 : -1)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                onClose()
+              }
+            },
+          },
+            h('span', { className: 'dsh-ce-git-letter', 'data-kind': historyStatusKind(file.status) }, String(file.status ?? '').charAt(0)),
+            h('span', { className: 'dsh-ce-git-path' }, file.path.split('/').pop()),
+          ))
+          historyVisible.push({ key })
+        }
+        return rows
+      }
+      const commitRow = (commit) => {
+        const expanded = historyExpanded === commit.hash
+        const row = h('div', {
+          key: `log:${commit.hash}`,
+          className: `dsh-ce-git-log-commit${historyFocus === commit.hash ? ' is-focused' : ''}`,
+          role: 'button',
+          tabIndex: 0,
+          'data-hash': commit.hash,
+          'aria-expanded': expanded,
+          ref: (node) => {
+            if (node && typeof node === 'object') historyRefs.current.set(commit.hash, node)
+          },
+          onClick: () => void toggleCommit(commit),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              void toggleCommit(commit)
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              historyMoveFocus(commit.hash, event.key === 'ArrowDown' ? 1 : -1)
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              onClose()
+            }
+          },
+        },
+          h('span', { className: 'dsh-ce-git-commit-twisty' }, expanded ? '▾' : '▸'),
+          h('span', { className: 'dsh-ce-git-commit-hash' }, commit.shortHash),
+          h('span', { className: 'dsh-ce-git-commit-subject' }, commit.subject),
+          h('span', { className: 'dsh-ce-git-commit-meta' }, `${commit.author} · ${String(commit.date ?? '').slice(11, 16)}`),
+          ...refBadges(commit.refs),
+        )
+        historyVisible.push({ key: commit.hash })
+        const extras = [row]
+        if (expanded) {
+          if (historyFiles === null || historyFiles.hash !== commit.hash) {
+            extras.push(h('div', { key: `log:${commit.hash}:loading`, className: 'dsh-ce-git-hint', style: { paddingLeft: 26 } }, t('panel.loading')))
+          } else if (historyFiles.error !== null) {
+            extras.push(h('div', { key: `log:${commit.hash}:err`, className: 'dsh-ce-git-bad', style: { paddingLeft: 26 } }, errorText(historyFiles.error?.code, historyFiles.error?.message)))
+          } else if (historyFiles.files.length === 0) {
+            extras.push(h('div', { key: `log:${commit.hash}:empty`, className: 'dsh-ce-git-hint', style: { paddingLeft: 26 } }, t('git.historyNoFiles')))
+          } else {
+            extras.push(...historyTreeRows(buildHistoryTree(historyFiles.files), 0, commit.hash))
+          }
+        }
+        return extras
+      }
+
+      const tabBar = h('div', { key: 'tabs', className: 'dsh-ce-git-tabs' },
+        h('button', {
+          key: 'changes',
+          type: 'button',
+          className: 'dsh-ce-git-tab',
+          'data-tab': 'changes',
+          'aria-selected': tab === 'changes',
+          onClick: () => switchTab('changes'),
+        }, t('git.tabChanges')),
+        h('button', {
+          key: 'history',
+          type: 'button',
+          className: 'dsh-ce-git-tab',
+          'data-tab': 'history',
+          'aria-selected': tab === 'history',
+          onClick: () => switchTab('history'),
+        }, t('git.tabHistory')),
+      )
+
+      const historyBar = h('div', { key: 'hbar', className: 'dsh-ce-git-history-bar' },
+        h('span', { className: 'dsh-ce-git-title' }, t('git.tabHistory')),
+        h('span', { className: 'dsh-ce-output-spacer' }),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-history-refresh', disabled: history.loading, onClick: () => void loadHistory(false) }, t('git.refresh')),
+      )
+      let historyContent
+      if (history.loading && history.loaded === false) {
+        historyContent = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
+      } else if (history.error !== null) {
+        historyContent = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
+          state.error?.code === 'git-unavailable' ? t('git.unavailable') : errorText(history.error?.code, history.error?.message))
+      } else if (history.commits.length === 0) {
+        historyContent = h('div', { className: 'dsh-ce-git-empty' }, t('git.historyEmpty'))
+      } else {
+        const groups = historyGroupMeta.map((meta) => ({
+          ...meta,
+          commits: history.commits.filter((commit) => historyGroupOf(commit.date) === meta.id),
+        })).filter((group) => group.commits.length > 0)
+        historyContent = [
+          ...groups.map((group) => h('div', { key: `group:${group.id}`, className: 'dsh-ce-git-log-group' },
+            h('button', {
+              key: 'head',
+              type: 'button',
+              className: 'dsh-ce-git-log-group-head',
+              'data-group': group.id,
+              'aria-expanded': !historyCollapsed.has(group.id),
+              onClick: () => toggleHistoryGroup(group.id),
+            }, `${group.label} (${group.commits.length})`),
+            ...(historyCollapsed.has(group.id) ? [] : group.commits.flatMap(commitRow)),
+          )),
+          history.hasMore
+            ? h('button', { key: 'more', type: 'button', className: 'dsh-ce-btn dsh-ce-git-history-more', disabled: history.loading, onClick: () => void loadHistory(true) }, t('git.loadMore'))
+            : null,
+          history.appendError !== null
+            ? h('div', { key: 'moreError', className: 'dsh-ce-git-bad dsh-ce-git-history-append-error', role: 'status' },
+              t('git.loadMoreFailed'),
+              h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-history-retry', onClick: () => void loadHistory(true) }, t('git.retry')),
+            )
+            : null,
+          history.loading ? h('div', { key: 'hloading', className: 'dsh-ce-git-hint' }, t('panel.loading')) : null,
+        ]
+      }
+      const historyBody = [historyBar, ...(Array.isArray(historyContent) ? historyContent : [historyContent])]
+
+      let changesBody
       if (state.loading && status === null) {
-        body = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
+        changesBody = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
       } else if (state.error !== null) {
-        body = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
+        changesBody = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
           state.error?.code === 'git-unavailable' ? t('git.unavailable') : errorText(state.error?.code, state.error?.message))
       } else if (!repo) {
-        body = h('div', { className: 'dsh-ce-git-empty' }, t('git.noRepo'))
+        changesBody = h('div', { className: 'dsh-ce-git-empty' }, t('git.noRepo'))
       } else {
-        body = [
+        changesBody = [
           h('div', { key: 'commit', className: 'dsh-ce-git-commit' },
             h('textarea', {
               className: 'dsh-ce-git-message',
@@ -3038,19 +3710,24 @@ window.__ModuleLoader__.load({
               staged.length === 0 && unstaged.length > 0 ? h('span', { className: 'dsh-ce-git-hint' }, t('git.stageFirst')) : null,
             ),
           ),
+          h('div', { key: 'viewbar', className: 'dsh-ce-git-viewbar' },
+            h('button', { type: 'button', className: 'dsh-ce-git-view-tree', 'aria-pressed': view === 'tree', onClick: () => setView('tree') }, t('git.viewTree')),
+            h('button', { type: 'button', className: 'dsh-ce-git-view-list', 'aria-pressed': view === 'list', onClick: () => setView('list') }, t('git.viewList')),
+          ),
           staged.length > 0 ? h('div', { key: 'staged', className: 'dsh-ce-git-group' },
             h('div', { className: 'dsh-ce-git-group-head' }, t('git.staged', { count: staged.length })),
-            ...staged.map(row),
+            ...groupRows(staged, 'staged'),
           ) : null,
           unstaged.length > 0 ? h('div', { key: 'unstaged', className: 'dsh-ce-git-group' },
             h('div', { className: 'dsh-ce-git-group-head' }, t('git.changes', { count: unstaged.length })),
-            ...unstaged.map(row),
+            ...groupRows(unstaged, 'unstaged'),
           ) : null,
           changes.length === 0 ? h('div', { key: 'empty', className: 'dsh-ce-git-empty' }, t('git.empty')) : null,
         ]
       }
+      const body = [tabBar, ...(tab === 'history' ? (Array.isArray(historyBody) ? historyBody : [historyBody]) : (Array.isArray(changesBody) ? changesBody : [changesBody]))]
 
-      const foot = repo
+      const foot = repo && tab === 'changes'
         ? h('div', { className: 'dsh-ce-git-foot' },
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '' || unstaged.length === 0, onClick: () => void stagePaths(unstaged.map((change) => change.path)) }, t('git.stageAll')),
           h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '' || staged.length === 0, onClick: () => void unstagePaths(staged.map((change) => change.path)) }, t('git.unstageAll')),
@@ -3063,28 +3740,117 @@ window.__ModuleLoader__.load({
         ? `${status.branch || t('git.detached')}${status.ahead !== null && status.ahead !== undefined ? ` ↑${status.ahead}` : ''}${status.behind !== null && status.behind !== undefined ? ` ↓${status.behind}` : ''}`
         : ''
 
+      const parsedDiff = diff === null ? null : gitDiffHunks(diff.diff)
+      const diffHeadActions = []
+      if (parsedDiff !== null && parsedDiff.hunks.length > 1) {
+        diffHeadActions.push(h('button', {
+          key: 'all',
+          type: 'button',
+          className: 'dsh-ce-btn dsh-ce-git-hunks-all',
+          disabled: busy !== '',
+          onClick: () => void stageHunk(parsedDiff.hunks.map((_, index) => index)),
+        }, diff.staged === true ? t('git.unstageAllHunks') : t('git.stageAllHunks')))
+      }
+      const diffLines = []
+      if (diff !== null) {
+        if (parsedDiff.hunks.length === 0) {
+          String(diff.diff ?? '').split('\n').forEach((line, index) => {
+            diffLines.push(h('div', { key: `line:${index}`, className: gitDiffLineClass(line) }, line === '' ? ' ' : line))
+          })
+        } else {
+          for (const headerLine of parsedDiff.header) {
+            if (headerLine === '') continue
+            diffLines.push(h('div', { key: `hdr:${headerLine}`, className: gitDiffLineClass(headerLine) }, headerLine))
+          }
+          parsedDiff.hunks.forEach((hunk, index) => {
+            diffLines.push(h('div', { key: `hunk:${index}`, className: 'dsh-ce-git-hunk-head' },
+              h('span', { className: 'dsh-ce-git-diff-hunk' }, hunk.header),
+              h('button', {
+                type: 'button',
+                className: 'dsh-ce-btn dsh-ce-git-hunk-action',
+                disabled: busy !== '',
+                onClick: () => void stageHunk([index]),
+              }, diff.staged === true ? t('git.unstageHunk') : t('git.stageHunk')),
+            ))
+            hunk.lines.slice(1).forEach((line, lineIndex) => {
+              diffLines.push(h('div', { key: `hunk:${index}:${lineIndex}`, className: gitDiffLineClass(line) }, line === '' ? ' ' : line))
+            })
+          })
+        }
+      }
       const diffView = diff === null ? null : h('div', { className: 'dsh-ce-git-diff', role: 'dialog', 'aria-label': t('git.diff'), 'data-path': diff.path },
         h('div', { className: 'dsh-ce-git-diff-head' },
           h('span', { className: 'dsh-ce-git-title' }, `${diff.path}${diff.staged === true ? ` (${t('git.stagedLabel')})` : ''}`),
+          ...diffHeadActions,
           h('span', { className: 'dsh-ce-output-spacer' }),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setDiff(null) }, t('diff.close')),
         ),
         diff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
-        h('pre', { className: 'dsh-ce-git-diff-body' },
-          ...(String(diff.diff ?? '').split('\n').map((line, index) => {
-            const className = line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')
-              ? 'dsh-ce-git-diff-file'
-              : line.startsWith('@@')
-                ? 'dsh-ce-git-diff-hunk'
-                : line.startsWith('+')
-                  ? 'dsh-ce-git-diff-add'
-                  : line.startsWith('-')
-                    ? 'dsh-ce-git-diff-del'
-                    : 'dsh-ce-git-diff-line'
-            return h('div', { key: index, className }, line === '' ? ' ' : line)
-          })),
-        ),
+        h('pre', { className: 'dsh-ce-git-diff-body' }, ...diffLines),
       )
+
+      const conflictView = conflict === null ? null : (() => {
+        const data = conflict.data
+        const tab = conflict.tab
+        const text = data === null || data === undefined ? '' : (tab === 'base' ? data.base : tab === 'ours' ? data.ours : data.theirs)
+        const missing = data !== null && data !== undefined && (text === null || data.binary === true)
+        return h('div', { className: 'dsh-ce-git-conflict', role: 'dialog', 'aria-label': t('git.conflictTitle'), 'data-path': conflict.path },
+          h('div', { className: 'dsh-ce-git-diff-head' },
+            h('span', { className: 'dsh-ce-git-title' }, `${conflict.path} — ${t('git.conflictTitle')}`),
+            h('span', { className: 'dsh-ce-output-spacer' }),
+            h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setConflict(null) }, t('diff.close')),
+          ),
+          h('div', { className: 'dsh-ce-git-conflict-tabs' },
+            ...['base', 'ours', 'theirs'].map((name) => h('button', {
+              key: name,
+              type: 'button',
+              className: 'dsh-ce-git-conflict-tab',
+              'data-tab': name,
+              'data-active': tab === name ? 'true' : undefined,
+              onClick: () => setConflict((current) => current === null ? current : { ...current, tab: name }),
+            }, t(name === 'base' ? 'git.base' : name === 'ours' ? 'git.ours' : 'git.theirs'))),
+          ),
+          h('div', { className: 'dsh-ce-git-conflict-actions' },
+            h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '', onClick: () => void resolveSide(conflict.path, 'ours') }, t('git.useOurs')),
+            h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '', onClick: () => void resolveSide(conflict.path, 'theirs') }, t('git.useTheirs')),
+            h('button', { type: 'button', className: 'dsh-ce-btn', disabled: busy !== '', onClick: () => { void stagePaths([conflict.path]); setConflict(null) } }, t('git.markResolved')),
+          ),
+          conflict.loading === true
+            ? h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
+            : missing
+              ? h('div', { className: 'dsh-ce-git-empty dsh-ce-git-conflict-missing' }, t('git.binaryStage'))
+              : h('pre', { className: 'dsh-ce-git-conflict-body' }, String(text ?? '')),
+        )
+      })()
+
+      const historyDiffView = historyDiff === null ? null : (() => {
+        const parsed = gitDiffHunks(historyDiff.diff)
+        const lines = []
+        if (parsed.hunks.length === 0) {
+          String(historyDiff.diff ?? '').split('\n').forEach((line, index) => {
+            lines.push(h('div', { key: `hl:${index}`, className: gitDiffLineClass(line) }, line === '' ? ' ' : line))
+          })
+        } else {
+          for (const headerLine of parsed.header) {
+            if (headerLine === '') continue
+            lines.push(h('div', { key: `hdr:${headerLine}`, className: gitDiffLineClass(headerLine) }, headerLine))
+          }
+          parsed.hunks.forEach((hunk, index) => {
+            hunk.lines.forEach((line, lineIndex) => {
+              lines.push(h('div', { key: `hh:${index}:${lineIndex}`, className: gitDiffLineClass(line) }, line === '' ? ' ' : line))
+            })
+          })
+        }
+        return h('div', { className: 'dsh-ce-git-diff dsh-ce-git-history-diff', role: 'dialog', 'aria-label': t('git.tabHistory'), 'data-hash': historyDiff.hash, 'data-path': historyDiff.path },
+          h('div', { className: 'dsh-ce-git-diff-head' },
+            h('span', { className: 'dsh-ce-git-title' }, `${String(historyDiff.hash ?? '').slice(0, 7)} · ${historyDiff.path}`),
+            h('span', { className: 'dsh-ce-output-spacer' }),
+            h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setHistoryDiff(null) }, t('diff.close')),
+          ),
+          historyDiff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
+          h('pre', { className: 'dsh-ce-git-diff-body' }, ...lines),
+        )
+      })()
 
       return h('div', { className: 'dsh-ce-git-panel', role: 'dialog', 'aria-label': t('git.title') },
         h('div', { className: 'dsh-ce-git-head' },
@@ -3097,6 +3863,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-ce-git-body' }, ...(Array.isArray(body) ? body : [body])),
         foot,
         diffView,
+        conflictView,
+        historyDiffView,
       )
     }
 
