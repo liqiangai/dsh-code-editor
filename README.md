@@ -199,9 +199,10 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 ```bash
 node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 / manifest / 客户端入口
 node scripts/verify.mjs                     # 355 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
-node scripts/test-client.mjs                # 808 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
+node scripts/test-client.mjs                # 838 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 39 条路由注册与释放
 node scripts/verify-live.mjs                # 38 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
+node scripts/preview-ui.mjs                # 无头 Chrome 渲染 320/360/380/420 截图 + 布局指标（--worktree --label refactor --strict）
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
 node docs/qa/probe-0.9.0.mjs                # 107 项独立真实 HTTP 探针（0.9.0 批次：22 条路由、stale/强制写、文件边界、envs、run/stream、tests/run-all、watch）
@@ -265,6 +266,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.18.1**：界面重构——**根目录栏**（打开/路径/刷新/更多）、**四宫格导航**（搜索/快速打开/源代码管理/回收站，打开态高亮）、**标签栏右侧固定动作区**（保存/运行/运行测试/终端/⋯ 菜单）、**资源管理器树头**（新建文件/新建文件夹/刷新/折叠）；**18 个内联 SVG 图标**替代字形；菜单统一（212px 最小宽、26px 行高、品牌色 hover、分组分隔线、320px 上限滚动、视口夹紧）；Git/搜索/回收站浮层标题统一；`≤360px` 窄侧栏（动作 24px icon-only、标签最小宽 88px、导航换行不省略）。新增 `scripts/preview-ui.mjs` 无头 Chrome 截图 + 320/380/420 指标验收（76 项断言）。
 - **0.17.0**（含 0.16.1 内容）：源代码管理增强——变更列表**树形/列表**切换（默认树形、目录折叠与计数、记忆）、**hunk 级暂存/取消暂存**、冲突「基础/我方/对方」三栏与整文件解决、行键盘可达；新增「历史」页签：`/git/log` 提交按日期分组树（refs 徽标、加载更多），展开提交看**文件目录树**与单文件 diff。新增 5 条路由（30 → 35）：`/git/stage-hunks`、`/git/conflict`、`/git/resolve`、`/git/log`、`/git/show`。
 - **0.16.0**：新增「源代码管理」文件级 Git 面板与 6 条路由（24 → 30）——分支与 ahead/behind、已暂存/更改分组、状态字母、暂存/取消暂存/放弃（确认）/查看 diff、提交与全部暂存并提交、全部暂存/取消暂存/刷新、SSE 去抖刷新；非仓库与 git 缺失有明确空态；不做网络/分支/冲突合并（见「已知限制」）。
 - **0.15.0**：跟随打开开启时，文件树点击把标签置顶（新文件插到索引 0、已打开文件移到 0，跟随关闭仍追加到末尾）；点击标签会把文件树逐级展开到该文件、高亮选中并 scrollIntoView 定位（重复点击同一标签也会重新滚动）。修复置顶导致活动索引不变时选区/撤销栈、测试列表、lint 不刷新的问题（改为按活动文件路径变化）。

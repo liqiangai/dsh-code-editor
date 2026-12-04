@@ -1,0 +1,181 @@
+dsh-code-editor UI preview metrics (label: baseline-v2)
+generatedAt: 2026-12-04T02:14:16.283Z
+source: git HEAD:client.js (HEAD 659e389)
+client.js sha256: bb37e1d25f2e7b54f07a40469b73aced01e5e24b23f4f0de076b43916df9960f
+css sha256: be780e90c0482540c9b63ef263348ca9d2cd4e73067b02500fd810e7688cf7b5 (46166 bytes extracted)
+chrome: Google Chrome 158.0.8127.89
+metrics mode: cdp
+html: D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2.html
+screenshots: 320:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-320.png, 360:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-360.png, 380:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-380.png, 420:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-420.png
+variant screenshots: long@320:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-320-long.png, tabs8@360:D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-360-tabs8.png
+overview: D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-v2-overview.png
+
+MEASUREMENTS (each column measured in its own viewport width)
+frame 320px: clientWidth=318 scrollWidth=318 horizontalOverflow=false
+  viewport: 320x1400 (measured with Chrome Emulation override)
+  page: clientWidth=320 scrollWidth=320 horizontalOverflow=false
+  icons: count=25 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=298x64 scroll=298x64 rect=(11,55.39,298x65)
+  nav: client=298x41 scroll=298x41 rect=(11,147.39,298x41)
+  tabbar: client=298x82 scroll=298x82 rect=(11,215.39,298x82)
+  tabs: client=298x35 scroll=396x35 rect=(11,215.39,298x36) OVERFLOW-X
+  actions: client=298x46 scroll=298x46 rect=(11,251.39,298x46)
+  treehead: client=298x48 scroll=298x48 rect=(11,324.39,298x48)
+  tree: client=298x140 scroll=298x140 rect=(11,399.39,300x142)
+  menu: client=200x166 scroll=200x166 rect=(11,568.39,202x168)
+  githead: client=274x28 scroll=274x28 rect=(23,764.39,274x29)
+  searchhead: client=274x28 scroll=274x28 rect=(23,904.39,274x29)
+
+frame 360px: clientWidth=358 scrollWidth=358 horizontalOverflow=false
+  viewport: 360x1400 (measured with Chrome Emulation override)
+  page: clientWidth=360 scrollWidth=360 horizontalOverflow=false
+  icons: count=25 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=338x64 scroll=338x64 rect=(11,55.39,338x65)
+  nav: client=338x41 scroll=338x41 rect=(11,147.39,338x41)
+  tabbar: client=338x60 scroll=338x60 rect=(11,215.39,338x60)
+  tabs: client=338x35 scroll=396x35 rect=(11,215.39,338x36) OVERFLOW-X
+  actions: client=338x24 scroll=338x24 rect=(11,251.39,338x24)
+  treehead: client=338x48 scroll=338x48 rect=(11,302.39,338x48)
+  tree: client=338x140 scroll=338x140 rect=(11,377.39,340x142)
+  menu: client=200x166 scroll=200x166 rect=(11,546.39,202x168)
+  githead: client=314x28 scroll=314x28 rect=(23,742.39,314x29)
+  searchhead: client=314x28 scroll=314x28 rect=(23,882.39,314x29)
+
+frame 380px: clientWidth=378 scrollWidth=378 horizontalOverflow=false
+  viewport: 380x1400 (measured with Chrome Emulation override)
+  page: clientWidth=380 scrollWidth=380 horizontalOverflow=false
+  icons: count=25 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=358x64 scroll=358x64 rect=(11,55.39,358x65)
+  nav: client=358x41 scroll=358x41 rect=(11,147.39,358x41)
+  tabbar: client=358x60 scroll=358x60 rect=(11,215.39,358x60)
+  tabs: client=358x35 scroll=396x35 rect=(11,215.39,358x36) OVERFLOW-X
+  actions: client=358x24 scroll=358x24 rect=(11,251.39,358x24)
+  treehead: client=358x48 scroll=358x48 rect=(11,302.39,358x48)
+  tree: client=358x140 scroll=358x140 rect=(11,377.39,360x142)
+  menu: client=200x166 scroll=200x166 rect=(11,546.39,202x168)
+  githead: client=334x28 scroll=334x28 rect=(23,742.39,334x29)
+  searchhead: client=334x28 scroll=334x28 rect=(23,882.39,334x29)
+
+frame 420px: clientWidth=418 scrollWidth=418 horizontalOverflow=false
+  viewport: 420x1400 (measured with Chrome Emulation override)
+  page: clientWidth=420 scrollWidth=420 horizontalOverflow=false
+  icons: count=25 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=398x64 scroll=398x64 rect=(11,55.39,398x65)
+  nav: client=398x41 scroll=398x41 rect=(11,147.39,398x41)
+  tabbar: client=398x60 scroll=398x60 rect=(11,215.39,398x60)
+  tabs: client=398x35 scroll=398x35 rect=(11,215.39,398x36)
+  actions: client=398x24 scroll=398x24 rect=(11,251.39,398x24)
+  treehead: client=398x48 scroll=398x48 rect=(11,302.39,398x48)
+  tree: client=398x140 scroll=398x140 rect=(11,377.39,400x142)
+  menu: client=200x166 scroll=200x166 rect=(11,546.39,202x168)
+  githead: client=374x28 scroll=374x28 rect=(23,742.39,374x29)
+  searchhead: client=374x28 scroll=374x28 rect=(23,882.39,374x29)
+
+VARIANTS
+frame 320px: clientWidth=318 scrollWidth=318 horizontalOverflow=false
+  viewport: 320x1400 (measured with Chrome Emulation override)
+  page: clientWidth=320 scrollWidth=320 horizontalOverflow=false
+  icons: count=25 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=298x64 scroll=298x64 rect=(11,55.39,298x65)
+  nav: client=298x74 scroll=298x74 rect=(11,147.39,298x74)
+  tabbar: client=298x82 scroll=298x82 rect=(11,248.39,298x82)
+  tabs: client=298x35 scroll=541x35 rect=(11,248.39,298x36) OVERFLOW-X
+  actions: client=298x46 scroll=298x46 rect=(11,284.39,298x46)
+  treehead: client=298x48 scroll=298x48 rect=(11,357.39,298x48)
+  tree: client=298x140 scroll=298x140 rect=(11,432.39,300x142)
+  menu: client=200x166 scroll=200x166 rect=(11,601.39,202x168)
+  githead: client=274x28 scroll=274x28 rect=(23,797.39,274x29)
+  searchhead: client=274x28 scroll=274x28 rect=(23,937.39,274x29)
+
+frame 360px: clientWidth=358 scrollWidth=358 horizontalOverflow=false
+  viewport: 360x1400 (measured with Chrome Emulation override)
+  page: clientWidth=360 scrollWidth=360 horizontalOverflow=false
+  icons: count=37 16x16=16 aria-hidden=true rootbarVisibleText="" narrow={"actionWidth":"62px","navFontSize":"13.3333px","navWhiteSpace":"normal","tabMinWidth":"auto"}
+  rootbar: client=338x64 scroll=338x64 rect=(11,55.39,338x65)
+  nav: client=338x41 scroll=338x41 rect=(11,147.39,338x41)
+  tabbar: client=338x60 scroll=338x60 rect=(11,215.39,338x60)
+  tabs: client=338x35 scroll=1008x35 rect=(11,215.39,338x36) OVERFLOW-X
+  actions: client=338x24 scroll=338x24 rect=(11,251.39,338x24)
+  treehead: client=338x48 scroll=338x48 rect=(11,302.39,338x48)
+  tree: client=338x140 scroll=338x140 rect=(11,377.39,340x142)
+  menu: client=200x166 scroll=200x166 rect=(11,546.39,202x168)
+  githead: client=314x28 scroll=314x28 rect=(23,742.39,314x29)
+  searchhead: client=314x28 scroll=314x28 rect=(23,882.39,314x29)
+
+ASSERTIONS
+PASS CSS has no text-glyph icon residue (⟳/⌨ pseudo content) (css contains ⟳=false ⌨=false)
+PASS 320px page has no horizontal overflow (scrollWidth=320 clientWidth=320)
+PASS 320px frame has no horizontal overflow (scrollWidth=318 clientWidth=318)
+PASS 320px rootbar has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px nav has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px tabbar has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px treehead has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px githead has no horizontal overflow (scrollWidth=274 clientWidth=274)
+PASS 320px searchhead has no horizontal overflow (scrollWidth=274 clientWidth=274)
+PASS 320px action buttons stay inside the frame (actions rect={"x":11,"y":251.39,"width":298,"height":46,"right":309,"bottom":297.39})
+PASS 320px context menu stays inside the frame (menu rect={"x":11,"y":568.39,"width":202,"height":168,"right":213,"bottom":736.39})
+PASS 320px tab strip scrolls internally instead of widening the frame (tabs scrollWidth=396 clientWidth=298)
+PASS 320px renders inline SVG icons only (no glyph buttons) (svg count=25)
+PASS 320px every SVG is aria-hidden and not focusable ([])
+PASS 320px toolbar SVGs are 16x16 (16x16 count=16)
+PASS 320px root bar has no visible 根目录 label ({"labelElement":false,"visibleText":""})
+FAIL 320px action buttons shrink to 24px (actionWidth=62px)
+FAIL 320px nav labels use 10px wrapping text ({"fontSize":"13.3333px","whiteSpace":"normal"})
+FAIL 320px tabs keep the 88px minimum (tabMinWidth=auto)
+PASS 320px nav labels are not ellipsis-clipped (["搜索:0/0","快速打开:0/0","源代码管理:0/0","回收站:0/0"])
+PASS 360px page has no horizontal overflow (scrollWidth=360 clientWidth=360)
+PASS 360px frame has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 360px rootbar has no horizontal overflow (scrollWidth=338 clientWidth=338)
+PASS 360px nav has no horizontal overflow (scrollWidth=338 clientWidth=338)
+PASS 360px tabbar has no horizontal overflow (scrollWidth=338 clientWidth=338)
+PASS 360px treehead has no horizontal overflow (scrollWidth=338 clientWidth=338)
+PASS 360px githead has no horizontal overflow (scrollWidth=314 clientWidth=314)
+PASS 360px searchhead has no horizontal overflow (scrollWidth=314 clientWidth=314)
+PASS 360px action buttons stay inside the frame (actions rect={"x":11,"y":251.39,"width":338,"height":24,"right":349,"bottom":275.39})
+PASS 360px context menu stays inside the frame (menu rect={"x":11,"y":546.39,"width":202,"height":168,"right":213,"bottom":714.39})
+PASS 360px tab strip scrolls internally instead of widening the frame (tabs scrollWidth=396 clientWidth=338)
+PASS 360px renders inline SVG icons only (no glyph buttons) (svg count=25)
+PASS 360px every SVG is aria-hidden and not focusable ([])
+PASS 360px toolbar SVGs are 16x16 (16x16 count=16)
+PASS 360px root bar has no visible 根目录 label ({"labelElement":false,"visibleText":""})
+FAIL 360px action buttons shrink to 24px (actionWidth=62px)
+FAIL 360px nav labels use 10px wrapping text ({"fontSize":"13.3333px","whiteSpace":"normal"})
+FAIL 360px tabs keep the 88px minimum (tabMinWidth=auto)
+PASS 360px nav labels are not ellipsis-clipped (["搜索:0/0","快速打开:0/0","源代码管理:0/0","回收站:0/0"])
+PASS 380px page has no horizontal overflow (scrollWidth=380 clientWidth=380)
+PASS 380px frame has no horizontal overflow (scrollWidth=378 clientWidth=378)
+PASS 380px rootbar has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px nav has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px tabbar has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px treehead has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px githead has no horizontal overflow (scrollWidth=334 clientWidth=334)
+PASS 380px searchhead has no horizontal overflow (scrollWidth=334 clientWidth=334)
+PASS 380px action buttons stay inside the frame (actions rect={"x":11,"y":251.39,"width":358,"height":24,"right":369,"bottom":275.39})
+PASS 380px context menu stays inside the frame (menu rect={"x":11,"y":546.39,"width":202,"height":168,"right":213,"bottom":714.39})
+PASS 380px tab strip scrolls internally instead of widening the frame (tabs scrollWidth=396 clientWidth=358)
+PASS 380px renders inline SVG icons only (no glyph buttons) (svg count=25)
+PASS 380px every SVG is aria-hidden and not focusable ([])
+PASS 380px toolbar SVGs are 16x16 (16x16 count=16)
+PASS 380px root bar has no visible 根目录 label ({"labelElement":false,"visibleText":""})
+FAIL 380px action buttons use the 26px default (actionWidth=62px)
+PASS 420px page has no horizontal overflow (scrollWidth=420 clientWidth=420)
+PASS 420px frame has no horizontal overflow (scrollWidth=418 clientWidth=418)
+PASS 420px rootbar has no horizontal overflow (scrollWidth=398 clientWidth=398)
+PASS 420px nav has no horizontal overflow (scrollWidth=398 clientWidth=398)
+PASS 420px tabbar has no horizontal overflow (scrollWidth=398 clientWidth=398)
+PASS 420px treehead has no horizontal overflow (scrollWidth=398 clientWidth=398)
+PASS 420px githead has no horizontal overflow (scrollWidth=374 clientWidth=374)
+PASS 420px searchhead has no horizontal overflow (scrollWidth=374 clientWidth=374)
+PASS 420px action buttons stay inside the frame (actions rect={"x":11,"y":251.39,"width":398,"height":24,"right":409,"bottom":275.39})
+PASS 420px context menu stays inside the frame (menu rect={"x":11,"y":546.39,"width":202,"height":168,"right":213,"bottom":714.39})
+PASS 420px tab strip scrolls internally instead of widening the frame (tabs scrollWidth=398 clientWidth=398)
+PASS 420px renders inline SVG icons only (no glyph buttons) (svg count=25)
+PASS 420px every SVG is aria-hidden and not focusable ([])
+PASS 420px toolbar SVGs are 16x16 (16x16 count=16)
+PASS 420px root bar has no visible 根目录 label ({"labelElement":false,"visibleText":""})
+FAIL 420px action buttons use the 26px default (actionWidth=62px)
+PASS 320px English long copy does not clip nav labels (["Search workspace:0/0","Quick open files:0/0","Source control:0/0","Workspace trash:0/0"])
+PASS 320px English long copy does not squeeze the action buttons (actions rect={"x":11,"y":284.39,"width":298,"height":46,"right":309,"bottom":330.39})
+FAIL 320px English long copy keeps the 24px action contract (actionWidth=62px)
+PASS 360px eight tabs overflow inside the scrollable tab strip ({"tabCount":8,"tabs":{"key":"tabs","clientWidth":338,"scrollWidth":1008,"clientHeight":35,"scrollHeight":35,"rect":{"x":11,"y":215.39,"width":338,"height":36,"right":349,"bottom":251.39},"overflowX":true,"overflowY":false}})
+PASS 360px eight tabs never push the action area out of the frame (actions rect={"x":11,"y":251.39,"width":338,"height":24,"right":349,"bottom":275.39})

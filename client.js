@@ -187,6 +187,12 @@ window.__ModuleLoader__.load({
       'guide.title': '代码编辑器',
       'guide.description': '浏览工作区并编辑文件',
       'panel.root': '工作区',
+      'panel.rootMenu': '工作区操作',
+      'panel.copyPath': '复制路径',
+      'panel.resetToSession': '重置为会话目录',
+      'panel.actionsMenu': '更多操作',
+      'panel.collapseAll': '折叠全部',
+      'panel.treeTitle': '资源管理器',
       'panel.rootPlaceholder': '输入绝对路径',
       'panel.open': '打开',
       'panel.reset': '会话目录',
@@ -557,6 +563,12 @@ window.__ModuleLoader__.load({
       'guide.title': 'Code editor',
       'guide.description': 'Browse and edit workspace files',
       'panel.root': 'Workspace',
+      'panel.rootMenu': 'Workspace actions',
+      'panel.copyPath': 'Copy path',
+      'panel.resetToSession': 'Reset to session folder',
+      'panel.actionsMenu': 'More actions',
+      'panel.collapseAll': 'Collapse all',
+      'panel.treeTitle': 'Explorer',
       'panel.rootPlaceholder': 'Absolute path',
       'panel.open': 'Open',
       'panel.reset': 'Session folder',
@@ -2417,6 +2429,59 @@ window.__ModuleLoader__.load({
 .dsh-ce-tests-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-tests-example-label{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-tests-example{margin:0;padding:6px 8px;font-family:var(--ce-mono);font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:3px;white-space:pre-wrap;word-break:break-word}
+
+/* --- v2 layout: root bar, navigation grid, tab actions, tree head, menus ---- */
+.dsh-ce-head.dsh-ce-rootbar{display:flex;align-items:center;gap:6px;height:34px;padding:6px 8px;box-sizing:border-box;flex-wrap:nowrap}
+.dsh-ce-rootbar .dsh-ce-root-input{flex:1;min-width:0;width:auto;height:24px;box-sizing:border-box;margin:0;padding:0 8px;font-size:11.5px;border:1px solid var(--dsw-alias-border-l1);border-radius:4px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);text-overflow:ellipsis}
+.dsh-ce-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:1;cursor:pointer}
+.dsh-ce-icon-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-icon-btn:disabled{opacity:.4;cursor:default;background:transparent}
+.dsh-ce-icon-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ce-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.dsh-ce-icon{display:block;flex:none}
+.dsh-ce-nav-icon{display:flex;align-items:center;justify-content:center;height:16px;line-height:1}
+.dsh-ce-nav-label{max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;word-break:break-word;line-height:1.1;padding:0 2px}
+.dsh-ce-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:42px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;padding:2px 0;border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;line-height:1.15;cursor:pointer}
+.dsh-ce-nav-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-nav-btn[aria-pressed='true']{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 -2px 0 var(--dsw-alias-brand-primary)}
+.dsh-ce-nav-btn:disabled{opacity:.45;cursor:default}
+.dsh-ce-nav-icon{font-size:14px;line-height:1}
+.dsh-ce-nav-label{max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;word-break:break-word;line-height:1.1;padding:0 2px}
+.dsh-ce-tabbar{display:flex;align-items:stretch;flex:none;min-width:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-tabbar .dsh-ce-tabs{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;border-bottom:none}
+.dsh-ce-tabbar .dsh-ce-tab{height:32px;min-height:32px}
+.dsh-ce-tabbar .dsh-ce-tab-close{width:18px;height:18px;font-size:11px}
+.dsh-ce-actions{display:flex;align-items:center;gap:2px;flex:none;padding:0 4px;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-actions .dsh-ce-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;min-height:26px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1}
+.dsh-ce-actions .dsh-ce-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-actions .dsh-ce-btn:disabled{opacity:.4;cursor:default;background:transparent}
+.dsh-ce-actions .dsh-ce-btn[aria-pressed='true']{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-act-more{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:1;cursor:pointer}
+.dsh-ce-act-more:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-ce-tree-head{display:flex;align-items:center;gap:2px;height:26px;flex:none;padding:0 8px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-tree-title{flex:1;min-width:0;font-size:11px;letter-spacing:.4px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-tree-head .dsh-ce-icon-btn{width:22px;height:22px;font-size:12px}
+.dsh-ce-menu{min-width:212px;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:4px 0;max-height:320px;overflow:auto}
+.dsh-ce-menu-row{height:26px;padding:0 10px;border-radius:0;font-size:12px;color:var(--dsw-alias-label-primary)}
+.dsh-ce-menu-row:hover,.dsh-ce-menu-row:focus-visible{background:var(--dsw-alias-brand-primary);color:#fff}
+.dsh-ce-menu-sep{margin:5px 0;height:0;padding:0;border:none;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-tab-menu{min-width:212px;max-width:300px}
+.dsh-ce-search-head,.dsh-ce-git-head,.dsh-ce-trash-head{height:30px;padding:0 8px;box-sizing:border-box;gap:6px}
+.dsh-ce-search-title,.dsh-ce-git-head .dsh-ce-git-title,.dsh-ce-trash-head .dsh-ce-git-title{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-ce-search-count{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-search-body,.dsh-ce-git-body,.dsh-ce-trash-body{padding:0 0 6px}
+.dsh-ce-git-empty,.dsh-ce-trash-empty,.dsh-ce-search-hint{display:flex;align-items:center;justify-content:center;min-height:64px;padding:12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}
+@media (max-width:360px){
+  .dsh-ce-side{width:112px}
+  .dsh-ce-head.dsh-ce-rootbar{gap:4px;padding:6px 6px}
+  .dsh-ce-actions{gap:1px;padding:0}
+  .dsh-ce-actions .dsh-ce-btn,.dsh-ce-act-more{width:24px;height:24px;min-height:24px;font-size:12px;padding:0}
+  .dsh-ce-nav-btn{font-size:10px;padding:0 2px}
+  .dsh-ce-tabbar .dsh-ce-tab{min-width:88px;max-width:none}
+  .dsh-ce-tabbar .dsh-ce-tab-close{width:18px;height:18px}
+  .dsh-ce-rootbar .dsh-ce-root-input{font-size:10.5px;padding:0 4px}
+}
 `
 
     /* ------------------------------------------------------------------ */
@@ -2469,11 +2534,111 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // Hand-drawn 16x16 inline icons (stroke = currentColor) so glyph rendering is
+    // identical across fonts/platforms. `name` selects the path set.
+    const CE_ICON_PATHS = {
+      'folder-open': [
+        'M2 6V4.2h4l1.3 1.6h5.2v1.4',
+        'M2.4 7.2h11.3l-1.4 5.1H2.4z',
+      ],
+      refresh: [
+        'M13 8a5 5 0 1 1-1.6-3.7',
+        'M13.2 3.2v3.2H10',
+      ],
+      more: [
+        'M3.6 8h.01M8 8h.01M12.4 8h.01',
+      ],
+      search: [
+        'M7.1 3.2a3.9 3.9 0 1 1 0 7.8 3.9 3.9 0 0 1 0-7.8z',
+        'M10 10l3.2 3.2',
+      ],
+      'arrow-right': [
+        'M2.5 8h10.7',
+        'M9.8 4.5 13.3 8l-3.5 3.5',
+      ],
+      'git-branch': [
+        'M5 4.5a1.4 1.4 0 1 1 0 .01',
+        'M5 11.5a1.4 1.4 0 1 1 0 .01',
+        'M11 6.5a1.4 1.4 0 1 1 0 .01',
+        'M5 5.9v4.2',
+        'M11 7.9c0 1.8-2 2.2-4.1 2.8',
+      ],
+      trash: [
+        'M3 4.5h10',
+        'M5.4 4.5V3h5.2v1.5',
+        'M4.4 4.5l.6 8.4h6l.6-8.4',
+        'M6.6 6.8v3.9M9.4 6.8v3.9',
+      ],
+      save: [
+        'M3.2 2.5h7.5l2.3 2.3v8.7H3.2z',
+        'M5.2 2.5v3.7h5V2.5',
+        'M5.2 9h5.6v4.5H5.2z',
+      ],
+      play: [
+        'M5 3.4 12.2 8 5 12.6z',
+      ],
+      check: [
+        'M3 8.4 6.4 11.8 13 4.4',
+      ],
+      terminal: [
+        'M2.3 3.3h11.4v9.4H2.3z',
+        'M4.6 6.6 7 8.6l-2.4 2',
+        'M8.6 10.6h3',
+      ],
+      'chevron-down': [
+        'M4 6.2 8 10.2 12 6.2',
+      ],
+      'chevron-right': [
+        'M6 4 10 8 6 12',
+      ],
+      plus: [
+        'M8 3v10',
+        'M3 8h10',
+      ],
+      'folder-plus': [
+        'M2.2 5.4V3.8h4.1l1.3 1.6h6.2v7H2.2z',
+        'M8 8.3v3.4',
+        'M6.3 10h3.4',
+      ],
+      x: [
+        'M4 4 12 12',
+        'M12 4 4 12',
+      ],
+      file: [
+        'M4 2.5h5l3 3v8H4z',
+        'M9 2.5V6h3',
+      ],
+      'file-code': [
+        'M4 2.5h5l3 3v8H4z',
+        'M9 2.5V6h3',
+        'M6.6 8.5 5.6 9.8l1 1.3',
+        'M9.4 8.5l1 1.3-1 1.3',
+      ],
+    }
+
+    function ceIcon(name, size = 16) {
+      const paths = CE_ICON_PATHS[name] ?? CE_ICON_PATHS.file
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+        className: 'dsh-ce-icon',
+        style: { flex: 'none', display: 'block' },
+      }, ...paths.map((d, index) => h('path', { key: `p${index}`, d })))
+    }
+
     /* ------------------------------------------------------------------ */
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash, onNewFile, onNewFolder, collapseToken }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
@@ -2498,6 +2663,9 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (typeof onMenuOpenChange === 'function') onMenuOpenChange(treeMenu !== null)
       }, [onMenuOpenChange, treeMenu])
+      useEffect(() => {
+        if (typeof collapseToken === 'number' && collapseToken > 0) setExpanded(new Set(['']))
+      }, [collapseToken])
 
       useEffect(() => {
         if (treeMenu === null) return undefined
@@ -2762,7 +2930,7 @@ window.__ModuleLoader__.load({
         const x = Number(event?.clientX) || 24
         const y = Number(event?.clientY) || 52
         const left = Math.max(8, Math.min(x, (window.innerWidth || 1200) - 224))
-        const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - 260))
+        const top = Math.max(8, Math.min(y, (window.innerHeight || 800) - 336))
         if (typeof beforeMenuOpen === 'function') beforeMenuOpen()
         setTreeMenu({ entry, left, top })
       }, [beforeMenuOpen])
@@ -2811,12 +2979,12 @@ window.__ModuleLoader__.load({
             onClick: () => { if (isDir) toggle(entry.path); else onOpen(entry.path) },
             onContextMenu: (event) => openTreeMenu(event, entry),
           },
-            h('span', { className: 'dsh-ce-twisty' }, isDir ? (open ? '▾' : '▸') : ''),
+            h('span', { className: 'dsh-ce-twisty' }, isDir ? ceIcon(open ? 'chevron-down' : 'chevron-right', 12) : ''),
             h(FileGlyph, { kind: isDir ? 'dir' : fileIconPath(entry.name) }),
             h('span', { className: 'dsh-ce-node-name' }, entry.name),
             h('span', { className: 'dsh-ce-node-actions' },
-              isDir ? action('new-file', t('tree.newFile'), '＋', () => { void createEntry(entry.path, 'file') }) : null,
-              isDir ? action('new-folder', t('tree.newFolder'), '⊞', () => { void createEntry(entry.path, 'dir') }) : null,
+              isDir ? action('new-file', t('tree.newFile'), ceIcon('plus', 12), () => { void createEntry(entry.path, 'file') }) : null,
+              isDir ? action('new-folder', t('tree.newFolder'), ceIcon('folder-plus', 12), () => { void createEntry(entry.path, 'dir') }) : null,
               action('rename', t('tree.rename'), '✎', () => { void renameEntry(entry.path) }),
               action('delete', t('tree.delete'), '✕', () => { void deleteEntry(entry.path) }),
             ),
@@ -2867,7 +3035,42 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.root') },
+      return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.treeTitle') },
+        h('div', { className: 'dsh-ce-tree-head' },
+          h('span', { className: 'dsh-ce-tree-title', title: t('panel.treeTitle') }, t('panel.treeTitle')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-tree-newfile dsh-ce-head-newfile',
+            title: t('cmd.newFile'),
+            'aria-label': t('cmd.newFile'),
+            disabled: root === '',
+            onClick: () => { if (typeof onNewFile === 'function') onNewFile() },
+          }, ceIcon('plus'), h('span', { className: 'dsh-ce-sr-only' }, t('cmd.newFile'))),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-tree-newfolder dsh-ce-head-newfolder',
+            title: t('tree.newFolder'),
+            'aria-label': t('tree.newFolder'),
+            disabled: root === '',
+            onClick: () => { if (typeof onNewFolder === 'function') onNewFolder() },
+          }, ceIcon('folder-plus'), h('span', { className: 'dsh-ce-sr-only' }, t('tree.newFolder'))),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-tree-refresh dsh-ce-head-refresh',
+            title: t('panel.refresh'),
+            'aria-label': t('panel.refresh'),
+            disabled: root === '',
+            onClick: () => void refreshLevels(['']),
+          }, ceIcon('refresh'), h('span', { className: 'dsh-ce-sr-only' }, t('panel.refresh'))),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-tree-collapse',
+            title: t('panel.collapseAll'),
+            'aria-label': t('panel.collapseAll'),
+            disabled: root === '',
+            onClick: () => setExpanded(new Set([''])),
+          }, ceIcon('chevron-down'), h('span', { className: 'dsh-ce-sr-only' }, t('panel.collapseAll'))),
+        ),
         h('div', { className: 'dsh-ce-tree-scroll' }, rows),
         error === null ? null : h('div', { className: 'dsh-ce-tree-msg', role: 'status' }, errorText(error.code)),
         opError === '' ? null : h('div', { className: 'dsh-ce-tree-msg dsh-ce-tree-op-error', role: 'status' }, opError),
@@ -3647,7 +3850,7 @@ window.__ModuleLoader__.load({
             onClick: () => toggleDir(key),
             onKeyDown: (event) => onDirKeyDown(event, key, dir.path),
           },
-            h('span', { className: 'dsh-ce-twisty' }, isCollapsed ? '▸' : '▾'),
+            h('span', { className: 'dsh-ce-twisty' }, ceIcon(isCollapsed ? 'chevron-right' : 'chevron-down', 12)),
             h('span', { className: 'dsh-ce-git-dir-name' }, `${dir.name} (${countFiles(dir)})`),
           ))
           visibleEntries.push({ kind: 'dir', path: dir.path })
@@ -3774,7 +3977,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-            h('span', { className: 'dsh-ce-twisty' }, closed ? '▸' : '▾'),
+            h('span', { className: 'dsh-ce-twisty' }, ceIcon(closed ? 'chevron-right' : 'chevron-down', 12)),
             h('span', { className: 'dsh-ce-git-dir-name' }, `${dir.name} (${historyFileCount(dir)})`),
           ))
           historyVisible.push({ key })
@@ -3840,7 +4043,7 @@ window.__ModuleLoader__.load({
             }
           },
         },
-          h('span', { className: 'dsh-ce-git-commit-twisty' }, expanded ? '▾' : '▸'),
+          h('span', { className: 'dsh-ce-git-commit-twisty' }, ceIcon(expanded ? 'chevron-down' : 'chevron-right', 12)),
           h('span', { className: 'dsh-ce-git-commit-hash' }, commit.shortHash),
           h('span', { className: 'dsh-ce-git-commit-subject' }, commit.subject),
           h('span', { className: 'dsh-ce-git-commit-meta' }, `${commit.author} · ${String(commit.date ?? '').slice(11, 16)}`),
@@ -4471,6 +4674,59 @@ window.__ModuleLoader__.load({
       const [treeMenuOpen, setTreeMenuOpen] = useState(false)
       const treeMenuCloseRef = useRef(null)
       const [revealToken, setRevealToken] = useState(0)
+      const [rootMenu, setRootMenu] = useState(null)
+      const [actionMenu, setActionMenu] = useState(null)
+      const [collapseToken, setCollapseToken] = useState(0)
+      const rootMoreRef = useRef(null)
+      const actionMoreRef = useRef(null)
+
+      const placeMenu = useCallback((element, width = 224, height = 340) => {
+        const rect = element && typeof element.getBoundingClientRect === 'function'
+          ? element.getBoundingClientRect()
+          : { left: 8, right: 8, top: 34, bottom: 34 }
+        const viewportWidth = window.innerWidth || 1200
+        const viewportHeight = window.innerHeight || 800
+        const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8))
+        const below = rect.bottom + 4
+        const top = below + height > viewportHeight - 8
+          ? Math.max(8, rect.top - height - 4)
+          : below
+        return { left, top }
+      }, [])
+
+      const openRootMenu = useCallback((element) => {
+        setActionMenu(null)
+        setRootMenu({ ...placeMenu(element, 224, 120), anchor: element })
+      }, [placeMenu])
+      const openActionMenu = useCallback((element) => {
+        setRootMenu(null)
+        setActionMenu({ ...placeMenu(element, 224, 340), anchor: element })
+      }, [placeMenu])
+
+      useEffect(() => {
+        if (rootMenu === null && actionMenu === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function'
+            && (target.closest('.dsh-ce-root-menu') !== null
+              || target.closest('.dsh-ce-action-menu') !== null
+              || target.closest('.dsh-ce-root-more') !== null
+              || target.closest('.dsh-ce-act-more') !== null)) return
+          setRootMenu(null)
+          setActionMenu(null)
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          setRootMenu(null)
+          setActionMenu(null)
+        }
+        window.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onKeyDown)
+        return () => {
+          window.removeEventListener('mousedown', onPointerDown)
+          window.removeEventListener('keydown', onKeyDown)
+        }
+      }, [actionMenu, rootMenu])
 
       // Every tab click bumps the token so clicking the already-active tab still asks
       // the tree to scroll its row into view.
@@ -6071,6 +6327,7 @@ window.__ModuleLoader__.load({
           || launchMenu !== null || envPicker === true || quickOpen === true
           || commandOpen === true || searchOpen === true || findOpen === true
           || treeMenuOpen === true || gitPanel === true || trashOpen === true
+          || rootMenu !== null || actionMenu !== null
         const modifier = event.ctrlKey === true || event.metaKey === true
         const key = modifier ? event.key.toLowerCase() : ''
         if (hasOverlay && (event.key === 'F5' || event.key === 'F12' || (modifier && (key === 's' || key === 'w')))) {
@@ -6133,7 +6390,7 @@ window.__ModuleLoader__.load({
           prevent()
           closeTab(activeIndex)
         }
-      }, [activeIndex, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, gitPanel, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, trashOpen, treeMenuOpen])
+      }, [activeIndex, actionMenu, closeFind, closeTab, commandOpen, dialog, envPicker, findOpen, findStep, gitPanel, goToDefinition, launchMenu, modeMenu, openFindBar, openTests, quickOpen, rootMenu, runCurrent, saveActive, searchOpen, selectionMenu, tabMenu, toggleTerminal, trashOpen, treeMenuOpen])
 
       // Keyboard shortcuts (F5, F12, Ctrl/Cmd+S/P/Shift+P) are handled on the panel
       // root through handlePanelKeyDown, so they only fire while the editor has focus.
@@ -6270,10 +6527,56 @@ window.__ModuleLoader__.load({
         ),
       )
 
+
+      const navButton = (name, icon, label, pressed, onClick, disabled = false) => {
+        const legacy = name === 'search' ? ' dsh-ce-search-toggle'
+          : name === 'quickopen' ? ' dsh-ce-head-quickopen'
+            : name === 'git' ? ' dsh-ce-head-git'
+              : name === 'trash' ? ' dsh-ce-head-trash'
+                : ''
+        return h('button', {
+          type: 'button',
+          className: `dsh-ce-nav-btn dsh-ce-nav-${name}${legacy}`,
+          title: label,
+          'aria-label': label,
+          'aria-pressed': pressed === true,
+          disabled,
+          onClick: () => onClick(),
+        },
+          h('span', { className: 'dsh-ce-nav-icon', 'aria-hidden': true }, icon),
+          h('span', { className: 'dsh-ce-nav-label' }, label),
+        )
+      }
+      const menuItem = (key, label, onClick, disabled = false) => h('li', { key, role: 'none' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-menu-row',
+          role: 'menuitem',
+          disabled,
+          onClick: () => { onClick() },
+        }, label),
+      )
+      const actionButton = (name, icon, label, disabled, onClick, pressed) => h('button', {
+        type: 'button',
+        className: name === 'terminal' ? 'dsh-ce-btn dsh-ce-head-terminal' : 'dsh-ce-btn',
+        'data-act': name,
+        title: label,
+        'aria-label': label,
+        'aria-pressed': pressed,
+        disabled,
+        onClick,
+      }, name === 'terminal' ? null : icon, h('span', { className: 'dsh-ce-sr-only' }, label))
+
       return h('div', { className: 'dsh-ce-root', ref: rootRef, onKeyDown: handlePanelKeyDown },
         h('style', { 'data-dsh-ce-style': 'panel' }, CSS),
-        h('div', { className: 'dsh-ce-head' },
-          h('span', { className: 'dsh-ce-head-label' }, t('panel.root')),
+        h('div', { className: 'dsh-ce-head dsh-ce-rootbar' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-root-open',
+            title: t('panel.open'),
+            'aria-label': t('panel.open'),
+            onClick: openRoot,
+          }, ceIcon('folder-open'), h('span', { className: 'dsh-ce-sr-only' }, t('panel.open'))),
           h('input', {
             className: 'dsh-ce-root-input',
             value: rootDraft,
@@ -6283,129 +6586,71 @@ window.__ModuleLoader__.load({
             onChange: (event) => setRootDraft(event.target.value),
             onKeyDown: (event) => { if (event.key === 'Enter') openRoot() },
           }),
-          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: openRoot }, t('panel.open')),
           h('button', {
             type: 'button',
-            className: 'dsh-ce-btn',
-            disabled: cwd === '',
-            title: t('panel.reset'),
-            onClick: () => { if (cwd !== '') { setRootDraft(cwd); setRoot(cwd); setTabs([]); setActiveIndex(0) } },
-          }, t('panel.reset')),
-          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setReloadToken((token) => token + 1) }, t('panel.refresh')),
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-root-refresh',
+            title: t('panel.refresh'),
+            'aria-label': t('panel.refresh'),
+            onClick: () => setReloadToken((token) => token + 1),
+          }, ceIcon('refresh'), h('span', { className: 'dsh-ce-sr-only' }, t('panel.refresh'))),
           h('button', {
             type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-quickopen',
-            disabled: root === '',
-            title: t('quick.title'),
-            onClick: () => setQuickOpen(true),
-          }, t('quick.title')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-trash',
-            disabled: root === '',
-            title: t('trash.title'),
-            onClick: () => {
-              setSearchOpen(false)
-              setQuickOpen(false)
-              setCommandOpen(false)
-              setFindOpen(false)
-              setGitPanel(false)
-              setTrashOpen(true)
-            },
-          }, t('trash.open')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-git',
-            disabled: root === '',
-            title: t('git.title'),
-            onClick: () => {
-              setSearchOpen(false)
-              setQuickOpen(false)
-              setCommandOpen(false)
-              setFindOpen(false)
-              setGitPanel(true)
-            },
-          }, t('git.title')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-search-toggle',
-            disabled: root === '',
-            title: t('search.hint'),
-            'aria-pressed': searchOpen,
-            onClick: () => setSearchOpen(true),
-          }, t('search.label')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-terminal',
-            disabled: root === '',
-            title: `${t('terminal.tab')} (Ctrl+\`)`,
-            'aria-pressed': outputTab === 'terminal' && output.open === true,
-            onClick: () => openTerminal(),
-          }, t('terminal.tab')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-newfile',
-            disabled: root === '',
-            title: t('cmd.newFile'),
-            onClick: () => void createFile(),
-          }, `＋ ${t('cmd.newFile')}`),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-head-newfolder',
-            disabled: root === '',
-            title: t('tree.newFolder'),
-            onClick: () => void createFolder(),
-          }, `⊞ ${t('tree.newFolder')}`),
-          h('button', { type: 'button', className: 'dsh-ce-btn', disabled: root === '' || active === null, onClick: () => void saveActive(false) }, t('panel.save')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            disabled: active === null || !/\.py$/i.test(active.path),
-            title: 'ruff format',
-            onClick: () => void formatCurrent(),
-          }, t('format.label')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            'aria-pressed': outlineOpen,
-            title: t('outline.label'),
-            onClick: () => setOutlineOpen((current) => !current),
-          }, t('outline.label')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            disabled: active === null || !/\.py$/i.test(active.path),
-            title: t('problems.tab'),
-            onClick: openProblems,
-          }, `${t('problems.tab')}${(active?.problems?.items ?? []).length > 0 ? ` ${active.problems.items.length}` : ''}`),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            disabled: active === null || !/\.py$/i.test(active.path),
-            title: t('run.hint'),
-            onClick: () => void runCurrent('file'),
-          }, `▶ ${t('run.label')}`),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn dsh-ce-launch',
-            disabled: active === null || !/\.py$/i.test(active.path),
-            title: '.vscode/launch.json',
-            onClick: (event) => openLaunchMenu(event.currentTarget),
-          }, `${t('launch.label')} ⌄`),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            disabled: active === null || !/\.py$/i.test(active.path),
-            title: t('run.testHint'),
-            onClick: openTests,
-          }, `🧪 ${t('run.test')}`),
-          h('button', {
-            type: 'button',
-            className: 'dsh-ce-btn',
-            title: t('follow.hint'),
-            'aria-pressed': follow,
-            onClick: toggleFollow,
-          }, follow ? t('follow.on') : t('follow.off')),
+            className: 'dsh-ce-btn dsh-ce-icon-btn dsh-ce-root-more',
+            title: t('panel.rootMenu'),
+            'aria-label': t('panel.rootMenu'),
+            'aria-haspopup': 'menu',
+            'aria-expanded': rootMenu !== null,
+            onClick: (event) => openRootMenu(event.currentTarget),
+          }, ceIcon('more'), h('span', { className: 'dsh-ce-sr-only' }, t('panel.rootMenu'))),
+        ),
+        rootMenu === null ? null : h('ul', { className: 'dsh-ce-menu dsh-ce-root-menu', role: 'menu', style: { left: rootMenu.left, top: rootMenu.top } },
+          menuItem('reset', t('panel.resetToSession'), () => {
+            setRootMenu(null)
+            if (cwd !== '') {
+              setRootDraft(cwd)
+              setRoot(cwd)
+              setTabs([])
+              setActiveIndex(0)
+            }
+          }, cwd === ''),
+          menuItem('copyRoot', t('panel.copyPath'), () => {
+            setRootMenu(null)
+            if (root !== '') void copyToClipboard(root, t('panel.copyPath'))
+          }, root === ''),
+        ),
+        h('div', { className: 'dsh-ce-nav', role: 'toolbar', 'aria-label': t('panel.rootMenu') },
+          navButton('search', ceIcon('search'), t('search.label'), searchOpen, () => {
+            setQuickOpen(false)
+            setGitPanel(false)
+            setTrashOpen(false)
+            setCommandOpen(false)
+            setFindOpen(false)
+            setSearchOpen(true)
+          }, root === ''),
+          navButton('quickopen', ceIcon('arrow-right'), t('quick.title'), quickOpen, () => {
+            setSearchOpen(false)
+            setGitPanel(false)
+            setTrashOpen(false)
+            setCommandOpen(false)
+            setFindOpen(false)
+            setQuickOpen(true)
+          }, root === ''),
+          navButton('git', ceIcon('git-branch'), t('git.title'), gitPanel, () => {
+            setSearchOpen(false)
+            setQuickOpen(false)
+            setCommandOpen(false)
+            setFindOpen(false)
+            setTrashOpen(false)
+            setGitPanel(true)
+          }, root === ''),
+          navButton('trash', ceIcon('trash'), t('trash.title'), trashOpen, () => {
+            setSearchOpen(false)
+            setQuickOpen(false)
+            setCommandOpen(false)
+            setFindOpen(false)
+            setGitPanel(false)
+            setTrashOpen(true)
+          }, root === ''),
         ),
         h('div', { className: 'dsh-ce-body' },
           root === ''
@@ -6427,10 +6672,13 @@ window.__ModuleLoader__.load({
               onMenuOpenChange: handleTreeMenuOpenChange,
               treeMenuCloseRef,
               beforeMenuOpen: handleTreeMenuBeforeOpen,
+              onNewFile: () => void createFile(),
+              onNewFolder: () => void createFolder(),
+              collapseToken,
             }),
           h('div', { className: 'dsh-ce-main' },
-            tabs.length > 0
-              ? h('div', { className: 'dsh-ce-tabs', role: 'tablist' },
+            h('div', { className: 'dsh-ce-tabbar' },
+              h('div', { className: 'dsh-ce-tabs', role: 'tablist' },
                 ...tabs.map((tab, index) => h('div', {
                   key: tab.path,
                   className: 'dsh-ce-tab',
@@ -6457,17 +6705,49 @@ window.__ModuleLoader__.load({
                         event.stopPropagation()
                         openModeMenu(event.currentTarget)
                       },
-                    }, '⌄')
+                    }, ceIcon('chevron-down', 12))
                     : null,
                   h('button', {
                     type: 'button',
                     className: 'dsh-ce-tab-close',
                     'aria-label': t('panel.close'),
                     onClick: (event) => { event.stopPropagation(); closeTab(index) },
-                  }, '×'),
+                  }, ceIcon('x', 12)),
                 )),
-              )
-              : null,
+              ),
+              h('div', { className: 'dsh-ce-actions', role: 'toolbar', 'aria-label': t('panel.actionsMenu') },
+                actionButton('save', ceIcon('save'), t('panel.save'), root === '' || active === null, () => void saveActive(false)),
+                actionButton('run', ceIcon('play'), t('run.label'), active === null || !/\.py$/i.test(active.path), () => void runCurrent('file')),
+                actionButton('test', ceIcon('check'), t('run.test'), active === null || !/\.py$/i.test(active.path), openTests),
+                actionButton('terminal', ceIcon('terminal'), t('terminal.tab'), root === '', openTerminal, outputTab === 'terminal' && output.open === true),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-ce-act dsh-ce-act-more',
+                  ref: actionMoreRef,
+                  title: t('panel.actionsMenu'),
+                  'aria-label': t('panel.actionsMenu'),
+                  'aria-haspopup': 'menu',
+                  'aria-expanded': actionMenu !== null,
+                  onClick: (event) => openActionMenu(event.currentTarget),
+                }, ceIcon('more')),
+              ),
+              actionMenu === null ? null : h('ul', {
+                className: 'dsh-ce-menu dsh-ce-action-menu',
+                role: 'menu',
+                style: { left: actionMenu.left, top: actionMenu.top },
+              },
+                menuItem('outline', t('outline.label'), () => { setActionMenu(null); setOutlineOpen((current) => !current) }),
+                menuItem('format', t('format.label'), () => { setActionMenu(null); void formatCurrent() }),
+                menuItem('problems', `${t('problems.tab')}${(active?.problems?.items ?? []).length > 0 ? ` ${active.problems.items.length}` : ''}`, () => { setActionMenu(null); openProblems() }),
+                h('li', { key: 'sep-actions', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                menuItem('newFile', t('cmd.newFile'), () => { setActionMenu(null); void createFile() }),
+                menuItem('newFolder', t('tree.newFolder'), () => { setActionMenu(null); void createFolder() }),
+                menuItem('collapseAll', t('panel.collapseAll'), () => { setActionMenu(null); setCollapseToken((token) => token + 1) }),
+                h('li', { key: 'sep-more', className: 'dsh-ce-menu-sep', 'aria-hidden': true }),
+                menuItem('launch', t('launch.label'), () => { setActionMenu(null); openLaunchMenu(actionMoreRef.current) }),
+                menuItem('follow', follow ? t('follow.on') : t('follow.off'), () => { setActionMenu(null); toggleFollow() }),
+              ),
+            ),
             outlineOpen
               ? h(OutlinePanel, {
                 activePath: active === null ? '' : active.path,
@@ -7097,7 +7377,7 @@ window.__ModuleLoader__.load({
         }),
         h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-replace-one', title: literalTitle, disabled: empty, onClick: onReplace }, t('find.replace')),
         h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-replace-all', title: literalTitle, disabled: empty, onClick: onReplaceAll }, t('find.replaceAll')),
-        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-close', title: t('find.close'), 'aria-label': t('find.close'), onClick: onClose }, '×'),
+        h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-find-close', title: t('find.close'), 'aria-label': t('find.close'), onClick: onClose }, ceIcon('x', 12)),
         overflow ? h('span', { className: 'dsh-ce-find-hint' }, t('find.tooMany', { count: FIND_MATCH_LIMIT })) : null,
         invalid ? h('span', { className: 'dsh-ce-find-hint dsh-ce-find-bad' }, t('find.invalidRegex')) : null,
       )
@@ -7353,7 +7633,7 @@ window.__ModuleLoader__.load({
             }),
             t('search.respectGitignore'),
           ),
-          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-search-close', title: t('panel.close'), onClick: onClose }, '×'),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-search-close', title: t('panel.close'), onClick: onClose }, ceIcon('x', 12)),
         ),
         h('input', {
           ref: inputRef,

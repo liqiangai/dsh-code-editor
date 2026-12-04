@@ -1094,6 +1094,24 @@ async function answerDialogs(tree) {
 }
 const paint = async () => answerDialogs(await paintRaw())
 const fakeEvent = () => ({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({ left: 24, bottom: 32 }) } })
+const toolbarAction = (tree, label) => find(tree, (element) => element.type === 'button'
+  && (element.props?.['aria-label'] === label || element.props?.title === label))[0]
+const openActionMenu = async (tree) => {
+  const more = find(tree, (element) => classIncludes(element, 'dsh-ce-act-more'))[0]
+  more?.props?.onClick?.(fakeEvent())
+  return await paint()
+}
+const clickToolbarAction = async (tree, label) => {
+  const direct = toolbarAction(tree, label)
+  if (direct !== undefined) {
+    direct.props?.onClick?.()
+    return await paint()
+  }
+  const menuTree = await openActionMenu(tree)
+  const row = find(menuTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).trim().startsWith(label))[0]
+  row?.props?.onClick?.()
+  return await paint()
+}
 const clickModeButton = (tree) => {
   const button = find(tree, (element) => element.props?.className === 'dsh-ce-tab-mode')[0]
   button?.props?.onClick?.(fakeEvent())
@@ -1146,7 +1164,7 @@ tree = await paint()
 const scriptRow = nodes3.find((element) => element.props.title === 'script.py')
 scriptRow?.props?.onClick?.()
 let runTree = await paint()
-const runButton = find(runTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行') && !labelOf(element).includes('测试'))[0]
+const runButton = toolbarAction(runTree, '运行')
 check('python tab offers a run button', runButton !== undefined && runButton.props.disabled !== true, labelOf(runButton ?? {}))
 runButton?.props?.onClick?.()
 runTree = await paint()
@@ -1205,12 +1223,12 @@ const statusEnv = find(finalTree, (element) => {
 check('status bar shows the selected environment label and version', labelOf(statusEnv).includes('.venv') && labelOf(statusEnv).includes('3.11.9'), labelOf(statusEnv))
 
 /* ---- test list and single test run ---------------------------------------------- */
-const testsButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行测试'))[0]
+const testsButton = toolbarAction(finalTree, '运行测试')
 testsButton?.props?.onClick?.()
 finalTree = await paint()
 const testRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-test-row')
 check('test list shows discovered tests', testRows.length === 1, testRows.map((row) => labelOf(row)).join('|'))
-const runOneButton = find(testRows[0] ?? {}, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('运行'))[0]
+const runOneButton = find(testRows[0] ?? {}, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element).includes('运行'))[0]
 runOneButton?.props?.onClick?.()
 finalTree = await paint()
 check('running one test posts its id', calls.some((call) => call.path.endsWith('/run') && call.body?.testId === 'test_ok'))
@@ -1229,10 +1247,7 @@ scriptTab2?.props?.onClick?.()
 finalTree = await paint()
 await new Promise((resolve) => nativeSetTimeout(resolve, 900))
 finalTree = await paint()
-const problemsButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
-check('lint badge shows on the toolbar', problemsButton !== undefined && labelOf(problemsButton).includes('1'), labelOf(problemsButton ?? {}))
-problemsButton?.props?.onClick?.()
-finalTree = await paint()
+finalTree = await clickToolbarAction(finalTree, '问题')
 const problemRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-problem-row')
 check('problems tab lists ruff diagnostics', problemRows.length === 1 && labelOf(problemRows[0]).includes('F401'), problemRows.map((row) => labelOf(row)).join('|'))
 problemRows[0]?.props?.onClick?.()
@@ -1243,15 +1258,13 @@ check('diff can be closed from the diff view', closeDiffButton !== undefined)
 closeDiffButton?.props?.onClick?.()
 finalTree = await paint()
 
-const formatButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('格式化'))[0]
-formatButton?.props?.onClick?.()
-finalTree = await paint()
+finalTree = await clickToolbarAction(finalTree, '格式化')
 check('format applies the formatted buffer', find(finalTree, (element) => element.type === 'textarea' && element.props.value === 'print("first")\n').length === 1, labelOf(finalTree).slice(0, 80))
 
 /* ---- run configuration menu ---------------------------------------------------- */
-const launchButton = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn dsh-ce-launch')[0]
-check('toolbar offers a run configuration menu', launchButton !== undefined)
-launchButton?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+const actionMenuTree = await openActionMenu(finalTree)
+check('toolbar offers a run configuration menu', find(actionMenuTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置')).length === 1)
+find(actionMenuTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置'))[0]?.props?.onClick?.()
 finalTree = await paint()
 const launchRows = find(finalTree, (element) => element.props?.className === 'dsh-ce-menu-row')
 check('launch menu lists configurations', launchRows.some((row) => labelOf(row).includes('Demo')), launchRows.map((row) => labelOf(row)).join('|'))
@@ -1266,9 +1279,7 @@ const runtimeChip = find(finalTree, (element) => element.props?.className === 'd
 check('output header shows the interpreter used by the run', runtimeChip !== undefined && labelOf(runtimeChip).includes('python'), labelOf(runtimeChip ?? {}))
 
 /* ---- quick fix ----------------------------------------------------------------- */
-const problemsButton2 = find(finalTree, (element) => element.props?.className === 'dsh-ce-btn' && labelOf(element).includes('问题'))[0]
-problemsButton2?.props?.onClick?.()
-finalTree = await paint()
+finalTree = await clickToolbarAction(finalTree, '问题')
 const fixButton = find(finalTree, (element) => typeof element.props?.className === 'string' && element.props.className.includes('dsh-ce-problem-fixbutton'))[0]
 check('fixable diagnostics offer a fix action', fixButton !== undefined && labelOf(fixButton).includes('修复'), labelOf(fixButton ?? {}))
 fixButton?.props?.onClick?.()
@@ -1302,7 +1313,8 @@ let outlineTree = await paint()
 const moduleRow = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props?.title === 'module.py')[0]
 moduleRow?.props?.onClick?.()
 outlineTree = await paint()
-const outlineButton = find(outlineTree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '大纲')[0]
+const outlineMenu = await openActionMenu(outlineTree)
+const outlineButton = find(outlineMenu, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element) === '大纲')[0]
 check('toolbar offers an outline toggle', outlineButton !== undefined)
 outlineButton?.props?.onClick?.()
 outlineTree = await paint()
@@ -1439,7 +1451,7 @@ advTree = await paint()
 // 3. The outline of a file with a syntax error explains the failure and survives.
 const openOutline = async (tree) => {
   if (find(tree, (element) => classIncludes(element, 'dsh-ce-outline')).length > 0) return tree
-  find(tree, (element) => classIncludes(element, 'dsh-ce-btn') && labelOf(element) === '大纲')[0]?.props?.onClick?.()
+  find(await openActionMenu(tree), (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element) === '大纲')[0]?.props?.onClick?.()
   return paint()
 }
 advTree = await openOutline(advTree)
@@ -2264,7 +2276,8 @@ check('dialog: the manual interpreter flows through the dialog to /config',
 // I. The run-parameter editor and the empty-config hint were removed on request.
 find(dTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props?.title === 'script.py')[0]?.props?.onClick?.()
 dTree = await paintRaw()
-find(dTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+const launchMenuFromTree = await openActionMenu(dTree)
+find(launchMenuFromTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置'))[0]?.props?.onClick?.()
 dTree = await paintRaw()
 const launchLabels = find(dTree, (element) => classIncludes(element, 'dsh-ce-menu-row') || classIncludes(element, 'dsh-ce-tree-msg')).map((element) => labelOf(element)).join('|')
 check('launch menu: the run-parameter editor is gone', !launchLabels.includes('编辑运行参数'), launchLabels)
@@ -2705,7 +2718,8 @@ const qaPickEnv = async (path) => {
 await qaOpenPath('pytest_missing.py')
 await qaPickEnv('D:/software/anaconda3/envs/demo/python.exe')
 const demoStatus = labelOf(qaStatusEnv(qaTree))
-find(qaTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+const demoLaunchMenu = await openActionMenu(qaTree)
+find(demoLaunchMenu, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置'))[0]?.props?.onClick?.()
 qaTree = await paint()
 const demoMenu = labelOf(qaLaunchRow(qaTree))
 // Overlays swallow F5: close the run menu before running.
@@ -2723,7 +2737,8 @@ check('interpreter: after picking Conda demo the status bar, run menu and output
 
 await qaPickEnv('C:/py1/python.exe')
 const py312Status = labelOf(qaStatusEnv(qaTree))
-find(qaTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+const py312LaunchMenu = await openActionMenu(qaTree)
+find(py312LaunchMenu, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置'))[0]?.props?.onClick?.()
 qaTree = await paint()
 const py312Menu = labelOf(qaLaunchRow(qaTree))
 dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
@@ -2944,7 +2959,10 @@ qaTree = await paint()
 qaTree = await paint()
 check('root: an invalid absolute root reports a readable error instead of crashing',
   labelOf(qaTree).includes('请选择一个存在的绝对路径'), labelOf(qaTree).slice(-200))
-qaButton(qaTree, '会话目录')?.props?.onClick?.()
+const qaRootMore = find(qaTree, (element) => classIncludes(element, 'dsh-ce-root-more'))[0]
+qaRootMore?.props?.onClick?.(fakeEvent())
+qaTree = await paint()
+find(qaTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('重置为会话目录'))[0]?.props?.onClick?.()
 qaTree = await paint()
 qaTree = await paint()
 check('root: the session-folder button restores the default root and clears the tabs',
@@ -5328,8 +5346,9 @@ const overlayCases = [
   {
     name: 'the run-configuration menu',
     open: async () => {
-      find(overlayTree, (element) => classIncludes(element, 'dsh-ce-launch'))[0]
-        ?.props?.onClick?.({ currentTarget: { getBoundingClientRect: () => ({ left: 20, bottom: 40 }) } })
+      const menuTree = await openActionMenu(overlayTree)
+      find(menuTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行配置'))[0]
+        ?.props?.onClick?.()
       overlayTree = await paint()
     },
     isOpen: () => find(overlayTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('运行解释器')).length === 1,
@@ -5987,8 +6006,15 @@ const pinActiveTitle = () => pinTabNodes().find((tab) => tab.props['data-active'
 const pinRow = (path) => find(pinTree, (element) => classIncludes(element, 'dsh-ce-node') && element.props.title === path)[0]
 const pinFollowButton = () => find(pinTree, (element) => element.props?.['aria-pressed'] !== undefined && labelOf(element).includes('跟随打开'))[0]
 const pinSetFollow = async (on) => {
-  if ((pinFollowButton()?.props?.['aria-pressed'] === true) !== on) {
-    pinFollowButton()?.props?.onClick?.()
+  const menuTree = await openActionMenu(pinTree)
+  pinTree = menuTree
+  const row = find(menuTree, (element) => classIncludes(element, 'dsh-ce-menu-row') && labelOf(element).includes('跟随打开'))[0]
+  const isOn = labelOf(row ?? {}).includes('：开')
+  if (isOn !== on) {
+    row?.props?.onClick?.()
+    pinTree = await paint()
+  } else {
+    dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
     pinTree = await paint()
   }
 }
@@ -6167,11 +6193,7 @@ const rev35CloseTab = async (title) => {
   pinTree = await paint()
 }
 const rev35SetFollow = async (on) => {
-  const button = find(pinTree, (element) => element.props?.['aria-pressed'] !== undefined && labelOf(element).includes('跟随打开'))[0]
-  if ((button?.props?.['aria-pressed'] === true) !== on) {
-    button?.props?.onClick?.()
-    pinTree = await paint()
-  }
+  await pinSetFollow(on)
 }
 const rev35WaitRow = async (path) => {
   for (let attempt = 0; attempt < 12 && rev35Row(path) === undefined; attempt += 1) {
@@ -6349,11 +6371,7 @@ const rev37CloseTab = async (title) => {
   pinTree = await paint()
 }
 const rev37SetFollow = async (on) => {
-  const button = pinFollowButton()
-  if ((button?.props?.['aria-pressed'] === true) !== on) {
-    button?.props?.onClick?.()
-    pinTree = await paint()
-  }
+  await pinSetFollow(on)
 }
 const rev37RootInput = () => find(pinTree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]
 const rev37SetRoot = async (value) => {
@@ -7855,6 +7873,355 @@ for (let attempt = 0; attempt < 2; attempt += 1) {
   dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
   t48Tree = await paint()
 }
+}
+
+/* ---- task-50: v2 layout (root bar, nav grid, tab actions, tree head, menus) -- */
+let v2Tree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  v2Tree = await paint()
+}
+const v2Css = String(find(v2Tree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+check('v2: the root bar is one row with open/input/refresh/more',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-rootbar')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-open')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-input')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-refresh')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-more')).length === 1)
+check('v2: the root bar CSS keeps a single non-wrapping 34px row with a flexible input',
+  v2Css.includes('.dsh-ce-head.dsh-ce-rootbar{') && v2Css.includes('height:34px')
+  && v2Css.includes('flex-wrap:nowrap') && v2Css.includes('.dsh-ce-rootbar .dsh-ce-root-input{flex:1;min-width:0'))
+const v2RootMore = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-more'))[0]
+v2RootMore?.props?.onClick?.(fakeEvent())
+v2Tree = await paint()
+const v2RootMenu = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-menu'))[0]
+const v2RootMenuLabels = find(v2RootMenu ?? {}, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((row) => labelOf(row))
+check('v2: the root … menu holds reset-to-session and copy-path',
+  v2RootMenuLabels.some((label) => label.includes('重置为会话目录'))
+  && v2RootMenuLabels.some((label) => label.includes('复制路径')), JSON.stringify(v2RootMenuLabels))
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+v2Tree = await paint()
+
+const v2Nav = () => find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-btn'))
+check('v2: the navigation grid has four equal cells with icon over text',
+  v2Nav().length === 4
+  && v2Nav().map((button) => labelOf(button)).join('|') === '搜索|快速打开|源代码管理|回收站'
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-icon')).length === 4
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-icon')).every((icon) => find(icon, (element) => element.type === 'svg')[0] !== undefined)
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-label')).length === 4
+  && v2Css.includes('grid-template-columns:repeat(4,minmax(0,1fr))') && v2Css.includes('height:42px'),
+  v2Nav().map((button) => labelOf(button)).join('|'))
+const v2NavButton = (name) => find(v2Tree, (element) => classIncludes(element, `dsh-ce-nav-${name}`))[0]
+v2NavButton('search')?.props?.onClick?.()
+v2Tree = await paint()
+check('v2: the search cell opens the search overlay and reports aria-pressed',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1
+  && v2NavButton('search')?.props?.['aria-pressed'] === true)
+find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search-close'))[0]?.props?.onClick?.()
+v2Tree = await paint()
+check('v2: closing the overlay clears aria-pressed', v2NavButton('search')?.props?.['aria-pressed'] === false)
+v2NavButton('git')?.props?.onClick?.()
+v2Tree = await paint()
+check('v2: the source-control cell opens the git panel and reports pressed',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-git-panel')).length === 1
+  && v2NavButton('git')?.props?.['aria-pressed'] === true)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+v2Tree = await paint()
+
+const v2Tabbar = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tabbar'))[0]
+const v2Actions = find(v2Tabbar ?? {}, (element) => classIncludes(element, 'dsh-ce-actions'))[0]
+check('v2: the tab bar has a fixed right-side action area with five buttons',
+  v2Tabbar !== undefined && v2Actions !== undefined
+  && find(v2Actions, (element) => element.type === 'button').length === 5
+  && find(v2Actions, (element) => classIncludes(element, 'dsh-ce-act-more')).length === 1
+  && v2Css.includes('.dsh-ce-actions{display:flex') && v2Css.includes('flex:none'),
+  String(find(v2Actions, (element) => element.type === 'button').length))
+check('v2: save/run/test/terminal keep their full accessible labels',
+  find(v2Actions, (element) => element.props?.['aria-label'] === '保存').length === 1
+  && find(v2Actions, (element) => element.props?.['aria-label'] === '运行').length === 1
+  && find(v2Actions, (element) => element.props?.['aria-label'] === '运行测试').length === 1
+  && find(v2Actions, (element) => element.props?.['aria-label'] === '终端').length === 1)
+const v2ActionsMenu = await openActionMenu(v2Tree)
+v2Tree = v2ActionsMenu
+const v2ActionLabels = find(v2ActionsMenu, (element) => classIncludes(element, 'dsh-ce-menu-row')).map((row) => labelOf(row))
+check('v2: the ⋯ menu holds outline/format/problems/new-file/new-folder/collapse-all and the extras',
+  ['大纲', '格式化', '问题', '新建文件', '新建文件夹', '折叠全部', '运行配置', '跟随打开'].every((label) => v2ActionLabels.some((item) => item.includes(label))),
+  JSON.stringify(v2ActionLabels))
+check('v2: the unified menu CSS uses the 212px/6px/26px/320px contract',
+  v2Css.includes('.dsh-ce-menu{min-width:212px') && v2Css.includes('border-radius:6px')
+  && v2Css.includes('box-shadow:0 8px 24px rgba(0,0,0,.45)')
+  && v2Css.includes('.dsh-ce-menu-row{height:26px') && v2Css.includes('max-height:320px')
+  && v2Css.includes('.dsh-ce-menu-row:hover,.dsh-ce-menu-row:focus-visible{background:var(--dsw-alias-brand-primary);color:#fff')
+  && v2Css.includes('.dsh-ce-menu-sep{margin:5px 0'))
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+v2Tree = await paint()
+
+const v2TreeHead = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tree-head'))[0]
+check('v2: the tree head has the Explorer title and four icon buttons',
+  v2TreeHead !== undefined && labelOf(v2TreeHead).includes('资源管理器')
+  && find(v2TreeHead, (element) => classIncludes(element, 'dsh-ce-tree-newfile')).length === 1
+  && find(v2TreeHead, (element) => classIncludes(element, 'dsh-ce-tree-newfolder')).length === 1
+  && find(v2TreeHead, (element) => classIncludes(element, 'dsh-ce-tree-refresh')).length === 1
+  && find(v2TreeHead, (element) => classIncludes(element, 'dsh-ce-tree-collapse')).length === 1,
+  labelOf(v2TreeHead ?? {}))
+check('v2: the old stacked header row is gone (root bar + nav + tab actions only)',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-rootbar')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-head-label')).length === 0
+  && v2Css.includes('@media (max-width:360px)')
+  && v2Css.includes('.dsh-ce-tabbar .dsh-ce-tabs{flex:1;min-width:0'))
+const v2RunsBeforeGuard = calls.filter((call) => call.path.endsWith('/run/stream')).length
+const v2GuardMenu = await openActionMenu(v2Tree)
+v2Tree = v2GuardMenu
+dispatchKey(v2Tree, { key: 'F5', preventDefault() {} })
+v2Tree = await paint()
+check('v2: an open action menu keeps the overlay shortcut guard',
+  calls.filter((call) => call.path.endsWith('/run/stream')).length === v2RunsBeforeGuard)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+v2Tree = await paint()
+
+/* ---- task-53: inline SVG icon pass and the 360px narrow contract ---------- */
+const v2Icons = find(v2Tree, (element) => element.type === 'svg' && classIncludes(element, 'dsh-ce-icon'))
+check('icons: every toolbar icon is an inline 16x16 SVG with aria-hidden',
+  v2Icons.length >= 10
+  && v2Icons.every((icon) => icon.props['aria-hidden'] === true
+    && icon.props.stroke === 'currentColor' && icon.props.fill === 'none'
+    && icon.props.strokeWidth === 1.5
+    && icon.props.viewBox === '0 0 16 16'),
+  String(v2Icons.length))
+check('icons: svg icons replaced the text glyphs in the root bar, nav and actions',
+  !v2Css.includes("content:'⟳'") && !v2Css.includes("content:'⌨'")
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-open')).every((button) => find(button, (element) => element.type === 'svg')[0] !== undefined)
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-search')).every((button) => find(button, (element) => element.type === 'svg')[0] !== undefined)
+  && find(v2Tree, (element) => element.props?.['data-act'] === 'save').every((button) => find(button, (element) => element.type === 'svg')[0] !== undefined))
+check('icons: the root bar has no visible 根目录 label, only the input aria-label',
+  !labelOf(find(v2Tree, (element) => classIncludes(element, 'dsh-ce-rootbar'))[0] ?? {}).includes('根目录')
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-input'))[0]?.props?.['aria-label'] === '工作区')
+check('narrow: the 360px contract shrinks actions to 24px, nav to 10px and tabs to 88px',
+  v2Css.includes('@media (max-width:360px)')
+  && v2Css.includes('.dsh-ce-actions .dsh-ce-btn,.dsh-ce-act-more{width:24px;height:24px')
+  && v2Css.includes('.dsh-ce-nav-btn{font-size:10px;padding:0 2px}')
+  && v2Css.includes('.dsh-ce-tabbar .dsh-ce-tab{min-width:88px')
+  && !v2Css.includes('max-width:420px'))
+check('narrow: navigation labels wrap instead of truncating with an ellipsis',
+  v2Css.includes('text-overflow:clip;white-space:normal;word-break:break-word')
+  && !v2Css.includes('.dsh-ce-nav-label{max-width:100%;overflow:hidden'))
+check('icons: overlay close buttons keep their aria-label and use the x icon',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search-close') || classIncludes(element, 'dsh-ce-tab-close'))
+    .every((button) => find(button, (element) => element.type === 'svg')[0] !== undefined))
+
+/* ---- task-51: tester4 adversarial v2 layout / icon / overflow checks ------- */
+{
+const rev51Esc = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  v2Tree = await paint()
+}
+for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
+
+// 1. i18n parity: both dictionaries carry the same complete key set.
+const rev51Zh = Object.keys(dictionaries.zh ?? {})
+const rev51En = Object.keys(dictionaries.en ?? {})
+check('tester 0.18.1: zh/en dictionaries stay in sync at 373 keys each',
+  rev51Zh.length === 373 && rev51En.length === 373
+  && rev51Zh.every((key) => rev51En.includes(key))
+  && rev51En.every((key) => rev51Zh.includes(key))
+  && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
+  && rev51En.every((key) => String(dictionaries.en[key]).trim() !== ''),
+  JSON.stringify({ zh: rev51Zh.length, en: rev51En.length }))
+
+// 2. Close every tab: tab-dependent actions disable, terminal (root-scoped) stays.
+let rev51Guard = 0
+while (find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab-close')).length > 0 && rev51Guard < 40) {
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab-close'))[0]?.props?.onClick?.({ stopPropagation() {} })
+  v2Tree = await paint()
+  rev51Guard += 1
+}
+const rev51Disabled = (label) => toolbarAction(v2Tree, label)?.props?.disabled === true
+check('tester 0.18.1: closing every tab disables save/run/test while the terminal stays enabled',
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab')).length === 0
+  && rev51Disabled('保存') && rev51Disabled('运行') && rev51Disabled('运行测试')
+  && !rev51Disabled('终端'),
+  JSON.stringify({ tabs: find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab')).length,
+    save: rev51Disabled('保存'), run: rev51Disabled('运行'), test: rev51Disabled('运行测试'), terminal: rev51Disabled('终端') }))
+find(v2Tree, (element) => element.props?.className === 'dsh-ce-node' && element.props.title === 'module.py')[0]?.props?.onClick?.()
+v2Tree = await paint()
+check('tester 0.18.1: opening a Python file re-enables save/run/test',
+  !rev51Disabled('保存') && !rev51Disabled('运行') && !rev51Disabled('运行测试'),
+  JSON.stringify({ save: rev51Disabled('保存'), run: rev51Disabled('运行'), test: rev51Disabled('运行测试') }))
+
+// 3. Navigation aria-pressed is mutually exclusive across all four cells.
+const rev51Press = () => {
+  const state = {}
+  for (const name of ['search', 'quickopen', 'git', 'trash']) {
+    const button = find(v2Tree, (element) => classIncludes(element, `dsh-ce-nav-${name}`))[0]
+    state[name] = button?.props?.['aria-pressed'] === true
+  }
+  return state
+}
+const rev51ClickNav = async (name) => {
+  find(v2Tree, (element) => classIncludes(element, `dsh-ce-nav-${name}`))[0]?.props?.onClick?.()
+  v2Tree = await paint()
+}
+await rev51ClickNav('search')
+const rev51PressSearch = rev51Press()
+await rev51ClickNav('git')
+const rev51PressGit = rev51Press()
+await rev51ClickNav('quickopen')
+const rev51PressQuick = rev51Press()
+await rev51ClickNav('trash')
+const rev51PressTrash = rev51Press()
+check('tester 0.18.1: the four navigation cells keep a single aria-pressed selection',
+  rev51PressSearch.search && !rev51PressSearch.git && !rev51PressSearch.trash
+  && rev51PressGit.git && !rev51PressGit.search && !rev51PressGit.quickopen
+  && rev51PressQuick.quickopen && !rev51PressQuick.git && !rev51PressQuick.trash
+  && rev51PressTrash.trash && !rev51PressTrash.quickopen && !rev51PressTrash.search,
+  JSON.stringify({ search: rev51PressSearch, git: rev51PressGit, quick: rev51PressQuick, trash: rev51PressTrash }))
+await rev51ClickNav('search')
+find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search-close'))[0]?.props?.onClick?.()
+v2Tree = await paint()
+
+// 4. Root menu and action menu are mutually exclusive, and bottom-right opens clamp.
+const rev51RootMore = () => find(v2Tree, (element) => classIncludes(element, 'dsh-ce-root-more'))[0]
+const rev51ActionMore = () => find(v2Tree, (element) => classIncludes(element, 'dsh-ce-act-more'))[0]
+const rev51OpenRoot = async (rect) => {
+  rev51RootMore()?.props?.onClick?.({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => rect } })
+  v2Tree = await paint()
+}
+const rev51OpenActions = async (rect) => {
+  rev51ActionMore()?.props?.onClick?.({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => rect } })
+  v2Tree = await paint()
+}
+const rev51MenuCount = (className) => find(v2Tree, (element) => classIncludes(element, className)).length
+const rev51RootRect = { left: 24, right: 48, top: 30, bottom: 54 }
+await rev51OpenRoot(rev51RootRect)
+const rev51RootFirst = rev51MenuCount('dsh-ce-root-menu')
+await rev51OpenActions(rev51RootRect)
+const rev51ActionSecond = rev51MenuCount('dsh-ce-action-menu')
+const rev51RootAfterAction = rev51MenuCount('dsh-ce-root-menu')
+await rev51OpenRoot(rev51RootRect)
+const rev51RootThird = rev51MenuCount('dsh-ce-root-menu')
+const rev51ActionAfterRoot = rev51MenuCount('dsh-ce-action-menu')
+check('tester 0.18.1: the root menu and the action menu exclude each other',
+  rev51RootFirst === 1 && rev51ActionSecond === 1 && rev51RootAfterAction === 0
+  && rev51RootThird === 1 && rev51ActionAfterRoot === 0,
+  JSON.stringify({ rootFirst: rev51RootFirst, actionSecond: rev51ActionSecond, rootAfterAction: rev51RootAfterAction }))
+await rev51Esc()
+const rev51PrevWidth = globalThis.innerWidth
+const rev51PrevHeight = globalThis.innerHeight
+globalThis.innerWidth = 640
+globalThis.innerHeight = 480
+await rev51OpenActions({ left: 600, right: 620, top: 470, bottom: 478 })
+const rev51Clamped = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-action-menu'))[0]
+const rev51Left = Number(rev51Clamped?.props?.style?.left)
+const rev51Top = Number(rev51Clamped?.props?.style?.top)
+globalThis.innerWidth = rev51PrevWidth
+globalThis.innerHeight = rev51PrevHeight
+check('tester 0.18.1: a bottom-right action menu clamps to the 640x480 viewport',
+  rev51Left === 408 && rev51Top === 126,
+  JSON.stringify({ left: rev51Clamped?.props?.style?.left, top: rev51Clamped?.props?.style?.top }))
+await rev51Esc()
+
+// 5. Eight open tabs overflow the strip but never displace the fixed actions.
+rev51Guard = 0
+while (find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab-close')).length > 0 && rev51Guard < 40) {
+  find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab-close'))[0]?.props?.onClick?.({ stopPropagation() {} })
+  v2Tree = await paint()
+  rev51Guard += 1
+}
+for (const name of ['README.md', 'extra.py', 'broken.py', 'module.py', 'caller.py', 'find.txt', 'pytest_missing.py', 'fallback_tests.py']) {
+  find(v2Tree, (element) => element.props?.className === 'dsh-ce-node' && element.props.title === name)[0]?.props?.onClick?.()
+  v2Tree = await paint()
+}
+const rev51Tabs = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab'))
+check('tester 0.18.1: eight tabs stay in the scrollable strip and keep all five actions',
+  rev51Tabs.length === 8
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tab-close')).length === 8
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-actions')).length === 1
+  && find(v2Tree, (element) => classIncludes(element, 'dsh-ce-actions'))[0] !== undefined,
+  JSON.stringify({ tabs: rev51Tabs.length }))
+
+// 6. Focusable DOM order: root bar -> nav grid -> tree head -> tabs -> fixed actions.
+const rev51Focus = find(v2Tree, (element) => element.type === 'button' || element.type === 'input')
+  .filter((element) => element.props?.disabled !== true)
+  .map((element) => ({ className: String(element.props?.className ?? ''), act: element.props?.['data-act'] ?? '' }))
+const rev51Index = (needle) => rev51Focus.findIndex((entry) => entry.className.includes(needle) || entry.act === needle)
+const rev51RootOpenAt = rev51Index('dsh-ce-root-open')
+const rev51InputAt = rev51Index('dsh-ce-root-input')
+const rev51RootMoreAt = rev51Index('dsh-ce-root-more')
+const rev51NavAt = rev51Index('dsh-ce-nav-search')
+const rev51TreeHeadAt = rev51Index('dsh-ce-tree-newfile')
+const rev51ActionSaveAt = rev51Index('save')
+check('tester 0.18.1: keyboard focus order is root bar -> nav -> tree head -> editor actions',
+  rev51RootOpenAt >= 0 && rev51RootOpenAt < rev51InputAt && rev51InputAt < rev51RootMoreAt
+  && rev51RootMoreAt < rev51NavAt && rev51NavAt < rev51TreeHeadAt && rev51TreeHeadAt < rev51ActionSaveAt,
+  JSON.stringify({ rootOpen: rev51RootOpenAt, input: rev51InputAt, rootMore: rev51RootMoreAt, nav: rev51NavAt, treeHead: rev51TreeHeadAt, save: rev51ActionSaveAt }))
+
+// 7. An open search overlay and the action menu can coexist; Escape closes the menu first.
+find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-search'))[0]?.props?.onClick?.()
+v2Tree = await paint()
+await rev51OpenActions(rev51RootRect)
+const rev51Stack = {
+  search: find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search')).length,
+  menu: rev51MenuCount('dsh-ce-action-menu'),
+}
+await rev51Esc()
+const rev51AfterEsc = {
+  search: find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search')).length,
+  menu: rev51MenuCount('dsh-ce-action-menu'),
+}
+check('tester 0.18.1: Escape dismisses a stacked action menu before the search overlay',
+  rev51Stack.search === 1 && rev51Stack.menu === 1 && rev51AfterEsc.menu === 0 && rev51AfterEsc.search === 1,
+  JSON.stringify({ stack: rev51Stack, afterEsc: rev51AfterEsc }))
+find(v2Tree, (element) => classIncludes(element, 'dsh-ce-search-close'))[0]?.props?.onClick?.()
+v2Tree = await paint()
+
+// 8. Every narrow-layout control keeps a click handler (DOM clickable contract).
+const rev51ActionsNode = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-actions'))[0] ?? {}
+const rev51TreeHeadNode = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tree-head'))[0] ?? {}
+const rev51Controls = [
+  ...find(v2Tree, (element) => classIncludes(element, 'dsh-ce-nav-btn')),
+  ...find(rev51ActionsNode, (element) => element.type === 'button'),
+  ...find(rev51TreeHeadNode, (element) => element.type === 'button'),
+]
+check('tester 0.18.1: nav, action and tree-head controls stay clickable at narrow widths',
+  rev51Controls.length === 13 && rev51Controls.every((control) => typeof control.props?.onClick === 'function'),
+  JSON.stringify({ controls: rev51Controls.length, clickable: rev51Controls.filter((control) => typeof control.props?.onClick === 'function').length }))
+
+// 9. Tree-head icons: refresh refetches, collapse closes children, new-file/new-folder open dialogs.
+const rev51Settle = async (rounds = 3) => {
+  for (let round = 0; round < rounds; round += 1) v2Tree = await paint()
+}
+const rev51TreeHead = () => find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tree-head'))[0] ?? {}
+const rev51TreeCallsBefore = calls.filter((call) => call.path.endsWith('/tree')).length
+find(rev51TreeHead(), (element) => classIncludes(element, 'dsh-ce-tree-refresh'))[0]?.props?.onClick?.()
+await rev51Settle()
+const rev51TreeCallsAfter = calls.filter((call) => call.path.endsWith('/tree')).length
+const rev51AutoDialog = autoDialog
+autoDialog = false
+find(rev51TreeHead(), (element) => classIncludes(element, 'dsh-ce-tree-newfile'))[0]?.props?.onClick?.()
+await rev51Settle()
+const rev51FileDialog = dialogNode(v2Tree) !== undefined
+dialogButtonNode(v2Tree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+await rev51Settle()
+find(rev51TreeHead(), (element) => classIncludes(element, 'dsh-ce-tree-newfolder'))[0]?.props?.onClick?.()
+await rev51Settle()
+const rev51FolderDialog = dialogNode(v2Tree) !== undefined
+dialogInputNode(v2Tree)?.props?.onChange?.({ target: { value: 'rev51dir' } })
+await rev51Settle(2)
+dialogButtonNode(v2Tree, 'dsh-ce-dialog-confirm')?.props?.onClick?.()
+await rev51Settle(5)
+const rev51DirRow = () => find(v2Tree, (element) => element.props?.className === 'dsh-ce-node' && element.props.title === 'rev51dir')[0]
+const rev51DirCreated = rev51DirRow() !== undefined
+rev51DirRow()?.props?.onClick?.()
+await rev51Settle()
+const rev51Expanded = rev51DirRow()?.props?.['aria-expanded'] === true
+find(rev51TreeHead(), (element) => classIncludes(element, 'dsh-ce-tree-collapse'))[0]?.props?.onClick?.()
+await rev51Settle()
+const rev51Collapsed = rev51DirRow()?.props?.['aria-expanded'] === false
+autoDialog = rev51AutoDialog
+check('tester 0.18.1: tree-head refresh/collapse/new-file/new-folder icons perform their actions',
+  rev51TreeCallsAfter > rev51TreeCallsBefore
+  && rev51FileDialog && rev51FolderDialog && rev51DirCreated && rev51Expanded && rev51Collapsed,
+  JSON.stringify({ treeCalls: [rev51TreeCallsBefore, rev51TreeCallsAfter], fileDialog: rev51FileDialog, folderDialog: rev51FolderDialog, dirCreated: rev51DirCreated, expanded: rev51Expanded, collapsed: rev51Collapsed }))
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)

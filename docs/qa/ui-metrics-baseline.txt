@@ -1,0 +1,58 @@
+dsh-code-editor UI preview metrics (label: baseline)
+generatedAt: 2026-12-04T01:59:58.515Z
+source: git HEAD:client.js (HEAD 659e389)
+client.js sha256: bb37e1d25f2e7b54f07a40469b73aced01e5e24b23f4f0de076b43916df9960f
+css sha256: be780e90c0482540c9b63ef263348ca9d2cd4e73067b02500fd810e7688cf7b5 (46166 bytes extracted)
+chrome: Google Chrome 158.0.8127.89
+metrics mode: cdp
+html: D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline.html
+canonical html: D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview.html
+screenshots: D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-380.png, D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-320.png, D:\workspace_ai\dsh-test\dsh-code-editor\docs\qa\ui-preview-baseline-overview.png
+
+MEASUREMENTS (each column measured in its own viewport width)
+frame 380px: clientWidth=378 scrollWidth=378 horizontalOverflow=false
+  viewport: 380x1400 (measured with Chrome Emulation override)
+  page: clientWidth=380 scrollWidth=380 horizontalOverflow=false
+  rootbar: client=358x36 scroll=358x36 rect=(11,55.39,358x37)
+  nav: client=358x24 scroll=358x24 rect=(11,119.39,358x24)
+  tabbar: client=358x36 scroll=358x36 rect=(11,170.39,358x36)
+  tabs: client=193x35 scroll=375x35 rect=(11,170.39,192.73x36) OVERFLOW-X
+  actions: client=161x36 scroll=161x36 rect=(207.73,170.39,161.27x36)
+  treehead: client=358x23 scroll=358x23 rect=(11,233.39,358x24)
+  tree: client=358x140 scroll=358x140 rect=(11,284.39,360x142)
+  menu: client=200x166 scroll=200x166 rect=(11,453.39,202x168)
+  githead: client=334x28 scroll=334x28 rect=(23,649.39,334x29)
+  searchhead: client=334x28 scroll=334x28 rect=(23,789.39,334x29)
+
+frame 320px: clientWidth=318 scrollWidth=318 horizontalOverflow=false
+  viewport: 320x1400 (measured with Chrome Emulation override)
+  page: clientWidth=320 scrollWidth=320 horizontalOverflow=false
+  rootbar: client=298x36 scroll=298x36 rect=(11,55.39,298x37)
+  nav: client=298x24 scroll=298x24 rect=(11,119.39,298x24)
+  tabbar: client=298x36 scroll=298x36 rect=(11,170.39,298x36)
+  tabs: client=133x35 scroll=375x35 rect=(11,170.39,132.73x36) OVERFLOW-X
+  actions: client=161x36 scroll=161x36 rect=(147.73,170.39,161.27x36)
+  treehead: client=298x23 scroll=298x23 rect=(11,233.39,298x24)
+  tree: client=298x140 scroll=298x140 rect=(11,284.39,300x142)
+  menu: client=200x166 scroll=200x166 rect=(11,453.39,202x168)
+  githead: client=274x28 scroll=274x28 rect=(23,649.39,274x29)
+  searchhead: client=274x28 scroll=274x28 rect=(23,789.39,274x29)
+
+ASSERTIONS
+PASS 380px rootbar has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px nav has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px tabbar has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px treehead has no horizontal overflow (scrollWidth=358 clientWidth=358)
+PASS 380px githead has no horizontal overflow (scrollWidth=334 clientWidth=334)
+PASS 380px searchhead has no horizontal overflow (scrollWidth=334 clientWidth=334)
+PASS 320px page has no horizontal overflow (scrollWidth=320 clientWidth=320)
+PASS 320px frame has no horizontal overflow (scrollWidth=318 clientWidth=318)
+PASS 320px rootbar has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px nav has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px tabbar has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px treehead has no horizontal overflow (scrollWidth=298 clientWidth=298)
+PASS 320px githead has no horizontal overflow (scrollWidth=274 clientWidth=274)
+PASS 320px searchhead has no horizontal overflow (scrollWidth=274 clientWidth=274)
+PASS 320px context menu stays inside the frame (menu rect={"x":11,"y":453.39,"width":202,"height":168,"right":213,"bottom":621.39})
+PASS 320px tab actions stay inside the frame (actions rect={"x":147.73,"y":170.39,"width":161.27,"height":36,"right":309,"bottom":206.39})
+PASS 320px tab strip is internally scrollable (informational) (tabs scrollWidth=375 clientWidth=133)
