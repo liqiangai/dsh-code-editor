@@ -121,7 +121,8 @@ let grepStub = null
 let revealStub = null
 // Git panel scenarios: /git/* stubs drive every UI state; no real repository.
 let gitStub = null
-const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false }
+const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false, trashMode: 'workspace' }
+let configFail = false
 const ENVS = [
   { path: 'C:/py1/python.exe', version: '3.12.10', kind: 'global', scope: 'install', label: 'Python312', detail: 'C:/py1' },
   { path: 'C:/py2/python.exe', version: '3.11.9', kind: 'venv', scope: 'workspace', label: '.venv', detail: 'C:/work/.venv', recommended: true },
@@ -407,6 +408,10 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/config')) {
+    if (options.method === 'POST' && body !== null && configFail) {
+      const failure = { error: 'internal', message: 'config write failed' }
+      return { ok: false, status: 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
     if (options.method === 'POST' && body !== null) {
       if (typeof body.interpreter === 'string' && body.interpreter !== '') {
         selectedInterpreter = body.interpreter
@@ -414,6 +419,7 @@ globalThis.fetch = async (url, options = {}) => {
       }
       if (typeof body.followChanges === 'boolean') serverConfig.followChanges = body.followChanges
       if (typeof body.formatOnSave === 'boolean') serverConfig.formatOnSave = body.formatOnSave
+      if (body.trashMode === 'system' || body.trashMode === 'workspace') serverConfig.trashMode = body.trashMode
     }
     const payload = { ...serverConfig, interpreter: selectedInterpreter, interpreterDetected: { command: selectedInterpreter, version: '3.12.0' } }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
@@ -677,6 +683,11 @@ globalThis.fetch = async (url, options = {}) => {
     if (TREE[parent] !== undefined) TREE[parent].entries = TREE[parent].entries.filter((entry) => entry.path !== target)
     delete TREE[target]
     delete FILES[target]
+    const systemMode = body?.mode === 'system' || (body?.mode === undefined && serverConfig.trashMode === 'system')
+    if (systemMode) {
+      const systemPayload = { root: params.get('root') ?? '', trashed: true, mode: 'system', originalPath: target, kind: 'file' }
+      return { ok: true, status: 200, json: async () => systemPayload, text: async () => JSON.stringify(systemPayload) }
+    }
     const entry = {
       id: `${Date.now()}-${target.split('/').pop()}`,
       name: target.split('/').pop(),
@@ -685,7 +696,7 @@ globalThis.fetch = async (url, options = {}) => {
       kind: 'file',
     }
     TRASH_ENTRIES.push(entry)
-    const payload = { root: params.get('root') ?? '', trashed: true, id: entry.id, originalPath: target, trashPath: `.ce-trash/${entry.id}` }
+    const payload = { root: params.get('root') ?? '', trashed: true, mode: 'workspace', id: entry.id, originalPath: target, trashPath: `.ce-trash/${entry.id}` }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/trash/restore')) {
@@ -8020,8 +8031,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 375 keys each',
-  rev51Zh.length === 375 && rev51En.length === 375
+check('tester 0.18.1: zh/en dictionaries stay in sync at 386 keys each',
+  rev51Zh.length === 386 && rev51En.length === 386
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
@@ -8531,6 +8542,379 @@ check('tester 0.18.2: after a drag the tree rows, Git and search panels still wo
   rv55TabOpened && rv55GitOpen && rv55SearchOpen && rv55WidthAfter === 300
   && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '300',
   JSON.stringify({ tabOpened: rv55TabOpened, git: rv55GitOpen, search: rv55SearchOpen, width: rv55WidthAfter }))
+}
+
+/* ---- task-56: permanent-delete confirms, undo toast, system trash mode ----- */
+autoDialog = false
+let t56Tree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t56Tree = await paint()
+}
+const t56Confirm = async (accept) => {
+  t56Tree = await paintRaw()
+  dialogButtonNode(t56Tree, accept ? 'dsh-ce-dialog-confirm' : 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+  t56Tree = await paintRaw()
+  t56Tree = await paintRaw()
+  return t56Tree
+}
+TRASH_ENTRIES.length = 0
+TRASH_ENTRIES.push(
+  { id: 't56-a.txt', name: 'a.txt', originalPath: 'a.txt', deletedAt: new Date().toISOString(), kind: 'file' },
+  { id: 't56-b.txt', name: 'b.txt', originalPath: 'b.txt', deletedAt: new Date().toISOString(), kind: 'file' },
+)
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t56TrashRow = (id) => find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-row') && element.props['data-id'] === id)[0]
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t56PurgeCount = () => calls.filter((call) => call.path.endsWith('/trash/purge')).length
+const t56PurgeBefore = t56PurgeCount()
+find(t56TrashRow('t56-a.txt') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-purge'))[0]?.props?.onClick?.()
+t56Tree = await paintRaw()
+const t56PurgeDialogLabel = labelOf(dialogNode(t56Tree) ?? {})
+t56Tree = await t56Confirm(false)
+check('trash purge: cancelling the permanent-delete confirm sends no request',
+  t56PurgeCount() === t56PurgeBefore && t56PurgeDialogLabel.includes('不可恢复'), `${t56PurgeCount()} ${t56PurgeDialogLabel}`)
+const t56ClearBefore = t56PurgeCount()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.onClick?.()
+t56Tree = await paintRaw()
+const t56ClearDialogLabel = labelOf(dialogNode(t56Tree) ?? {})
+t56Tree = await t56Confirm(false)
+check('trash clear: cancelling sends no request and the dialog explains it is irreversible',
+  t56PurgeCount() === t56ClearBefore && t56ClearDialogLabel.includes('不可恢复') && /[0-9]+\s*项/.test(t56ClearDialogLabel),
+  t56ClearDialogLabel)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+t56Tree = await paint()
+
+// Delete a file, then undo from the toast: the entry is restored and the tree reloads.
+TRASH_ENTRIES.length = 0
+const t56RestoreCallsBefore = calls.filter((call) => call.path.endsWith('/trash/restore')).length
+actionButton(t56Tree, 'extra.py', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t56Tree = await t56Confirm(true)
+check('trash undo: deleting a file shows an undo action in the toast',
+  labelOf(t56Tree).includes('已移到回收站') && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action')).length === 1,
+  labelOf(t56Tree).slice(-160))
+const t56UndoEntry = TRASH_ENTRIES[TRASH_ENTRIES.length - 1]
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t56UndoCall = calls.filter((call) => call.path.endsWith('/trash/restore')).pop()
+check('trash undo: clicking undo restores the latest entry and refreshes the tree',
+  calls.filter((call) => call.path.endsWith('/trash/restore')).length === t56RestoreCallsBefore + 1
+  && t56UndoCall?.body?.id === t56UndoEntry?.id
+  && labelOf(t56Tree).includes('已恢复')
+  && nodeByTitle(t56Tree, 'extra.py') !== undefined,
+  `${JSON.stringify(t56UndoCall?.body ?? null)} restored=${nodeByTitle(t56Tree, 'extra.py') !== undefined} label=${labelOf(t56Tree).slice(-200)}`)
+check('trash undo: the undo toast disappears after it is used', find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action')).length === 0)
+
+// Consecutive deletes keep only the latest undo.
+TRASH_ENTRIES.length = 0
+const t56Present = ['overlap.txt', 'many_matches.txt', 'regex.txt', 'script.py', 'caller.py']
+  .filter((name) => nodeByTitle(t56Tree, name) !== undefined)
+const [t56FirstFile, t56SecondFile] = t56Present
+actionButton(t56Tree, t56FirstFile ?? 'overlap.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t56Tree = await t56Confirm(true)
+actionButton(t56Tree, t56SecondFile ?? 'many_matches.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t56Tree = await t56Confirm(true)
+const t56Latest = TRASH_ENTRIES[TRASH_ENTRIES.length - 1]
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+check('trash undo: only the most recent deletion is undone',
+  t56FirstFile !== undefined && t56SecondFile !== undefined
+  && nodeByTitle(t56Tree, t56SecondFile) !== undefined
+  && nodeByTitle(t56Tree, t56FirstFile) === undefined
+  && TRASH_ENTRIES.some((entry) => entry.id !== t56Latest?.id),
+  `${t56FirstFile}/${t56SecondFile} | ` + TRASH_ENTRIES.map((entry) => entry.name).join(',') + ' | ' + [nodeByTitle(t56Tree, t56SecondFile) !== undefined, nodeByTitle(t56Tree, t56FirstFile) !== undefined].join(','))
+
+// Undo conflict when the original path is occupied.
+TRASH_ENTRIES.length = 0
+actionButton(t56Tree, 'broken.py', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t56Tree = await t56Confirm(true)
+trashStub = { restoreConflict: true }
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+check('trash undo: a conflict reports that the original path exists without overwriting',
+  labelOf(t56Tree).includes('原路径已存在') && labelOf(t56Tree).includes('未覆盖'), labelOf(t56Tree).slice(-160))
+trashStub = null
+
+// Panel mode switch: system mode writes /config and shows the explanatory empty state.
+const t56ConfigBefore = calls.filter((call) => call.path.endsWith('/config')).length
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+const t56ModeCall = calls.filter((call) => call.path.endsWith('/config')).pop()
+check('trash mode: switching to the system bin writes trashMode=system',
+  calls.filter((call) => call.path.endsWith('/config')).length === t56ConfigBefore + 1
+  && t56ModeCall?.body?.trashMode === 'system'
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.['aria-pressed'] === true,
+  JSON.stringify(t56ModeCall?.body ?? null))
+check('trash mode: system mode explains that the panel cannot list the OS recycle bin',
+  labelOf(t56Tree).includes('系统回收站模式') && labelOf(t56Tree).includes('无法列出或恢复')
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.disabled === true)
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+check('trash mode: switching back to the workspace bin writes trashMode=workspace',
+  calls.filter((call) => call.path.endsWith('/config')).pop()?.body?.trashMode === 'workspace'
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.['aria-pressed'] === true)
+
+// In system mode a tree delete asks for the system-bin wording and never writes .ce-trash.
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+t56Tree = await paint()
+TRASH_ENTRIES.length = 0
+confirmCalls.length = 0
+const t56SystemConfirmFile = ['overlap.txt', 'many_matches.txt', 'regex.txt'].find((name) => nodeByTitle(t56Tree, name) !== undefined)
+actionButton(t56Tree, t56SystemConfirmFile ?? 'overlap.txt', 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t56Tree = await paintRaw()
+const t56SystemConfirmLabel = labelOf(dialogNode(t56Tree) ?? {})
+t56Tree = await t56Confirm(true)
+check('trash mode: a system-mode delete uses the system-bin confirm and toast',
+  t56SystemConfirmLabel.includes('系统回收站')
+  && labelOf(t56Tree).includes('已移到系统回收站')
+  && TRASH_ENTRIES.length === 0,
+  `${t56SystemConfirmLabel} | ${labelOf(t56Tree).slice(-120)}`)
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+t56Tree = await paint()
+
+/* ---- task-57: tester4 adversarial confirms / undo / system-mode checks ---- */
+{
+const t57Esc = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t56Tree = await paint()
+}
+for (let attempt = 0; attempt < 4; attempt += 1) await t57Esc()
+const t57OpenPanel = async () => {
+  find(t56Tree, (element) => classIncludes(element, 'dsh-ce-head-trash'))[0]?.props?.onClick?.()
+  t56Tree = await paint()
+  t56Tree = await paint()
+}
+const t57ClosePanel = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t56Tree = await paint()
+}
+const t57TrashRow = (id) => find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-row') && element.props['data-id'] === id)[0]
+const t57PurgeCalls = () => calls.filter((call) => call.path.endsWith('/trash/purge')).length
+const t57ListCalls = () => calls.filter((call) => (call.path.endsWith('/trash') || call.path.endsWith('/trash/list'))
+  && (call.body === null || call.body === undefined)).length
+const t57DeleteNode = async (name) => {
+  actionButton(t56Tree, name, 'delete')?.props?.onClick?.({ stopPropagation() {} })
+  t56Tree = await paintRaw()
+  return t56Tree
+}
+const t57Confirm = async (accept) => {
+  t56Tree = await paintRaw()
+  dialogButtonNode(t56Tree, accept ? 'dsh-ce-dialog-confirm' : 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+  t56Tree = await paintRaw()
+  t56Tree = await paintRaw()
+  return t56Tree
+}
+
+// 1. Empty workspace bin: clear disabled, no purge/restore rows, empty-state text.
+TRASH_ENTRIES.length = 0
+await t57OpenPanel()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+check('tester 0.18.3: an empty workspace bin disables clear and offers no rows',
+  labelOf(t56Tree).includes('回收站为空')
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.disabled === true
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-row')).length === 0,
+  JSON.stringify({ clearDisabled: find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.disabled }))
+
+// 2. Single-entry purge: confirm names the entry, says irreversible, Cancel sends nothing.
+TRASH_ENTRIES.push({ id: 't57-one.txt', name: 'one.txt', originalPath: 'one.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57PurgeBefore = t57PurgeCalls()
+find(t57TrashRow('t57-one.txt') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-purge'))[0]?.props?.onClick?.()
+t56Tree = await paintRaw()
+const t57PurgeLabel = labelOf(dialogNode(t56Tree) ?? {})
+await t57Confirm(false)
+check('tester 0.18.3: the single-entry purge confirm names the item and cancelling sends no request',
+  t57PurgeLabel.includes('one.txt') && t57PurgeLabel.includes('不可恢复')
+  && t57PurgeCalls() === t57PurgeBefore && t57TrashRow('t57-one.txt') !== undefined,
+  JSON.stringify({ label: t57PurgeLabel.slice(0, 80), calls: t57PurgeCalls() - t57PurgeBefore }))
+
+// 3. Clear confirm reports the exact item count and Cancel keeps every row.
+TRASH_ENTRIES.push({ id: 't57-two.txt', name: 'two.txt', originalPath: 'two.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57ClearBefore = t57PurgeCalls()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-clear'))[0]?.props?.onClick?.()
+t56Tree = await paintRaw()
+const t57ClearLabel = labelOf(dialogNode(t56Tree) ?? {})
+await t57Confirm(false)
+check('tester 0.18.3: the clear confirm states the item count and cancelling keeps all entries',
+  /2\s*项/.test(t57ClearLabel) && t57ClearLabel.includes('不可恢复')
+  && t57PurgeCalls() === t57ClearBefore
+  && t57TrashRow('t57-one.txt') !== undefined && t57TrashRow('t57-two.txt') !== undefined,
+  JSON.stringify({ label: t57ClearLabel.slice(0, 100), calls: t57PurgeCalls() - t57ClearBefore }))
+await t57ClosePanel()
+
+// 4. The undo toast expires after ~6 seconds.
+const t57Present = ['extra.py', 'replace.txt', 'find.txt', 'regex.txt', 'caller.py', 'overlap.txt']
+  .filter((name) => nodeByTitle(t56Tree, name) !== undefined)
+const t57ExpireFile = t57Present[0]
+await t57DeleteNode(t57ExpireFile ?? 'find.txt')
+await t57Confirm(true)
+const t57ToastAtStart = find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action')).length
+await new Promise((resolve) => nativeSetTimeout(resolve, 6200))
+t56Tree = await paint()
+check('tester 0.18.3: the undo action disappears after the six-second toast window',
+  t57ToastAtStart === 1 && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action')).length === 0
+  && !labelOf(t56Tree).includes('已移到回收站'),
+  JSON.stringify({ before: t57ToastAtStart, label: labelOf(t56Tree).slice(-80) }))
+
+// 5. Consecutive deletes: undo restores only the second file, the first stays in the bin.
+const t57Pair = ['extra.py', 'replace.txt', 'find.txt', 'regex.txt', 'caller.py', 'overlap.txt', 'many_matches.txt']
+  .filter((name) => nodeByTitle(t56Tree, name) !== undefined)
+const [t57FirstDelete, t57SecondDelete] = t57Pair
+const t57RestoreBefore = calls.filter((call) => call.path.endsWith('/trash/restore')).length
+await t57DeleteNode(t57FirstDelete)
+await t57Confirm(true)
+await t57DeleteNode(t57SecondDelete)
+await t57Confirm(true)
+const t57LatestEntry = TRASH_ENTRIES[TRASH_ENTRIES.length - 1]
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57RestoreCall = calls.filter((call) => call.path.endsWith('/trash/restore')).pop()
+check('tester 0.18.3: undo restores only the most recent file and leaves the earlier one in the bin',
+  t57RestoreCall?.body?.id === t57LatestEntry?.id
+  && calls.filter((call) => call.path.endsWith('/trash/restore')).length === t57RestoreBefore + 1
+  && nodeByTitle(t56Tree, t57SecondDelete) !== undefined && nodeByTitle(t56Tree, t57FirstDelete) === undefined
+  && TRASH_ENTRIES.some((entry) => entry.id !== t57LatestEntry?.id),
+  JSON.stringify({ first: t57FirstDelete, second: t57SecondDelete, restoreId: t57RestoreCall?.body?.id }))
+
+// 6. Undo conflict: the entry is kept (no overwrite) and the tree does not gain the file.
+const t57ConflictFile = ['find.txt', 'regex.txt', 'caller.py', 'overlap.txt', 'many_matches.txt']
+  .find((name) => nodeByTitle(t56Tree, name) !== undefined)
+await t57DeleteNode(t57ConflictFile)
+await t57Confirm(true)
+trashStub = { restoreConflict: true }
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57ConflictToast = labelOf(t56Tree)
+const t57ConflictEntryKept = TRASH_ENTRIES.some((entry) => entry.originalPath === t57ConflictFile)
+trashStub = null
+check('tester 0.18.3: a conflicting undo keeps the bin entry and never creates the file',
+  t57ConflictToast.includes('原路径已存在') && t57ConflictToast.includes('未覆盖')
+  && t57ConflictEntryKept && nodeByTitle(t56Tree, t57ConflictFile) === undefined,
+  JSON.stringify({ kept: t57ConflictEntryKept, tree: nodeByTitle(t56Tree, t57ConflictFile) !== undefined }))
+
+// 7. Switching to system mode does not fetch the workspace list; switching back refetches it.
+await t57OpenPanel()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57ListsBeforeSystem = t57ListCalls()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+const t57ListsAfterSystem = t57ListCalls()
+const t57ModeSystemCall = calls.filter((call) => call.path.endsWith('/config') && call.body?.trashMode === 'system').pop()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57ListsAfterWorkspace = t57ListCalls()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57ListsAfterManualRefresh = t57ListCalls()
+check('tester 0.18.3: system mode skips the list request, switching back restores controls and refresh refetches',
+  t57ModeSystemCall !== undefined && t57ListsAfterSystem === t57ListsBeforeSystem
+  && t57ListsAfterWorkspace === t57ListsAfterSystem
+  && t57ListsAfterManualRefresh > t57ListsAfterWorkspace,
+  JSON.stringify({ before: t57ListsBeforeSystem, system: t57ListsAfterSystem, workspace: t57ListsAfterWorkspace, refresh: t57ListsAfterManualRefresh }))
+
+// 8. A failed config write surfaces an error toast and can be retried back to workspace.
+configFail = true
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+const t57ConfigFailure = { toast: labelOf(t56Tree).slice(-160), serverMode: serverConfig.trashMode }
+const t57OptimisticSystem = find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.['aria-pressed'] === true
+configFail = false
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+check('tester 0.18.3: a failed config write shows an error and retrying workspace mode persists it',
+  t57ConfigFailure.serverMode === 'workspace'
+  && serverConfig.trashMode === 'workspace'
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.['aria-pressed'] === true,
+  JSON.stringify({ failure: t57ConfigFailure, optimisticSystem: t57OptimisticSystem }))
+
+// 9. Repeated confirm clicks still emit exactly one purge request.
+TRASH_ENTRIES.length = 0
+TRASH_ENTRIES.push({ id: 't57-double.txt', name: 'double.txt', originalPath: 'double.txt', deletedAt: new Date().toISOString(), kind: 'file' })
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-refresh'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57DoubleBefore = t57PurgeCalls()
+find(t57TrashRow('t57-double.txt') ?? {}, (element) => classIncludes(element, 'dsh-ce-trash-purge'))[0]?.props?.onClick?.()
+t56Tree = await paintRaw()
+const t57ConfirmButton = dialogButtonNode(t56Tree, 'dsh-ce-dialog-confirm')
+t57ConfirmButton?.props?.onClick?.()
+t57ConfirmButton?.props?.onClick?.()
+t56Tree = await paintRaw()
+t56Tree = await paintRaw()
+check('tester 0.18.3: a double confirm click still sends exactly one purge request',
+  t57PurgeCalls() === t57DoubleBefore + 1,
+  `${t57DoubleBefore} -> ${t57PurgeCalls()}`)
+await t57ClosePanel()
+
+// 10. Undo, then delete the same file again: the second undo restores the new entry too.
+const t57AgainFile = ['find.txt', 'regex.txt', 'caller.py', 'overlap.txt', 'many_matches.txt']
+  .find((name) => nodeByTitle(t56Tree, name) !== undefined)
+const t57AgainRestores = calls.filter((call) => call.path.endsWith('/trash/restore')).length
+await t57DeleteNode(t57AgainFile)
+await t57Confirm(true)
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+await t57DeleteNode(t57AgainFile)
+await t57Confirm(true)
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-toast-action'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+check('tester 0.18.3: undoing, re-deleting and undoing again restores the file each time',
+  calls.filter((call) => call.path.endsWith('/trash/restore')).length === t57AgainRestores + 2
+  && nodeByTitle(t56Tree, t57AgainFile) !== undefined,
+  JSON.stringify({ restores: calls.filter((call) => call.path.endsWith('/trash/restore')).length - t57AgainRestores }))
+
+// 11. Two rapid mode clicks: the last write wins and matches the persisted config.
+await t57OpenPanel()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-system'))[0]?.props?.onClick?.()
+find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.onClick?.()
+t56Tree = await paint()
+t56Tree = await paint()
+const t57RapidLast = calls.filter((call) => call.path.endsWith('/config') && typeof call.body?.trashMode === 'string').pop()
+const t57RapidRead = await (async () => {
+  const payload = await fetch('http://127.0.0.1:57573/plugins/dsh-code-editor/config').then((response) => response.json()).catch(() => null)
+  return payload
+})()
+check('tester 0.18.3: two rapid mode clicks persist the last choice (workspace)',
+  t57RapidLast?.body?.trashMode === 'workspace' && serverConfig.trashMode === 'workspace'
+  && find(t56Tree, (element) => classIncludes(element, 'dsh-ce-trash-mode-workspace'))[0]?.props?.['aria-pressed'] === true,
+  JSON.stringify({ last: t57RapidLast?.body ?? null, server: serverConfig.trashMode, fetched: t57RapidRead }))
+await t57ClosePanel()
+await t57ClosePanel()
+trashStub = null
+configFail = false
+serverConfig.trashMode = 'workspace'
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)

@@ -2,11 +2,13 @@
 // server, exercise every endpoint against a temporary workspace, then probe the
 // live gateway when one is running.
 import { execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
+import { buildSystemTrashCommand, listTrash, movePathWithFallback, restoreTrash, trashPath } from '../lib/trash.js'
 import { collectCandidates } from '../lib/envs.js'
 import { noTestsRan, testRanCount } from '../lib/exec.js'
 import { createTerminalDecoder } from '../lib/terminal.js'
@@ -2308,6 +2310,262 @@ check('git line staging: a deletion-only selection stages the removal without th
   && !(l49MinusCached.json?.diff ?? '').includes('+BRAVO')
   && l49MinusRow?.staged === true && l49MinusRow?.unstaged === true,
   JSON.stringify({ status: l49MinusRow, cached: (l49MinusCached.json?.diff ?? '').slice(0, 100) }))
+
+/* ---- 0.18.3: cross-volume move, system recycle bin, config ------------------ */
+const t56Cfg = await call('/plugins/dsh-code-editor/config')
+check('config: trashMode defaults to workspace', t56Cfg.status === 200 && t56Cfg.json?.trashMode === 'workspace', JSON.stringify(t56Cfg.json?.trashMode))
+const t56CfgSystem = await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+const t56CfgRead = await call('/plugins/dsh-code-editor/config')
+check('config: trashMode persists system and rejects unknown values',
+  t56CfgSystem.status === 200 && t56CfgSystem.json?.trashMode === 'system' && t56CfgRead.json?.trashMode === 'system',
+  JSON.stringify({ post: t56CfgSystem.json?.trashMode, get: t56CfgRead.json?.trashMode }))
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'bogus' } })
+const t56CfgReset = await call('/plugins/dsh-code-editor/config')
+check('config: an unknown trashMode falls back to workspace', t56CfgReset.json?.trashMode === 'workspace', JSON.stringify(t56CfgReset.json?.trashMode))
+
+const t56MoveRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t56move-'))
+const t56Exdev = async () => { const error = new Error('cross-device'); error.code = 'EXDEV'; throw error }
+writeFileSync(join(t56MoveRoot, 'file.txt'), 'cross volume\n')
+const t56FileMove = await movePathWithFallback(join(t56MoveRoot, 'file.txt'), join(t56MoveRoot, 'file-moved.txt'), { rename: t56Exdev })
+check('trash move: EXDEV falls back to copy+delete for a file',
+  t56FileMove.method === 'copy' && !existsSync(join(t56MoveRoot, 'file.txt'))
+  && readFileSync(join(t56MoveRoot, 'file-moved.txt'), 'utf8') === 'cross volume\n')
+mkdirSync(join(t56MoveRoot, 'dir', 'nested'), { recursive: true })
+writeFileSync(join(t56MoveRoot, 'dir', 'nested', 'deep.txt'), 'deep\n')
+const t56DirMove = await movePathWithFallback(join(t56MoveRoot, 'dir'), join(t56MoveRoot, 'dir-moved'), { rename: t56Exdev })
+check('trash move: EXDEV falls back to a recursive directory copy',
+  t56DirMove.method === 'copy' && !existsSync(join(t56MoveRoot, 'dir'))
+  && readFileSync(join(t56MoveRoot, 'dir-moved', 'nested', 'deep.txt'), 'utf8') === 'deep\n')
+writeFileSync(join(t56MoveRoot, 'keep.txt'), 'keep\n')
+let t56CopyError = null
+const t56HalfCopy = async (from, to) => {
+  writeFileSync(to, 'partial copy\n')
+  const error = new Error('disk full')
+  error.code = 'ENOSPC'
+  throw error
+}
+try {
+  await movePathWithFallback(join(t56MoveRoot, 'keep.txt'), join(t56MoveRoot, 'half.txt'), { rename: t56Exdev, cp: t56HalfCopy })
+} catch (error) {
+  t56CopyError = error
+}
+check('trash move: a failed copy keeps the source and cleans the destination',
+  t56CopyError?.code === 'ENOSPC' && existsSync(join(t56MoveRoot, 'keep.txt')) && !existsSync(join(t56MoveRoot, 'half.txt')),
+  String(t56CopyError?.code ?? t56CopyError?.message ?? 'no error'))
+
+const t56WinPlan = buildSystemTrashCommand('win32', 'C:\\tmp\\a b.txt', 'file')
+check('system trash: Windows passes the path through CE_TRASH_PATH, never the command string',
+  t56WinPlan.command === 'powershell.exe' && t56WinPlan.env.CE_TRASH_PATH === 'C:\\tmp\\a b.txt'
+  && t56WinPlan.args.includes('-Command') && t56WinPlan.args.join(' ').includes('$env:CE_TRASH_PATH')
+  && !t56WinPlan.args.join(' ').includes('C:\\tmp\\a b.txt'))
+const t56MacPlan = buildSystemTrashCommand('darwin', '/tmp/a b.txt', 'file')
+check('system trash: macOS passes the path as an osascript argv element',
+  t56MacPlan.command === 'osascript' && t56MacPlan.args[t56MacPlan.args.length - 1] === '/tmp/a b.txt'
+  && t56MacPlan.args.includes('-e') && !t56MacPlan.args.join(' ').includes('POSIX file /tmp'))
+const t56LinuxPlan = buildSystemTrashCommand('linux', '/tmp/a b.txt', 'dir')
+check('system trash: Linux uses gio trash with -- before the path',
+  t56LinuxPlan.command === 'gio' && t56LinuxPlan.args[0] === 'trash' && t56LinuxPlan.args[1] === '--'
+  && t56LinuxPlan.args[2] === '/tmp/a b.txt' && t56LinuxPlan.kind === 'dir')
+writeFileSync(join(t56MoveRoot, 'unavailable.txt'), 'x\n')
+const t56FakeSpawn = () => {
+  const child = new EventEmitter()
+  child.stderr = new EventEmitter()
+  child.kill = () => {}
+  setImmediate(() => child.emit('error', Object.assign(new Error('spawn gio ENOENT'), { code: 'ENOENT' })))
+  return child
+}
+let t56Unavailable = null
+try {
+  await trashPath(t56MoveRoot, 'unavailable.txt', { mode: 'system', platform: 'linux', spawn: t56FakeSpawn })
+} catch (error) {
+  t56Unavailable = error
+}
+check('system trash: a missing helper returns 501 system-trash-unavailable',
+  t56Unavailable?.code === 'system-trash-unavailable' && t56Unavailable?.status === 501,
+  `${t56Unavailable?.code}/${t56Unavailable?.status}`)
+
+const t56SystemRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t56system-'))
+writeFileSync(join(t56SystemRoot, 'os-file.txt'), 'system trash\n')
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+const t56SystemTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t56SystemRoot, path: 'os-file.txt' } })
+if (process.platform === 'win32') {
+  check('system trash: Windows config mode moves a file to the OS recycle bin',
+    t56SystemTrash.status === 200 && t56SystemTrash.json?.mode === 'system'
+    && !existsSync(join(t56SystemRoot, 'os-file.txt')) && !existsSync(join(t56SystemRoot, '.ce-trash')),
+    JSON.stringify(t56SystemTrash.json))
+} else {
+  check('system trash: non-Windows system mode reports 501 when no desktop trash helper works',
+    t56SystemTrash.status === 501 || t56SystemTrash.json?.mode === 'system',
+    JSON.stringify(t56SystemTrash.json))
+}
+const t56SystemExplicit = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t56SystemRoot, path: 'missing.txt', mode: 'system' } })
+check('system trash: an explicit system-mode request still validates the path', t56SystemExplicit.status === 404, String(t56SystemExplicit.status))
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'workspace' } })
+const t56Back = await call('/plugins/dsh-code-editor/config')
+check('config: switching back to workspace persists', t56Back.json?.trashMode === 'workspace', JSON.stringify(t56Back.json?.trashMode))
+
+/* ---- 0.18.3: tester4 adversarial cross-volume / system-bin checks --------- */
+const origTrashMode = (await call('/plugins/dsh-code-editor/config')).json?.trashMode ?? 'workspace'
+
+// A. Rename success must never invoke the copy fallback.
+let t57CpCalled = false
+const t57RenameOnly = await movePathWithFallback(
+  join(t56MoveRoot, 'keep.txt'),
+  join(t56MoveRoot, 'rename-only.txt'),
+  { rename: async (from, to) => { await import('node:fs/promises').then((fs) => fs.rename(from, to)) }, cp: async () => { t57CpCalled = true } },
+)
+check('tester 0.18.3: a same-volume rename succeeds without touching the copy fallback',
+  t57RenameOnly.method === 'rename' && t57CpCalled === false && existsSync(join(t56MoveRoot, 'rename-only.txt')))
+
+// B. EXDEV directory copy that fails halfway removes the partial destination and keeps the source.
+const t57PartialRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t57partial-'))
+mkdirSync(join(t57PartialRoot, 'tree', 'nested'), { recursive: true })
+writeFileSync(join(t57PartialRoot, 'tree', 'nested', 'keep.txt'), 'keep\n')
+const t57PartialCp = async (from, to) => {
+  const { mkdir: mkdirFs, writeFile: writeFs } = await import('node:fs/promises')
+  await mkdirFs(join(to, 'nested'), { recursive: true })
+  await writeFs(join(to, 'nested', 'half.txt'), 'half\n')
+  const error = new Error('disk full'); error.code = 'ENOSPC'; throw error
+}
+let t57PartialError = null
+try {
+  await movePathWithFallback(join(t57PartialRoot, 'tree'), join(t57PartialRoot, 'tree-partial'), { rename: t56Exdev, cp: t57PartialCp })
+} catch (error) { t57PartialError = error }
+check('tester 0.18.3: a partial directory copy is rolled back and the source directory survives intact',
+  t57PartialError?.code === 'ENOSPC'
+  && existsSync(join(t57PartialRoot, 'tree', 'nested', 'keep.txt'))
+  && !existsSync(join(t57PartialRoot, 'tree-partial')),
+  JSON.stringify({ error: t57PartialError?.code ?? null }))
+
+// C. Restore completeness: a directory (Chinese/spaced name) round-trips through the workspace bin.
+const t57RoundRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t57round-'))
+mkdirSync(join(t57RoundRoot, '中文 目录', 'deep'), { recursive: true })
+writeFileSync(join(t57RoundRoot, '中文 目录', 'deep', 'nested.txt'), 'nested restore\n')
+const t57Trash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t57RoundRoot, path: '中文 目录' } })
+const t57RestoreBeforeConflict = await call('/plugins/dsh-code-editor/trash/restore', {
+  method: 'POST', body: { root: t57RoundRoot, id: t57Trash.json?.id },
+})
+const t57ConflictRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t57conflict-'))
+writeFileSync(join(t57ConflictRoot, 'blocked.txt'), 'blocked\n')
+const t57ConflictTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t57ConflictRoot, path: 'blocked.txt' } })
+writeFileSync(join(t57ConflictRoot, 'blocked.txt'), 'already here\n')
+const t57ConflictRestore = await call('/plugins/dsh-code-editor/trash/restore', {
+  method: 'POST', body: { root: t57ConflictRoot, id: t57ConflictTrash.json?.id },
+})
+check('tester 0.18.3: directory restore keeps nested content and a restore conflict never overwrites',
+  t57Trash.status === 200 && t57RestoreBeforeConflict.status === 200
+  && readFileSync(join(t57RoundRoot, '中文 目录', 'deep', 'nested.txt'), 'utf8') === 'nested restore\n'
+  && t57ConflictRestore.status === 409
+  && readFileSync(join(t57ConflictRoot, 'blocked.txt'), 'utf8') === 'already here\n',
+  JSON.stringify({ trash: t57Trash.status, restore: t57RestoreBeforeConflict.status, conflict: t57ConflictRestore.status }))
+
+// D. System helper plans: Windows never embeds the path in the command string.
+const t57WinFile = buildSystemTrashCommand('win32', 'C:\\tmp\\a b.txt', 'file')
+const t57WinDir = buildSystemTrashCommand('win32', 'D:\\工作 区\\目录', 'dir')
+const t57WinJoined = t57WinFile.args.join(' ') + t57WinDir.args.join(' ')
+check('tester 0.18.3: Windows system plans pass paths via env and never splice them into the command',
+  t57WinFile.command === 'powershell.exe' && t57WinDir.command === 'powershell.exe'
+  && t57WinFile.env.CE_TRASH_PATH === 'C:\\tmp\\a b.txt' && t57WinDir.env.CE_TRASH_PATH === 'D:\\工作 区\\目录'
+  && t57WinFile.kind === 'file' && t57WinDir.kind === 'dir'
+  && !t57WinJoined.includes('a b.txt') && !t57WinJoined.includes('工作 区')
+  && t57WinJoined.includes('DeleteFile') && t57WinJoined.includes('DeleteDirectory')
+  && t57WinJoined.includes('SendToRecycleBin'),
+  JSON.stringify({ file: t57WinFile.env, dir: t57WinDir.env }))
+
+// E. A helper that exits non-zero surfaces 501 system-trash-unavailable.
+writeFileSync(join(t57PartialRoot, 'nonzero.txt'), 'x\n')
+const t57NonzeroSpawn = () => {
+  const child = new EventEmitter()
+  child.stderr = new EventEmitter()
+  child.kill = () => {}
+  setImmediate(() => {
+    child.stderr.emit('data', 'no such helper\n')
+    child.emit('close', 1)
+  })
+  return child
+}
+let t57Nonzero = null
+try {
+  await trashPath(t57PartialRoot, 'nonzero.txt', { mode: 'system', platform: 'linux', spawn: t57NonzeroSpawn })
+} catch (error) { t57Nonzero = error }
+check('tester 0.18.3: a non-zero system helper exit maps to 501 with the switch-back hint',
+  t57Nonzero?.code === 'system-trash-unavailable' && t57Nonzero?.status === 501
+  && String(t57Nonzero?.message).includes('Switch back to the workspace recycle bin')
+  && existsSync(join(t57PartialRoot, 'nonzero.txt')),
+  JSON.stringify({ code: t57Nonzero?.code ?? null, status: t57Nonzero?.status ?? null }))
+
+// F. Config invalid values fall back to workspace (and a type-confused value is ignored).
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'bogus' } })
+const t57CfgBogus = (await call('/plugins/dsh-code-editor/config')).json?.trashMode
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 42 } })
+const t57CfgNumber = (await call('/plugins/dsh-code-editor/config')).json?.trashMode
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: null } })
+const t57CfgNull = (await call('/plugins/dsh-code-editor/config')).json?.trashMode
+check('tester 0.18.3: bogus, numeric and null trashMode values all fall back to workspace',
+  t57CfgBogus === 'workspace' && t57CfgNumber === 'workspace' && t57CfgNull === 'workspace',
+  JSON.stringify({ bogus: t57CfgBogus, number: t57CfgNumber, null: t57CfgNull }))
+
+// G. Real Windows system-bin delete: file through config mode, directory through explicit override.
+if (process.platform === 'win32') {
+  const t57SystemRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t57os-'))
+  const t57File = 'dsh-ce-t57-osfile.txt'
+  const t57Dir = 'dsh-ce-t57-osdir'
+  writeFileSync(join(t57SystemRoot, t57File), 'os file\n')
+  mkdirSync(join(t57SystemRoot, t57Dir))
+  writeFileSync(join(t57SystemRoot, t57Dir, 'inside.txt'), 'inside\n')
+  await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+  const t57OsFile = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t57SystemRoot, path: t57File } })
+  const t57OsFileList = await call(`/plugins/dsh-code-editor/trash?root=${encodeURIComponent(t57SystemRoot)}`)
+  await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'workspace' } })
+  const t57OsDir = await call('/plugins/dsh-code-editor/trash', {
+    method: 'POST', body: { root: t57SystemRoot, path: t57Dir, mode: 'system' },
+  })
+  check('tester 0.18.3: real Windows system bin deletes a file and a directory without touching .ce-trash',
+    t57OsFile.status === 200 && t57OsFile.json?.mode === 'system'
+    && t57OsDir.status === 200 && t57OsDir.json?.mode === 'system'
+    && !existsSync(join(t57SystemRoot, t57File)) && !existsSync(join(t57SystemRoot, t57Dir))
+    && !existsSync(join(t57SystemRoot, '.ce-trash'))
+    && (t57OsFileList.json?.entries ?? []).length === 0,
+    JSON.stringify({ file: t57OsFile.json, dir: t57OsDir.json, list: t57OsFileList.json?.entries }))
+} else {
+  check('tester 0.18.3: real Windows system-bin delete skipped on this platform', true, process.platform)
+}
+
+// H. Explicit workspace override while config says system still writes the workspace bin.
+const t57OverrideRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t57override-'))
+writeFileSync(join(t57OverrideRoot, 'override.txt'), 'override\n')
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+const t57Override = await call('/plugins/dsh-code-editor/trash', {
+  method: 'POST', body: { root: t57OverrideRoot, path: 'override.txt', mode: 'workspace' },
+})
+const t57OverrideList = await call(`/plugins/dsh-code-editor/trash?root=${encodeURIComponent(t57OverrideRoot)}`)
+check('tester 0.18.3: an explicit workspace mode overrides the persisted system config',
+  t57Override.status === 200 && t57Override.json?.mode === 'workspace'
+  && (t57OverrideList.json?.entries ?? []).some((entry) => entry.name === 'override.txt')
+  && existsSync(join(t57OverrideRoot, '.ce-trash')),
+  JSON.stringify({ mode: t57Override.json?.mode, entries: t57OverrideList.json?.entries?.length }))
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: origTrashMode } })
+
+// I. Best-effort cleanup of this run's OS recycle-bin items. The Windows shell is a
+// blocking COM call, so it runs last (after all HTTP requests) to avoid keeping a
+// Node keep-alive socket idle past the server timeout.
+if (process.platform === 'win32') {
+  const cleanupScript = [
+    '$shell = New-Object -ComObject Shell.Application',
+    '$bin = $shell.Namespace(10)',
+    'if ($bin -ne $null) {',
+    '  @($bin.Items()) | Where-Object { $_.Name -like "dsh-ce-t57-*" } | ForEach-Object { try { $_.InvokeVerb("delete") } catch {} }',
+    '}',
+  ].join('; ')
+  let cleanupOk = true
+  try {
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cleanupScript], {
+      env: { ...process.env }, encoding: 'utf8', windowsHide: true,
+    })
+  } catch { cleanupOk = false }
+  check('tester 0.18.3: this run\'s items were cleaned from the OS recycle bin (unique name prefix)',
+    cleanupOk, String(cleanupOk))
+}
 
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))

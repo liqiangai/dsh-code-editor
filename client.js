@@ -427,11 +427,22 @@ window.__ModuleLoader__.load({
       'trash.purge': '彻底删除',
       'trash.clear': '清空回收站',
       'trash.purgeConfirm': '彻底删除「{name}」？此操作不可恢复。',
-      'trash.clearConfirm': '清空回收站？所有条目将被永久删除，不可恢复。',
+      'trash.clearConfirm': '清空回收站将永久删除 {count} 项，不可恢复。',
       'trash.restoreConflict': '恢复失败：原路径已存在',
       'trash.restored': '已恢复',
       'trash.purged': '已彻底删除',
       'trash.trashed': '已移到回收站',
+      'trash.trashedSystem': '已移到系统回收站，请到系统回收站恢复',
+      'trash.undo': '撤销',
+      'trash.undoDone': '已恢复',
+      'trash.undoConflict': '恢复失败：原路径已存在，未覆盖',
+      'trash.mode': '回收站位置',
+      'trash.modeWorkspace': '工作区回收站',
+      'trash.modeSystem': '系统回收站',
+      'trash.modeWorkspaceOn': '已切换到工作区回收站',
+      'trash.modeSystemOn': '已切换到系统回收站',
+      'trash.systemEmpty': '系统回收站模式：删除的文件会进入操作系统回收站，本面板无法列出或恢复。',
+      'tree.deleteConfirmSystem': '将「{path}」移到系统回收站？',
       'error.root-protected': '不能对工作区根目录执行此操作',
       'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
       'tree.menuLabel': '文件树操作',
@@ -805,11 +816,22 @@ window.__ModuleLoader__.load({
       'trash.purge': 'Delete permanently',
       'trash.clear': 'Empty recycle bin',
       'trash.purgeConfirm': 'Permanently delete "{name}"? This cannot be undone.',
-      'trash.clearConfirm': 'Empty the recycle bin? Every entry is permanently deleted.',
+      'trash.clearConfirm': 'Empty the recycle bin? This permanently deletes {count} item(s) and cannot be undone.',
       'trash.restoreConflict': 'Restore failed: the original path already exists',
       'trash.restored': 'Restored',
       'trash.purged': 'Permanently deleted',
       'trash.trashed': 'Moved to the recycle bin',
+      'trash.trashedSystem': 'Moved to the system recycle bin; restore it from there',
+      'trash.undo': 'Undo',
+      'trash.undoDone': 'Restored',
+      'trash.undoConflict': 'Restore failed: the original path already exists',
+      'trash.mode': 'Recycle bin location',
+      'trash.modeWorkspace': 'Workspace bin',
+      'trash.modeSystem': 'System bin',
+      'trash.modeWorkspaceOn': 'Switched to the workspace recycle bin',
+      'trash.modeSystemOn': 'Switched to the system recycle bin',
+      'trash.systemEmpty': 'System bin mode: deleted files go to the operating system recycle bin, which this panel cannot list or restore.',
+      'tree.deleteConfirmSystem': 'Move "{path}" to the system recycle bin?',
       'error.root-protected': 'The workspace root cannot be modified',
       'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
       'tree.menuLabel': 'File tree actions',
@@ -2064,7 +2086,14 @@ window.__ModuleLoader__.load({
 .dsh-ce-full{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dsw-alias-label-secondary);font-size:12.5px;padding:24px;text-align:center}
 .dsh-ce-status{display:flex;align-items:center;gap:12px;padding:3px 10px;flex:none;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;white-space:nowrap}
 .dsh-ce-status-spacer{flex:1}
-.dsh-ce-toast{position:absolute;right:10px;bottom:26px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 10px;font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:260px}
+.dsh-ce-toast{position:absolute;right:10px;bottom:26px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 10px;font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:280px;display:flex;align-items:center;gap:8px}
+.dsh-ce-toast-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-toast-action{flex:none;border:none;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:11.5px;font-weight:600;padding:0 2px;cursor:pointer;text-decoration:underline}
+.dsh-ce-toast-action:hover{color:var(--dsw-alias-label-primary)}
+.dsh-ce-trash-mode{display:flex;align-items:center;gap:2px;flex:none}
+.dsh-ce-trash-mode .dsh-ce-btn{font-size:10.5px;height:20px;padding:0 6px;border:1px solid transparent;border-radius:3px;color:var(--dsw-alias-label-secondary)}
+.dsh-ce-trash-mode .dsh-ce-btn[aria-pressed='true']{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-trash-system-empty{line-height:1.5;max-width:340px;margin:0 auto}
 .dsh-ce-quick{position:absolute;left:12px;right:12px;top:8px;z-index:5;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.22);overflow:hidden}
 .dsh-ce-quick-input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 10px;outline:none}
 .dsh-ce-quick-list{max-height:230px;overflow:auto;margin:0;padding:2px 0;list-style:none}
@@ -2651,7 +2680,7 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash, onNewFile, onNewFolder, collapseToken, sideWidth }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash, onNewFile, onNewFolder, collapseToken, sideWidth, trashMode = 'workspace', onTrashed }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
@@ -2908,11 +2937,16 @@ window.__ModuleLoader__.load({
 
       const deleteEntry = useCallback(async (entryPath) => {
         const confirmed = typeof askConfirm === 'function'
-          ? await askConfirm({ title: t('tree.delete'), message: t('tree.deleteConfirm', { path: entryPath }) })
+          ? await askConfirm({
+            title: t('tree.delete'),
+            message: trashMode === 'system'
+              ? t('tree.deleteConfirmSystem', { path: entryPath })
+              : t('tree.deleteConfirm', { path: entryPath }),
+          })
           : false
         if (confirmed !== true) return
         try {
-          await callApi('trash', { method: 'POST', body: { root, path: entryPath } })
+          const payload = await callApi('trash', { method: 'POST', body: { root, path: entryPath } })
           setLevels((current) => {
             const nextLevels = { ...current }
             for (const key of Object.keys(nextLevels)) {
@@ -2930,12 +2964,13 @@ window.__ModuleLoader__.load({
           })
           await refreshLevels([dirName(entryPath)])
           if (typeof onDeleted === 'function') onDeleted(entryPath)
+          if (typeof onTrashed === 'function') onTrashed(entryPath, payload)
           setOpError('')
         } catch (apiError) {
           if (apiError?.code === 'conflict') reportOperationError(apiError)
           else reportOperationError(apiError)
         }
-      }, [askConfirm, onDeleted, refreshLevels, reportOperationError, root])
+      }, [askConfirm, onDeleted, onTrashed, refreshLevels, reportOperationError, root, trashMode])
 
       const openTreeMenu = useCallback((event, entry) => {
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
@@ -3247,7 +3282,7 @@ window.__ModuleLoader__.load({
       return {}
     }
 
-    function TrashPanel({ root, askConfirm, onToast, onClose, onChanged }) {
+    function TrashPanel({ root, askConfirm, onToast, onClose, onChanged, trashMode = 'workspace', onModeChange, refreshToken = 0 }) {
       const [state, setState] = useState({ loading: true, error: null, entries: [] })
       const [busy, setBusy] = useState('')
       const aliveRef = useRef(true)
@@ -3268,7 +3303,7 @@ window.__ModuleLoader__.load({
         aliveRef.current = true
         void load()
         return () => { aliveRef.current = false }
-      }, [load])
+      }, [load, refreshToken])
 
       useEffect(() => {
         const onKeyDown = (event) => {
@@ -3318,7 +3353,7 @@ window.__ModuleLoader__.load({
       }
       const clearAll = async () => {
         const confirmed = typeof askConfirm === 'function'
-          ? await askConfirm({ title: t('trash.clear'), message: t('trash.clearConfirm') })
+          ? await askConfirm({ title: t('trash.clear'), message: t('trash.clearConfirm', { count: state.entries.length }) })
           : false
         if (confirmed !== true) return
         await run('clear', () => callApi('trash/purge', { method: 'POST', body: { root } }), t('trash.purged'))
@@ -3335,7 +3370,8 @@ window.__ModuleLoader__.load({
       )
 
       let body
-      if (state.loading && state.entries.length === 0) body = h('div', { className: 'dsh-ce-trash-empty' }, t('panel.loading'))
+      if (trashMode === 'system') body = h('div', { className: 'dsh-ce-trash-empty dsh-ce-trash-system-empty', role: 'status' }, t('trash.systemEmpty'))
+      else if (state.loading && state.entries.length === 0) body = h('div', { className: 'dsh-ce-trash-empty' }, t('panel.loading'))
       else if (state.error !== null) body = h('div', { className: 'dsh-ce-git-bad', role: 'status' }, errorText(state.error?.code, state.error?.message))
       else if (state.entries.length === 0) body = h('div', { className: 'dsh-ce-trash-empty' }, t('trash.empty'))
       else body = h('div', { className: 'dsh-ce-trash-body', role: 'list' }, ...state.entries.map(entryRow))
@@ -3344,12 +3380,28 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-ce-trash-head' },
           h('span', { className: 'dsh-ce-git-title' }, t('trash.title')),
           h('span', { className: 'dsh-ce-output-spacer' }),
+          h('div', { className: 'dsh-ce-trash-mode', role: 'group', 'aria-label': t('trash.mode') },
+            h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-trash-mode-workspace',
+              'aria-pressed': trashMode !== 'system',
+              disabled: busy !== '',
+              onClick: () => { if (typeof onModeChange === 'function') onModeChange('workspace') },
+            }, t('trash.modeWorkspace')),
+            h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-trash-mode-system',
+              'aria-pressed': trashMode === 'system',
+              disabled: busy !== '',
+              onClick: () => { if (typeof onModeChange === 'function') onModeChange('system') },
+            }, t('trash.modeSystem')),
+          ),
           h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-refresh', disabled: busy !== '', onClick: () => void load() }, t('git.refresh')),
           h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onClose }, t('diff.close')),
         ),
         body,
         h('div', { className: 'dsh-ce-trash-foot' },
-          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-clear', disabled: busy !== '' || state.entries.length === 0, onClick: () => void clearAll() }, t('trash.clear')),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-trash-clear', disabled: busy !== '' || trashMode === 'system' || state.entries.length === 0, onClick: () => void clearAll() }, t('trash.clear')),
         ),
       )
     }
@@ -4431,6 +4483,8 @@ window.__ModuleLoader__.load({
       const [outlineOpen, setOutlineOpen] = useState(false)
       const [outline, setOutline] = useState({ path: '', loading: false, symbols: [], error: null })
       const [formatOnSave, setFormatOnSave] = useState(false)
+      const [trashMode, setTrashMode] = useState('workspace')
+      const [trashToken, setTrashToken] = useState(0)
       const [pendingJump, setPendingJump] = useState(null)
       const [findOpen, setFindOpen] = useState(false)
       const [findQuery, setFindQuery] = useState('')
@@ -4673,11 +4727,30 @@ window.__ModuleLoader__.load({
 
       // Tab context menu: the same actions a VS Code tab offers, minus sharing.
       const flashTimer = useRef(0)
-      const flash = useCallback((message) => {
-        setToast(message)
+      const [toastAction, setToastAction] = useState(null)
+      const flash = useCallback((message, options = {}) => {
+        const action = typeof options?.onAction === 'function' && typeof options?.actionLabel === 'string'
+          ? { label: options.actionLabel, run: options.onAction }
+          : null
+        setToast(message ?? '')
+        setToastAction(action)
         window.clearTimeout(flashTimer.current)
-        flashTimer.current = window.setTimeout(() => setToast(''), 2400)
+        const ms = Number(options?.ms) > 0 ? Number(options.ms) : (action === null ? 2400 : 6000)
+        flashTimer.current = window.setTimeout(() => {
+          setToast('')
+          setToastAction(null)
+        }, ms)
       }, [])
+      const dismissToast = useCallback(() => {
+        window.clearTimeout(flashTimer.current)
+        setToast('')
+        setToastAction(null)
+      }, [])
+      const runToastAction = useCallback(() => {
+        const action = toastAction
+        dismissToast()
+        if (action !== null) action.run()
+      }, [dismissToast, toastAction])
 
       const [tabMenu, setTabMenu] = useState(null)
       const [selection, setSelection] = useState({ start: 0, end: 0 })
@@ -6218,6 +6291,7 @@ window.__ModuleLoader__.load({
           if (!alive) return
           if (typeof config?.followChanges === 'boolean') setFollow(config.followChanges)
           if (typeof config?.formatOnSave === 'boolean') setFormatOnSave(config.formatOnSave)
+          if (config?.trashMode === 'system' || config?.trashMode === 'workspace') setTrashMode(config.trashMode)
         }).catch(() => {})
         return () => { alive = false }
       }, [])
@@ -6235,6 +6309,44 @@ window.__ModuleLoader__.load({
         void callApi('config', { method: 'POST', body: { formatOnSave: next } }).catch(() => {})
         flash(next ? t('format.onSaveOn') : t('format.onSaveOff'))
       }, [flash, formatOnSave])
+
+      const changeTrashMode = useCallback(async (nextMode) => {
+        const mode = nextMode === 'system' ? 'system' : 'workspace'
+        setTrashMode(mode)
+        try {
+          await callApi('config', { method: 'POST', body: { trashMode: mode } })
+          flash(mode === 'system' ? t('trash.modeSystemOn') : t('trash.modeWorkspaceOn'))
+        } catch (error) {
+          flash(errorText(error?.code, error?.message))
+        }
+      }, [flash])
+
+      const undoTrash = useCallback(async (id) => {
+        try {
+          await callApi('trash/restore', { method: 'POST', body: { root, id } })
+          flash(t('trash.undoDone'))
+          setReloadToken((token) => token + 1)
+          setTrashToken((token) => token + 1)
+        } catch (error) {
+          flash(error?.code === 'conflict' || error?.code === 'not-found'
+            ? t('trash.undoConflict')
+            : errorText(error?.code, error?.message))
+          setTrashToken((token) => token + 1)
+        }
+      }, [flash, root])
+
+      const handleTrashed = useCallback((entryPath, payload) => {
+        setTrashToken((token) => token + 1)
+        if (payload?.mode === 'system' || trashMode === 'system') {
+          flash(t('trash.trashedSystem'))
+          return
+        }
+        flash(t('trash.trashed'), {
+          actionLabel: t('trash.undo'),
+          ms: 6000,
+          onAction: () => { if (payload?.id !== undefined) void undoTrash(payload.id) },
+        })
+      }, [flash, trashMode, undoTrash])
 
       const updateCursor = useCallback((nextText) => {
         const area = textareaRef.current
@@ -6772,6 +6884,8 @@ window.__ModuleLoader__.load({
                 onNewFile: () => void createFile(),
                 onNewFolder: () => void createFolder(),
                 collapseToken,
+                trashMode,
+                onTrashed: handleTrashed,
               }),
               h('div', {
                 className: 'dsh-ce-splitter',
@@ -7165,6 +7279,9 @@ window.__ModuleLoader__.load({
                 onToast: (message) => flash(message),
                 onClose: () => setTrashOpen(false),
                 onChanged: () => setReloadToken((token) => token + 1),
+                trashMode,
+                onModeChange: (mode) => void changeTrashMode(mode),
+                refreshToken: trashToken,
               }) : null,
               commandOpen ? h(CommandPalette, {
                 commands,
@@ -7173,7 +7290,15 @@ window.__ModuleLoader__.load({
                 onClose: () => setCommandOpen(false),
               }) : null,
               toast !== ''
-                ? h('div', { className: 'dsh-ce-toast', role: 'status' }, toast)
+                ? h('div', { className: 'dsh-ce-toast', role: 'status' },
+                  h('span', { className: 'dsh-ce-toast-text' }, toast),
+                  toastAction !== null
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dsh-ce-toast-action',
+                      onClick: runToastAction,
+                    }, toastAction.label)
+                    : null)
                 : status.kind === 'error' || status.kind === 'stale'
                   ? h('div', { className: 'dsh-ce-toast', role: 'status' }, status.message)
                   : status.kind === 'saved'
