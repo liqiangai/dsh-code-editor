@@ -69,7 +69,8 @@ const widths = widthArg.split(',')
   .map((value) => Number.parseInt(value.trim(), 10))
   .filter((value) => Number.isFinite(value) && value >= 280 && value <= 720)
 if (widths.length === 0) fail(`invalid --widths value: ${widthArg}`)
-const VARIANT_CASES = [{ name: 'long', width: 320 }, { name: 'tabs8', width: 360 }]
+const VARIANT_CASES = [{ name: 'long', width: 320 }, { name: 'tabs8', width: 360 },
+  ...(label === 'splitter' ? [{ name: 'scroll', width: 380 }] : [])]
 
 if (hasFlag('help')) {
   console.log(`usage: node scripts/preview-ui.mjs [--label <name>] [--worktree | --rev <ref>] [--strict] [--no-shots] [--chrome <path>]
@@ -197,6 +198,10 @@ body{background:#e8ebef;color:#1f2328;font-family:"Segoe UI","Microsoft YaHei",s
 .preview-treehead .preview-tree-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--dsw-alias-label-primary)}
 .preview-side{width:100%!important;border:1px solid var(--dsw-alias-border-l1);border-radius:3px}
 .preview-side .dsh-ce-tree-scroll{max-height:240px}
+.preview-body{display:flex;align-items:stretch;min-height:240px;border:1px solid var(--dsw-alias-border-l1);border-radius:3px;overflow:hidden}
+.preview-split-side{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.preview-split-side .dsh-ce-tree-scroll{max-height:240px}
+.preview-split-main{flex:1;min-width:0;background:var(--dsw-alias-bg-base);padding:6px 8px;font:11px/1.5 var(--ce-mono);color:var(--dsw-alias-label-secondary);overflow:hidden}
 .preview-menu-wrap{display:flex;justify-content:flex-start}
 .preview-menu-wrap .dsh-ce-menu{position:static!important;left:auto!important;top:auto!important;margin:0}
 .preview-panel{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;margin:0 auto!important;max-height:none!important;overflow:visible!important}
@@ -333,6 +338,27 @@ const treeRows = `
   </div>
 </div>`
 
+const splitterRows = Array.from({ length: 24 }, (_, index) => (
+  treeRow(`sample_file_${String(index + 1).padStart(2, '0')}.py`, index % 4 === 0 ? 0 : 1)
+)).join('')
+
+const splitterDemo = `
+<div class="dsh-ce-body preview-body" data-metric="split-body">
+  <div class="dsh-ce-side preview-split-side" data-metric="split-side" style="width:240px">
+    ${treeHead}
+    <div class="dsh-ce-tree-scroll" data-metric="split-scroll">
+      ${splitterRows}
+    </div>
+  </div>
+  <div class="dsh-ce-splitter" role="separator" aria-orientation="vertical" aria-label="调整文件树宽度"
+       aria-valuemin="160" aria-valuemax="560" aria-valuenow="240" tabindex="0"
+       title="拖动调整宽度，双击复位" data-metric="splitter"></div>
+  <div class="dsh-ce-main preview-split-main" data-metric="split-main">
+    <div>def main():</div>
+    <div>&nbsp;&nbsp;&nbsp;&nbsp;return 42</div>
+  </div>
+</div>`
+
 const menuRow = (text, shortcut) => `
   <li role="none"><button type="button" class="dsh-ce-menu-row" role="menuitem"><span>${esc(text)}</span>${shortcut ? `<span class="dsh-ce-menu-shortcut">${esc(shortcut)}</span>` : ''}</button></li>`
 
@@ -397,6 +423,7 @@ function frame(width) {
     ${section('标签栏 + 右侧动作', tabBar)}
     ${section('资源管理器树头', treeHead)}
     ${section('树行（6 行，含长中文名）', treeRows)}
+    ${section('分隔条 + 树滚动（240px 演示）', splitterDemo)}
     ${section('上下文菜单', menu)}
     ${section('Git 浮层头', gitPanelHead)}
     ${section('搜索浮层头', searchHead)}
@@ -449,6 +476,12 @@ const measureScript = `
       }
     }
   }
+  if (variant === 'scroll') {
+    for (const frame of document.querySelectorAll('.frame')) {
+      const scroll = frame.querySelector('[data-metric="split-scroll"]')
+      if (scroll) scroll.scrollTop = scroll.scrollHeight
+    }
+  }
   const round = (value) => Math.round(value * 100) / 100
   const frames = []
   for (const frame of document.querySelectorAll('.frame')) {
@@ -493,6 +526,29 @@ const measureScript = `
       focusable: svg.getAttribute('focusable'),
       className: svg.getAttribute('class'),
     }))
+    const splitterElement = frame.querySelector('[data-metric="splitter"]')
+    const splitSideElement = frame.querySelector('[data-metric="split-side"]')
+    const splitScrollElement = frame.querySelector('[data-metric="split-scroll"]')
+    const simpleRect = (element) => {
+      if (element === null) return null
+      const rect = element.getBoundingClientRect()
+      return {
+        x: round(rect.left - frameRect.left),
+        width: round(rect.width),
+        right: round(rect.right - frameRect.left),
+        height: round(rect.height),
+      }
+    }
+    const splitter = splitterElement === null ? null : {
+      display: getComputedStyle(splitterElement).display,
+      width: getComputedStyle(splitterElement).width,
+      rect: simpleRect(splitterElement),
+    }
+    const splitScroll = splitScrollElement === null ? null : {
+      clientHeight: splitScrollElement.clientHeight,
+      scrollHeight: splitScrollElement.scrollHeight,
+      scrollTop: splitScrollElement.scrollTop,
+    }
     const rectItem = (key, selector) => item(key, selector)
     frames.push({
       width: frame.dataset.width,
@@ -517,6 +573,9 @@ const measureScript = `
         whiteSpace: getComputedStyle(element).whiteSpace,
         fontSize: getComputedStyle(element).fontSize,
       })),
+      splitter,
+      splitTreeWidth: splitSideElement === null ? null : splitSideElement.clientWidth,
+      splitScroll,
       items: [
         rectItem('rootbar', '[data-metric="rootbar"]'),
         rectItem('nav', '[data-metric="nav"]'),
@@ -721,7 +780,39 @@ async function collectCdpMetrics() {
     for (const variant of VARIANT_CASES) {
       variantFrames[`${variant.name}@${variant.width}`] = await measureOne(variant.width, variant.name)
     }
-    return { widths: widthFrames, variants: variantFrames }
+    // Wheel-scroll evidence for the tree list (users may mistake a scrollbar for the
+    // splitter, so prove the real scrollbar path reaches the bottom).
+    let scrollEvidence = null
+    if (label === 'splitter') {
+      await measureOne(380, null)
+      const selector = '.frame[data-width="380"] [data-metric="split-scroll"]'
+      const geometry = await cdp.send('Runtime.evaluate', {
+        expression: `(function(){const el=document.querySelector('${selector}');if(!el)return null;const r=el.getBoundingClientRect();`
+          + 'return {x:r.left+r.width/2,y:r.top+r.height/2,clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,scrollTop:el.scrollTop,'
+          + "rows:document.querySelectorAll('.frame[data-width=\"380\"] [data-metric=\"split-side\"] .dsh-ce-node').length};})()",
+        returnByValue: true,
+      }, sessionId)
+      const geo = geometry?.result?.value
+      if (geo !== null && geo !== undefined) {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseWheel', x: Math.round(geo.x), y: Math.round(geo.y), deltaX: 0, deltaY: 900,
+        }, sessionId)
+        await delay(350)
+        const afterWheel = await cdp.send('Runtime.evaluate', {
+          expression: `document.querySelector('${selector}').scrollTop`, returnByValue: true,
+        }, sessionId)
+        await cdp.send('Runtime.evaluate', {
+          expression: `(function(){const el=document.querySelector('${selector}');el.scrollTop=el.scrollHeight;return el.scrollTop;})()`,
+          returnByValue: true,
+        }, sessionId)
+        await delay(150)
+        const bottom = await cdp.send('Runtime.evaluate', {
+          expression: `document.querySelector('${selector}').scrollTop`, returnByValue: true,
+        }, sessionId)
+        scrollEvidence = { ...geo, afterWheel: afterWheel?.result?.value ?? null, bottom: bottom?.result?.value ?? null }
+      }
+    }
+    return { widths: widthFrames, variants: variantFrames, scrollEvidence }
   } finally {
     cdp.send('Browser.close').catch(() => {})
     socket.close()
@@ -760,7 +851,7 @@ try {
   chromeVersion = String(version.stdout ?? '').trim() || 'unknown'
 } catch { /* ignore */ }
 
-const measurements = { widths: {}, variants: {} }
+const measurements = { widths: {}, variants: {}, scrollEvidence: null }
 const shotFiles = {}
 let metricMode = 'cdp'
 try {
@@ -768,6 +859,7 @@ try {
     const collected = await collectCdpMetrics()
     measurements.widths = collected.widths
     measurements.variants = collected.variants
+    measurements.scrollEvidence = collected.scrollEvidence ?? null
   } catch (error) {
     metricMode = 'dump-dom-fallback'
     console.warn(`preview-ui: CDP metrics failed (${error.message}); falling back to --dump-dom`)
@@ -914,6 +1006,24 @@ for (const width of widths) {
     assert(`${label} action buttons use the 26px default`, frame.narrow.actionWidth === '26px',
       `actionWidth=${frame.narrow.actionWidth}`)
   }
+  // Splitter / tree-width contract (the splitter demo mirrors the real DOM).
+  if (frame.splitter === null) {
+    assert(`${label} splitter demo is rendered`, false, 'missing splitter')
+  } else if (width <= 360) {
+    assert(`${label} splitter is hidden and the tree is pinned to 112px`, frame.splitter.display === 'none'
+      && frame.splitTreeWidth === 112,
+      JSON.stringify({ display: frame.splitter.display, splitTreeWidth: frame.splitTreeWidth }))
+  } else {
+    assert(`${label} splitter is a 5px vertical handle inside the frame`,
+      frame.splitter.display !== 'none' && frame.splitter.width === '5px'
+      && frame.splitter.rect !== null && frame.splitter.rect.right <= width + 0.5,
+      JSON.stringify({ display: frame.splitter.display, width: frame.splitter.width, rect: frame.splitter.rect }))
+    assert(`${label} splitter demo keeps the 240px saved tree width`, frame.splitTreeWidth === 240,
+      `splitTreeWidth=${frame.splitTreeWidth}`)
+  }
+  assert(`${label} tree list is taller than its viewport (scrollbar path exists)`,
+    frame.splitScroll === null ? false : frame.splitScroll.scrollHeight > frame.splitScroll.clientHeight,
+    JSON.stringify(frame.splitScroll))
 }
 
 for (const [key, frame] of Object.entries(measurements.variants)) {
@@ -939,6 +1049,20 @@ for (const [key, frame] of Object.entries(measurements.variants)) {
       actions !== undefined && actions.missing !== true && actions.rect.right <= frame.width + 0.5,
       actions === undefined ? 'missing' : `actions rect=${JSON.stringify(actions.rect)}`)
   }
+  if (key.startsWith('scroll@')) {
+    assert(`${frame.width}px the scrolled tree strip is at the bottom of its scroll range`,
+      frame.splitScroll !== null && frame.splitScroll.scrollTop > 0
+      && frame.splitScroll.scrollTop >= frame.splitScroll.scrollHeight - frame.splitScroll.clientHeight - 1,
+      JSON.stringify(frame.splitScroll))
+  }
+}
+if (measurements.scrollEvidence !== null) {
+  const evidence = measurements.scrollEvidence
+  assert('splitter: a real wheel event scrolls the tree list and the scrollbar reaches its bottom',
+    evidence.rows >= 20 && evidence.scrollHeight > evidence.clientHeight
+    && Number(evidence.afterWheel) > 0
+    && Number(evidence.bottom) >= evidence.scrollHeight - evidence.clientHeight - 1,
+    JSON.stringify(evidence))
 }
 
 function formatItem(item) {
@@ -961,6 +1085,8 @@ function formatFrame(frame) {
       + ` aria-hidden=${frame.icons.every((icon) => icon.ariaHidden === 'true')}`
       + ` rootbarVisibleText=${JSON.stringify(frame.rootbarVisibleText)}`
       + ` narrow=${JSON.stringify(frame.narrow)}`,
+    `  splitter: ${frame.splitter === null ? 'missing' : JSON.stringify(frame.splitter)}`
+      + ` splitTreeWidth=${frame.splitTreeWidth} splitScroll=${JSON.stringify(frame.splitScroll)}`,
   ]
   for (const item of frame.items) lines.push(`  ${formatItem(item)}`)
   return lines

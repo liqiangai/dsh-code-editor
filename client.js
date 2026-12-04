@@ -191,6 +191,8 @@ window.__ModuleLoader__.load({
       'panel.copyPath': '复制路径',
       'panel.resetToSession': '重置为会话目录',
       'panel.actionsMenu': '更多操作',
+      'splitter.label': '调整文件树宽度',
+      'splitter.hint': '拖动调整宽度，双击复位',
       'panel.collapseAll': '折叠全部',
       'panel.treeTitle': '资源管理器',
       'panel.rootPlaceholder': '输入绝对路径',
@@ -567,6 +569,8 @@ window.__ModuleLoader__.load({
       'panel.copyPath': 'Copy path',
       'panel.resetToSession': 'Reset to session folder',
       'panel.actionsMenu': 'More actions',
+      'splitter.label': 'Resize file tree',
+      'splitter.hint': 'Drag to resize, double-click to reset',
       'panel.collapseAll': 'Collapse all',
       'panel.treeTitle': 'Explorer',
       'panel.rootPlaceholder': 'Absolute path',
@@ -2023,7 +2027,7 @@ window.__ModuleLoader__.load({
 .dsh-ce-btn:disabled{opacity:.5;cursor:default}
 .dsh-ce-btn-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 .dsh-ce-body{display:flex;flex:1;min-height:0}
-.dsh-ce-side{width:216px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--dsw-alias-border-l1);min-height:0}
+.dsh-ce-side{width:216px;flex:none;display:flex;flex-direction:column;min-height:0}
 .dsh-ce-tree-scroll{flex:1;min-height:0;overflow:auto;padding:4px 0}
 .dsh-ce-node{display:flex;align-items:center;gap:4px;padding:2px 6px;cursor:pointer;border-radius:4px;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-ce-node:hover{background:var(--dsw-alias-bg-layer-2)}
@@ -2472,6 +2476,15 @@ window.__ModuleLoader__.load({
 .dsh-ce-search-count{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-search-body,.dsh-ce-git-body,.dsh-ce-trash-body{padding:0 0 6px}
 .dsh-ce-git-empty,.dsh-ce-trash-empty,.dsh-ce-search-hint{display:flex;align-items:center;justify-content:center;min-height:64px;padding:12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}
+.dsh-ce-splitter{position:relative;z-index:6;flex:none;width:5px;cursor:col-resize;touch-action:none;background:transparent;user-select:none}
+.dsh-ce-splitter::before{content:'';position:absolute;top:0;bottom:0;left:2px;width:1px;background:var(--dsw-alias-border-l1)}
+.dsh-ce-splitter:hover::before,.dsh-ce-splitter:focus-visible::before,.dsh-ce-splitter[data-dragging='true']::before{left:1.5px;width:2px;background:var(--dsw-alias-brand-primary)}
+.dsh-ce-splitter:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ce-splitter[data-dragging='true']{cursor:col-resize}
+@media (max-width:360px){
+  .dsh-ce-side{width:112px!important}
+  .dsh-ce-splitter{display:none}
+}
 @media (max-width:360px){
   .dsh-ce-side{width:112px}
   .dsh-ce-head.dsh-ce-rootbar{gap:4px;padding:6px 6px}
@@ -2638,7 +2651,7 @@ window.__ModuleLoader__.load({
     /* Tree                                                                */
     /* ------------------------------------------------------------------ */
 
-    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash, onNewFile, onNewFolder, collapseToken }) {
+    function TreePane({ root, activePath, onOpen, onRenamed, onDeleted, onOperationError, askText, askConfirm, reloadToken, revealToken, onReveal, onCopyPath, onMenuOpenChange, treeMenuCloseRef, beforeMenuOpen, onOpenTrash, onNewFile, onNewFolder, collapseToken, sideWidth }) {
       const [levels, setLevels] = useState({})
       const [expanded, setExpanded] = useState(() => new Set(['']))
       const [error, setError] = useState(null)
@@ -3035,7 +3048,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.treeTitle') },
+      return h('div', { className: 'dsh-ce-side', role: 'tree', 'aria-label': t('panel.treeTitle'), style: { width: typeof sideWidth === 'number' ? sideWidth : undefined } },
         h('div', { className: 'dsh-ce-tree-head' },
           h('span', { className: 'dsh-ce-tree-title', title: t('panel.treeTitle') }, t('panel.treeTitle')),
           h('button', {
@@ -4679,6 +4692,88 @@ window.__ModuleLoader__.load({
       const [collapseToken, setCollapseToken] = useState(0)
       const rootMoreRef = useRef(null)
       const actionMoreRef = useRef(null)
+
+      // Splitter: drag/keyboard resizable tree width, persisted per profile.
+      const SIDE_MIN_WIDTH = 160
+      const SIDE_MAX_WIDTH = 560
+      const SIDE_DEFAULT_WIDTH = 240
+      const SIDE_STORAGE_KEY = 'dsh-code-editor:side-width'
+      const readStoredSideWidth = () => {
+        try {
+          const raw = window.localStorage.getItem(SIDE_STORAGE_KEY)
+          const value = Number(raw)
+          if (Number.isFinite(value) && value >= SIDE_MIN_WIDTH && value <= SIDE_MAX_WIDTH) return Math.round(value)
+        } catch {}
+        return SIDE_DEFAULT_WIDTH
+      }
+      const [sideWidth, setSideWidth] = useState(readStoredSideWidth)
+      const [sideDragging, setSideDragging] = useState(false)
+      const bodyRef = useRef(null)
+      const sideDragRef = useRef(null)
+      const sideMaxWidth = useCallback(() => {
+        const container = bodyRef.current?.clientWidth || window.innerWidth || 900
+        return Math.max(SIDE_MIN_WIDTH, Math.min(SIDE_MAX_WIDTH, Math.floor(container * 0.6)))
+      }, [])
+      const applySideWidth = useCallback((next) => {
+        setSideWidth((current) => {
+          const raw = typeof next === 'function' ? next(current) : next
+          const clamped = Math.max(SIDE_MIN_WIDTH, Math.min(sideMaxWidth(), Math.round(Number(raw) || SIDE_DEFAULT_WIDTH)))
+          try { window.localStorage.setItem(SIDE_STORAGE_KEY, String(clamped)) } catch {}
+          return clamped
+        })
+      }, [sideMaxWidth])
+      useEffect(() => {
+        const onResize = () => applySideWidth((current) => current)
+        window.addEventListener('resize', onResize)
+        return () => window.removeEventListener('resize', onResize)
+      }, [applySideWidth])
+      const beginSideDrag = useCallback((event) => {
+        if (event?.button !== undefined && event.button !== 0) return
+        event?.preventDefault?.()
+        event?.stopPropagation?.()
+        sideDragRef.current = { startX: Number(event?.clientX) || 0, startWidth: sideWidth }
+        setSideDragging(true)
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId) } catch {}
+        try {
+          if (document.body?.style) {
+            document.body.style.userSelect = 'none'
+            document.body.style.cursor = 'col-resize'
+          }
+        } catch {}
+      }, [sideWidth])
+      const moveSideDrag = useCallback((event) => {
+        const drag = sideDragRef.current
+        if (drag === null) return
+        event?.preventDefault?.()
+        const delta = (Number(event?.clientX) || 0) - drag.startX
+        applySideWidth(drag.startWidth + delta)
+      }, [applySideWidth])
+      const endSideDrag = useCallback((event) => {
+        if (sideDragRef.current === null) return
+        sideDragRef.current = null
+        setSideDragging(false)
+        try { event?.currentTarget?.releasePointerCapture?.(event.pointerId) } catch {}
+        try {
+          if (document.body?.style) {
+            document.body.style.userSelect = ''
+            document.body.style.cursor = ''
+          }
+        } catch {}
+      }, [])
+      const resetSideWidth = useCallback(() => {
+        applySideWidth(SIDE_DEFAULT_WIDTH)
+      }, [applySideWidth])
+      const handleSplitterKey = useCallback((event) => {
+        const step = event?.shiftKey === true ? 48 : 16
+        let next = null
+        if (event?.key === 'ArrowLeft') next = sideWidth - step
+        else if (event?.key === 'ArrowRight') next = sideWidth + step
+        else if (event?.key === 'Home') next = SIDE_DEFAULT_WIDTH
+        if (next === null) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        applySideWidth(next)
+      }, [applySideWidth, sideWidth])
 
       const placeMenu = useCallback((element, width = 224, height = 340) => {
         const rect = element && typeof element.getBoundingClientRect === 'function'
@@ -6652,30 +6747,51 @@ window.__ModuleLoader__.load({
             setTrashOpen(true)
           }, root === ''),
         ),
-        h('div', { className: 'dsh-ce-body' },
+        h('div', { className: 'dsh-ce-body', ref: bodyRef },
           root === ''
             ? h('div', { className: 'dsh-ce-full' }, t('panel.noRoot'))
-            : h(TreePane, {
-              root,
-              activePath: active?.path ?? '',
-              onOpen: (path) => void openPath(path, { fromTree: true }),
-              onRenamed: renameTabsForPath,
-              onDeleted: closeTabsForPath,
-              onOperationError: (message) => flash(message),
-              askText,
-              askConfirm,
-              reloadToken,
-              revealToken,
-              onReveal: (path) => void revealPath(path),
-              onCopyPath: (path) => void copyToClipboard(path, t('tree.pathLabel')),
-              onOpenTrash: () => setTrashOpen(true),
-              onMenuOpenChange: handleTreeMenuOpenChange,
-              treeMenuCloseRef,
-              beforeMenuOpen: handleTreeMenuBeforeOpen,
-              onNewFile: () => void createFile(),
-              onNewFolder: () => void createFolder(),
-              collapseToken,
-            }),
+            : h(React.Fragment, null,
+              h(TreePane, {
+                root,
+                sideWidth,
+                activePath: active?.path ?? '',
+                onOpen: (path) => void openPath(path, { fromTree: true }),
+                onRenamed: renameTabsForPath,
+                onDeleted: closeTabsForPath,
+                onOperationError: (message) => flash(message),
+                askText,
+                askConfirm,
+                reloadToken,
+                revealToken,
+                onReveal: (path) => void revealPath(path),
+                onCopyPath: (path) => void copyToClipboard(path, t('tree.pathLabel')),
+                onOpenTrash: () => setTrashOpen(true),
+                onMenuOpenChange: handleTreeMenuOpenChange,
+                treeMenuCloseRef,
+                beforeMenuOpen: handleTreeMenuBeforeOpen,
+                onNewFile: () => void createFile(),
+                onNewFolder: () => void createFolder(),
+                collapseToken,
+              }),
+              h('div', {
+                className: 'dsh-ce-splitter',
+                role: 'separator',
+                'aria-orientation': 'vertical',
+                'aria-label': t('splitter.label'),
+                'aria-valuemin': SIDE_MIN_WIDTH,
+                'aria-valuemax': sideMaxWidth(),
+                'aria-valuenow': sideWidth,
+                title: t('splitter.hint'),
+                tabIndex: 0,
+                'data-dragging': sideDragging ? 'true' : undefined,
+                onPointerDown: beginSideDrag,
+                onPointerMove: moveSideDrag,
+                onPointerUp: endSideDrag,
+                onPointerCancel: endSideDrag,
+                onDoubleClick: (event) => { event?.preventDefault?.(); resetSideWidth() },
+                onKeyDown: handleSplitterKey,
+              }),
+            ),
           h('div', { className: 'dsh-ce-main' },
             h('div', { className: 'dsh-ce-tabbar' },
               h('div', { className: 'dsh-ce-tabs', role: 'tablist' },

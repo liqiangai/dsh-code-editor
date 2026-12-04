@@ -8020,8 +8020,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 373 keys each',
-  rev51Zh.length === 373 && rev51En.length === 373
+check('tester 0.18.1: zh/en dictionaries stay in sync at 375 keys each',
+  rev51Zh.length === 375 && rev51En.length === 375
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
@@ -8222,6 +8222,315 @@ check('tester 0.18.1: tree-head refresh/collapse/new-file/new-folder icons perfo
   rev51TreeCallsAfter > rev51TreeCallsBefore
   && rev51FileDialog && rev51FolderDialog && rev51DirCreated && rev51Expanded && rev51Collapsed,
   JSON.stringify({ treeCalls: [rev51TreeCallsBefore, rev51TreeCallsAfter], fileDialog: rev51FileDialog, folderDialog: rev51FolderDialog, dirCreated: rev51DirCreated, expanded: rev51Expanded, collapsed: rev51Collapsed }))
+}
+
+/* ---- task-54: draggable tree/editor splitter ------------------------------- */
+let spTree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  spTree = await paint()
+}
+const spCss = String(find(spTree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+const spNode = () => find(spTree, (element) => classIncludes(element, 'dsh-ce-splitter'))[0]
+const spSide = () => find(spTree, (element) => classIncludes(element, 'dsh-ce-side'))[0]
+const spWidth = () => Number(spSide()?.props?.style?.width)
+const spEvent = (x, extra = {}) => ({
+  clientX: x,
+  pointerId: 7,
+  button: 0,
+  preventDefault() { this.prevented = true },
+  stopPropagation() { this.stopped = true },
+  currentTarget: { setPointerCapture() {}, releasePointerCapture() {} },
+  ...extra,
+})
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+check('splitter: default tree width is 240px with separator a11y attributes',
+  spWidth() === 240 && spNode()?.props?.role === 'separator'
+  && spNode()?.props?.['aria-orientation'] === 'vertical' && spNode()?.props?.tabIndex === 0
+  && spNode()?.props?.['aria-valuemin'] === 160 && spNode()?.props?.['aria-valuemax'] === 560
+  && spNode()?.props?.['aria-valuenow'] === 240,
+  JSON.stringify({ width: spWidth(), node: spNode()?.props ?? null }))
+const spDown = spEvent(240)
+spNode()?.props?.onPointerDown?.(spDown)
+spTree = await paint()
+check('splitter: pointerdown captures the pointer, blocks selection and does not bubble',
+  spDown.prevented === true && spDown.stopped === true
+  && spNode()?.props?.['data-dragging'] === 'true')
+const spTabsBeforeDrag = find(spTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((tab) => tab.props.title)
+const spFileCallsBeforeDrag = calls.filter((call) => call.path.endsWith('/file')).length
+spNode()?.props?.onPointerMove?.(spEvent(320))
+spTree = await paint()
+spNode()?.props?.onPointerUp?.(spEvent(320))
+spTree = await paint()
+check('splitter: dragging +80px sets a 320px inline width and persists it',
+  spWidth() === 320 && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '320'
+  && spNode()?.props?.['aria-valuenow'] === 320,
+  `${spWidth()} / ${globalThis.window.localStorage.getItem('dsh-code-editor:side-width')}`)
+check('splitter: dragging never opens a file or changes the tab set',
+  find(spTree, (element) => classIncludes(element, 'dsh-ce-tab')).map((tab) => tab.props.title).join('|') === spTabsBeforeDrag.join('|')
+  && calls.filter((call) => call.path.endsWith('/file')).length === spFileCallsBeforeDrag,
+  spTabsBeforeDrag.join('|'))
+spNode()?.props?.onPointerDown?.(spEvent(320))
+spNode()?.props?.onPointerMove?.(spEvent(-680))
+spNode()?.props?.onPointerUp?.(spEvent(-680))
+spTree = await paint()
+check('splitter: dragging beyond the left edge clamps to 160px',
+  spWidth() === 160 && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '160', String(spWidth()))
+spNode()?.props?.onPointerDown?.(spEvent(160))
+spNode()?.props?.onPointerMove?.(spEvent(5160))
+spNode()?.props?.onPointerUp?.(spEvent(5160))
+spTree = await paint()
+check('splitter: dragging past the right edge clamps to min(560, container*0.6)',
+  spWidth() === 560 && spNode()?.props?.['aria-valuemax'] === 560, String(spWidth()))
+globalThis.window.innerWidth = 700
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+check('splitter: a window resize re-clamps the stored width to 60% of the container',
+  spWidth() === 420 && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '420', String(spWidth()))
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+const spDoubleEvent = { preventDefault() {}, stopPropagation() {} }
+spNode()?.props?.onDoubleClick?.(spDoubleEvent)
+spTree = await paint()
+check('splitter: double-click resets to 240px and writes it back',
+  spWidth() === 240 && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '240', String(spWidth()))
+spNode()?.props?.onKeyDown?.({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {} })
+spTree = await paint()
+check('splitter: ArrowRight grows the tree by 16px', spWidth() === 256, String(spWidth()))
+spNode()?.props?.onKeyDown?.({ key: 'ArrowRight', shiftKey: true, preventDefault() {}, stopPropagation() {} })
+spTree = await paint()
+check('splitter: Shift+ArrowRight grows the tree by 48px', spWidth() === 304, String(spWidth()))
+spNode()?.props?.onKeyDown?.({ key: 'ArrowLeft', preventDefault() {}, stopPropagation() {} })
+spTree = await paint()
+check('splitter: ArrowLeft shrinks the tree by 16px', spWidth() === 288, String(spWidth()))
+spNode()?.props?.onKeyDown?.({ key: 'Home', preventDefault() {}, stopPropagation() {} })
+spTree = await paint()
+check('splitter: Home resets the tree to 240px', spWidth() === 240, String(spWidth()))
+check('splitter: the 360px media query hides it and pins the tree to 112px',
+  spCss.includes('@media (max-width:360px)')
+  && spCss.includes('.dsh-ce-splitter{display:none}')
+  && spCss.includes('.dsh-ce-side{width:112px!important}'))
+check('splitter: the old tree border-right is gone so the line is not doubled',
+  !spCss.includes('.dsh-ce-side{width:216px;flex:none;display:flex;flex-direction:column;border-right'))
+const spEditTab = find(spTree, (element) => classIncludes(element, 'dsh-ce-tab') && element.props.title === 'find.txt')[0]
+  ?? nodeByTitle(spTree, 'find.txt')
+spEditTab?.props?.onClick?.()
+spTree = await paint()
+const spTextarea = find(spTree, (element) => element.type === 'textarea')[0]
+check('splitter: the editor still opens a tab after resizing', spTextarea !== undefined && spTextarea.props.value !== undefined)
+const spSavesBefore = calls.filter((call) => call.path.endsWith('/file') && call.body?.text?.includes('after splitter')).length
+spTextarea?.props?.onChange?.({ target: { value: 'print("after splitter")\n' } })
+spTree = await paint()
+dispatchKey(spTree, { key: 's', ctrlKey: true, preventDefault() {} })
+spTree = await paint()
+spTree = await paint()
+check('splitter: saving still works after a resize',
+  calls.filter((call) => call.path.endsWith('/file') && call.body?.text?.includes('after splitter')).length === spSavesBefore + 1,
+  String(calls.filter((call) => call.path.endsWith('/file') && call.body?.text?.includes('after splitter')).length))
+
+/* ---- task-55: tester4 adversarial splitter checks ------------------------- */
+{
+const rv55Node = () => spNode()
+const rv55SetWidth = async (width) => {
+  spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+  spTree = await paint()
+  spNode()?.props?.onPointerDown?.(spEvent(240))
+  spTree = await paint()
+  spNode()?.props?.onPointerMove?.(spEvent(240 + (width - 240)))
+  spTree = await paint()
+  spNode()?.props?.onPointerUp?.(spEvent(240 + (width - 240)))
+  spTree = await paint()
+}
+
+// 1. A rapid burst of pointer moves without intermediate paints still lands on the final width.
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+const rv55Down = spEvent(240)
+rv55Node()?.props?.onPointerDown?.(rv55Down)
+rv55Node()?.props?.onPointerMove?.(spEvent(280))
+rv55Node()?.props?.onPointerMove?.(spEvent(320))
+rv55Node()?.props?.onPointerMove?.(spEvent(360))
+rv55Node()?.props?.onPointerUp?.(spEvent(360))
+spTree = await paint()
+check('tester 0.18.2: a rapid drag burst ends on the final width and persists it',
+  spWidth() === 360 && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '360'
+  && spNode()?.props?.['data-dragging'] === undefined,
+  JSON.stringify({ width: spWidth(), stored: globalThis.window.localStorage.getItem('dsh-code-editor:side-width') }))
+
+// 2. Dragging far outside the container clamps to the container-derived bounds.
+globalThis.window.innerWidth = 700
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+rv55Node()?.props?.onPointerDown?.(spEvent(240))
+rv55Node()?.props?.onPointerMove?.(spEvent(5000))
+spTree = await paint()
+rv55Node()?.props?.onPointerUp?.(spEvent(5000))
+spTree = await paint()
+const rv55RightClamp = spWidth()
+rv55Node()?.props?.onPointerDown?.(spEvent(240))
+rv55Node()?.props?.onPointerMove?.(spEvent(-5000))
+spTree = await paint()
+rv55Node()?.props?.onPointerUp?.(spEvent(-5000))
+spTree = await paint()
+check('tester 0.18.2: dragging outside the container clamps to 420px (60% of 700) and 160px',
+  rv55RightClamp === 420 && spWidth() === 160,
+  JSON.stringify({ right: rv55RightClamp, left: spWidth() }))
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+
+// 3. Dragging locks body selection/cursor and uses pointer capture; releasing restores both.
+const rv55Body = { style: {} }
+globalThis.document.body = rv55Body
+const rv55Captured = []
+const rv55Released = []
+const rv55CaptureTarget = {
+  setPointerCapture(id) { rv55Captured.push(id) },
+  releasePointerCapture(id) { rv55Released.push(id) },
+}
+rv55Node()?.props?.onPointerDown?.(spEvent(240, { currentTarget: rv55CaptureTarget }))
+spTree = await paint()
+const rv55Locked = { userSelect: rv55Body.style.userSelect, cursor: rv55Body.style.cursor }
+rv55Node()?.props?.onPointerUp?.(spEvent(240, { currentTarget: rv55CaptureTarget }))
+spTree = await paint()
+const rv55Unlocked = { userSelect: rv55Body.style.userSelect, cursor: rv55Body.style.cursor }
+delete globalThis.document.body
+check('tester 0.18.2: dragging locks body select/cursor and uses setPointerCapture, then restores',
+  rv55Locked.userSelect === 'none' && rv55Locked.cursor === 'col-resize'
+  && rv55Captured.length === 1 && rv55Captured[0] === 7
+  && rv55Unlocked.userSelect === '' && rv55Unlocked.cursor === ''
+  && rv55Released.length === 1 && rv55Released[0] === 7,
+  JSON.stringify({ locked: rv55Locked, unlocked: rv55Unlocked, captured: rv55Captured, released: rv55Released }))
+
+// 4. pointercancel ends the drag: later moves are ignored and body lock is cleared.
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+const rv55CancelBody = { style: {} }
+globalThis.document.body = rv55CancelBody
+rv55Node()?.props?.onPointerDown?.(spEvent(240))
+rv55Node()?.props?.onPointerMove?.(spEvent(300))
+spTree = await paint()
+rv55Node()?.props?.onPointerCancel?.(spEvent(300))
+spTree = await paint()
+const rv55AfterCancel = spWidth()
+rv55Node()?.props?.onPointerMove?.(spEvent(900))
+spTree = await paint()
+const rv55AfterCancelMove = spWidth()
+delete globalThis.document.body
+check('tester 0.18.2: pointercancel stops the drag and clears the body lock',
+  rv55AfterCancel === 300 && rv55AfterCancelMove === 300
+  && spNode()?.props?.['data-dragging'] === undefined
+  && rv55CancelBody.style.userSelect === '' && rv55CancelBody.style.cursor === '',
+  JSON.stringify({ afterCancel: rv55AfterCancel, afterMove: rv55AfterCancelMove, body: rv55CancelBody.style }))
+
+// 5. Double-click resets to 240 and a drag can start again from the reset width.
+await rv55SetWidth(500)
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+const rv55Reset = spWidth()
+spNode()?.props?.onPointerDown?.(spEvent(240))
+spNode()?.props?.onPointerMove?.(spEvent(304))
+spTree = await paint()
+spNode()?.props?.onPointerUp?.(spEvent(304))
+spTree = await paint()
+check('tester 0.18.2: double-click resets to 240 and the next drag starts from the reset width',
+  rv55Reset === 240 && spWidth() === 304
+  && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '304',
+  JSON.stringify({ reset: rv55Reset, after: spWidth() }))
+
+// 6. Narrow window clamps the stored width; widening keeps the saved width (CSS hides the
+//    splitter at <=360 via the media query asserted by the implementer's CSS check).
+const rv55SavedWide = spWidth()
+globalThis.window.innerWidth = 320
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+const rv55Narrow = { width: spWidth(), stored: globalThis.window.localStorage.getItem('dsh-code-editor:side-width') }
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+const rv55Widened = spWidth()
+check('tester 0.18.2: narrowing clamps to 60% (192px) and widening restores that saved width',
+  rv55SavedWide === 304 && rv55Narrow.width === 192 && rv55Narrow.stored === '192' && rv55Widened === 192,
+  JSON.stringify({ before: rv55SavedWide, narrow: rv55Narrow, widened: rv55Widened }))
+
+// 7. A resize in the middle of a drag re-clamps the in-progress width.
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+rv55Node()?.props?.onPointerDown?.(spEvent(240))
+rv55Node()?.props?.onPointerMove?.(spEvent(600))
+spTree = await paint()
+const rv55MidDragWide = spWidth()
+globalThis.window.innerWidth = 700
+dispatchWindowEvent('resize', {})
+spTree = await paint()
+rv55Node()?.props?.onPointerMove?.(spEvent(900))
+spTree = await paint()
+rv55Node()?.props?.onPointerUp?.(spEvent(900))
+spTree = await paint()
+check('tester 0.18.2: a resize during the drag re-clamps the in-flight width to the new 60% bound',
+  rv55MidDragWide === 560 && spWidth() === 420
+  && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '420',
+  JSON.stringify({ wide: rv55MidDragWide, afterResize: spWidth() }))
+
+// 8. Invalid pointer coordinates clamp instead of persisting NaN; keyboard stops at 160/560.
+globalThis.window.innerWidth = 1400
+dispatchWindowEvent('resize', {})
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+rv55Node()?.props?.onPointerDown?.(spEvent(240))
+rv55Node()?.props?.onPointerMove?.({ clientX: 'not-a-number', preventDefault() {}, currentTarget: {} })
+spTree = await paint()
+rv55Node()?.props?.onPointerUp?.(spEvent(240))
+spTree = await paint()
+const rv55NaN = { width: spWidth(), stored: globalThis.window.localStorage.getItem('dsh-code-editor:side-width') }
+spNode()?.props?.onKeyDown?.({ key: 'Home', preventDefault() {}, stopPropagation() {} })
+spTree = await paint()
+for (let step = 0; step < 20; step += 1) {
+  spNode()?.props?.onKeyDown?.({ key: 'ArrowLeft', preventDefault() {}, stopPropagation() {} })
+  spTree = await paint()
+}
+const rv55Min = spWidth()
+for (let step = 0; step < 12; step += 1) {
+  spNode()?.props?.onKeyDown?.({ key: 'ArrowRight', shiftKey: true, preventDefault() {}, stopPropagation() {} })
+  spTree = await paint()
+}
+const rv55Max = spWidth()
+spNode()?.props?.onDoubleClick?.({ preventDefault() {} })
+spTree = await paint()
+check('tester 0.18.2: invalid drag coordinates clamp to a finite width and keyboard stops at 160/560',
+  Number.isFinite(rv55NaN.width) && rv55NaN.width >= 160 && rv55NaN.width <= 560
+  && /^\d+$/.test(String(rv55NaN.stored))
+  && rv55Min === 160 && rv55Max === 560,
+  JSON.stringify({ nan: rv55NaN, min: rv55Min, max: rv55Max }))
+
+// 9. Regression: after a drag, tree rows still open, Git/search still work, width unchanged.
+spNode()?.props?.onPointerDown?.(spEvent(240))
+spNode()?.props?.onPointerMove?.(spEvent(300))
+spTree = await paint()
+spNode()?.props?.onPointerUp?.(spEvent(300))
+spTree = await paint()
+const rv55TabsBefore = find(spTree, (element) => classIncludes(element, 'dsh-ce-tab')).length
+find(spTree, (element) => element.props?.className === 'dsh-ce-node' && element.props.title === 'regex.txt')[0]?.props?.onClick?.()
+spTree = await paint()
+const rv55TabOpened = find(spTree, (element) => classIncludes(element, 'dsh-ce-tab')).length === rv55TabsBefore + 1
+find(spTree, (element) => classIncludes(element, 'dsh-ce-nav-git'))[0]?.props?.onClick?.()
+spTree = await paint()
+const rv55GitOpen = find(spTree, (element) => classIncludes(element, 'dsh-ce-git-panel')).length === 1
+find(spTree, (element) => classIncludes(element, 'dsh-ce-nav-search'))[0]?.props?.onClick?.()
+spTree = await paint()
+const rv55SearchOpen = find(spTree, (element) => classIncludes(element, 'dsh-ce-search')).length === 1
+find(spTree, (element) => classIncludes(element, 'dsh-ce-search-close'))[0]?.props?.onClick?.()
+spTree = await paint()
+const rv55WidthAfter = spWidth()
+check('tester 0.18.2: after a drag the tree rows, Git and search panels still work and the width holds',
+  rv55TabOpened && rv55GitOpen && rv55SearchOpen && rv55WidthAfter === 300
+  && globalThis.window.localStorage.getItem('dsh-code-editor:side-width') === '300',
+  JSON.stringify({ tabOpened: rv55TabOpened, git: rv55GitOpen, search: rv55SearchOpen, width: rv55WidthAfter }))
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
