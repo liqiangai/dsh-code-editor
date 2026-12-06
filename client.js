@@ -389,7 +389,7 @@ window.__ModuleLoader__.load({
       'tree.rename': '重命名',
       'tree.delete': '删除',
       'tree.renamePrompt': '新名称或路径',
-      'tree.deleteConfirm': '将「{path}」移到回收站（可恢复）？',
+      'tree.deleteConfirm': '将「{path}」移到回收站（可恢复）？\n\n原位置：{path}',
       'tree.deleteRecursive': '「{path}」不是空目录，要连同其中的内容一起删除吗？',
       'find.placeholder': '查找',
       'find.replacePlaceholder': '替换',
@@ -442,7 +442,7 @@ window.__ModuleLoader__.load({
       'trash.modeWorkspaceOn': '已切换到工作区回收站',
       'trash.modeSystemOn': '已切换到系统回收站',
       'trash.systemEmpty': '系统回收站模式：删除的文件会进入操作系统回收站，本面板无法列出或恢复。',
-      'tree.deleteConfirmSystem': '将「{path}」移到系统回收站？',
+      'tree.deleteConfirmSystem': '将「{path}」移到系统回收站？\n\n原位置：{path}',
       'error.root-protected': '不能对工作区根目录执行此操作',
       'tree.renameBasename': '重命名只能填写文件名，不能包含 / 或 \\',
       'tree.menuLabel': '文件树操作',
@@ -470,6 +470,14 @@ window.__ModuleLoader__.load({
       'git.discardConfirm': '确定放弃「{path}」的未暂存修改？',
       'git.diff': '查看差异',
       'git.noRepo': '当前工作区不是 Git 仓库',
+      'git.scanning': '正在扫描 Git 仓库…',
+      'git.noRepos': '未找到 Git 仓库',
+      'git.initRepo': '初始化仓库',
+      'git.rescan': '重新扫描',
+      'git.selectRepo': '选择仓库',
+      'git.scanTruncated': '仓库扫描超出预算，结果可能不完整',
+      'git.initialized': '已初始化 Git 仓库',
+      'git.alreadyRepo': '该工作区已经是 Git 仓库',
       'git.unavailable': '未找到 Git，请先安装 Git 并确保它在 PATH 中',
       'git.nothingToCommit': '没有可提交的暂存内容',
       'git.identityMissing': '请先配置 Git 的 user.name 和 user.email',
@@ -778,7 +786,7 @@ window.__ModuleLoader__.load({
       'tree.rename': 'Rename',
       'tree.delete': 'Delete',
       'tree.renamePrompt': 'New name or path',
-      'tree.deleteConfirm': 'Move "{path}" to the recycle bin (restorable)?',
+      'tree.deleteConfirm': 'Move "{path}" to the recycle bin (restorable)?\n\nOriginal location: {path}',
       'tree.deleteRecursive': '"{path}" is not empty. Delete everything inside too?',
       'find.placeholder': 'Find',
       'find.replacePlaceholder': 'Replace',
@@ -831,7 +839,7 @@ window.__ModuleLoader__.load({
       'trash.modeWorkspaceOn': 'Switched to the workspace recycle bin',
       'trash.modeSystemOn': 'Switched to the system recycle bin',
       'trash.systemEmpty': 'System bin mode: deleted files go to the operating system recycle bin, which this panel cannot list or restore.',
-      'tree.deleteConfirmSystem': 'Move "{path}" to the system recycle bin?',
+      'tree.deleteConfirmSystem': 'Move "{path}" to the system recycle bin?\n\nOriginal location: {path}',
       'error.root-protected': 'The workspace root cannot be modified',
       'tree.renameBasename': 'Rename takes a file name only; / and \\ are not allowed',
       'tree.menuLabel': 'File tree actions',
@@ -859,6 +867,14 @@ window.__ModuleLoader__.load({
       'git.discardConfirm': 'Discard unstaged changes in "{path}"?',
       'git.diff': 'View diff',
       'git.noRepo': 'The workspace is not a Git repository',
+      'git.scanning': 'Scanning for Git repositories…',
+      'git.noRepos': 'No Git repository found',
+      'git.initRepo': 'Initialize repository',
+      'git.rescan': 'Rescan',
+      'git.selectRepo': 'Select repository',
+      'git.scanTruncated': 'The repository scan hit its budget; results may be incomplete',
+      'git.initialized': 'Git repository initialized',
+      'git.alreadyRepo': 'This workspace is already a Git repository',
       'git.unavailable': 'Git was not found. Install Git and make sure it is on PATH',
       'git.nothingToCommit': 'There are no staged changes to commit',
       'git.identityMissing': 'Configure Git user.name and user.email first',
@@ -2087,7 +2103,7 @@ window.__ModuleLoader__.load({
 .dsh-ce-status{display:flex;align-items:center;gap:12px;padding:3px 10px;flex:none;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;white-space:nowrap}
 .dsh-ce-status-spacer{flex:1}
 .dsh-ce-toast{position:absolute;right:10px;bottom:26px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 10px;font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:280px;display:flex;align-items:center;gap:8px}
-.dsh-ce-toast-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-ce-toast-text{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dsh-ce-toast-action{flex:none;border:none;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:11.5px;font-weight:600;padding:0 2px;cursor:pointer;text-decoration:underline}
 .dsh-ce-toast-action:hover{color:var(--dsw-alias-label-primary)}
 .dsh-ce-trash-mode{display:flex;align-items:center;gap:2px;flex:none}
@@ -2359,6 +2375,14 @@ window.__ModuleLoader__.load({
 .dsh-ce-trash-foot{display:flex;align-items:center;gap:6px;padding:4px 8px;border-top:1px solid var(--dsw-alias-border-l1);flex:none}
 .dsh-ce-trash-empty{padding:12px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-panel{position:absolute;right:12px;top:8px;width:380px;max-width:calc(100% - 24px);max-height:calc(100% - 16px);z-index:7;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);overflow:hidden}
+.dsh-ce-git-repo-bar{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none;min-width:0}
+.dsh-ce-git-repo-select{flex:1;min-width:0;max-width:100%;height:22px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:3px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;padding:0 4px;text-overflow:ellipsis}
+.dsh-ce-git-repo-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ce-git-rescan{flex:none;height:22px;font-size:10.5px;padding:0 6px}
+.dsh-ce-git-scan-warn{flex:none;font-size:10px;color:var(--dsw-alias-state-warn-primary);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-git-norepo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px 12px;flex:1;min-height:120px}
+.dsh-ce-git-norepo-actions{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+.dsh-ce-git-init{height:24px;font-size:11px}
 .dsh-ce-git-head{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-title{font-weight:600;color:var(--dsw-alias-label-primary)}
 .dsh-ce-git-branch{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2452,7 +2476,7 @@ window.__ModuleLoader__.load({
 .dsh-ce-dialog-mask{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.34)}
 .dsh-ce-dialog{width:min(360px,calc(100% - 24px));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;box-shadow:0 12px 32px rgba(0,0,0,.3)}
 .dsh-ce-dialog-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-ce-dialog-message{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);word-break:break-word}
+.dsh-ce-dialog-message{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:40vh;overflow:auto}
 .dsh-ce-dialog-input{height:28px;box-sizing:border-box;width:100%;font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:2px;padding:0 8px}
 .dsh-ce-dialog-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary)}
 .dsh-ce-dialog-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:2px}
@@ -2938,7 +2962,7 @@ window.__ModuleLoader__.load({
       const deleteEntry = useCallback(async (entryPath) => {
         const confirmed = typeof askConfirm === 'function'
           ? await askConfirm({
-            title: t('tree.delete'),
+            title: `${t('tree.delete')}：${entryPath}`,
             message: trashMode === 'system'
               ? t('tree.deleteConfirmSystem', { path: entryPath })
               : t('tree.deleteConfirm', { path: entryPath }),
@@ -3468,24 +3492,89 @@ window.__ModuleLoader__.load({
       const historyRefs = useRef(new Map())
       const aliveRef = useRef(true)
       const rowRefs = useRef(new Map())
+      const repoStorageKey = `dsh-code-editor:git-repo:${root}`
+      const readSavedRepo = () => {
+        try {
+          const saved = window.localStorage?.getItem?.(repoStorageKey)
+          return typeof saved === 'string' ? saved : '.'
+        } catch {
+          return '.'
+        }
+      }
+      const [repos, setRepos] = useState({ loading: true, scanned: false, list: [], truncated: false, error: null })
+      const [repoRel, setRepoRel] = useState(readSavedRepo)
+
+      const scanRepos = useCallback(async () => {
+        setRepos((current) => ({ ...current, loading: true, error: null }))
+        try {
+          const result = await callApi('git/repos', { params: { root } })
+          if (!aliveRef.current) return
+          const list = Array.isArray(result?.repos) ? result.repos : []
+          const saved = readSavedRepo()
+          const preferred = list.find((item) => item.path === saved)
+            ?? list.find((item) => item.path === '.')
+            ?? list[0]
+          setRepos({ loading: false, scanned: true, list, truncated: result?.truncated === true, error: null })
+          setRepoRel(preferred === undefined ? '' : preferred.path)
+        } catch (error) {
+          if (!aliveRef.current) return
+          setRepos({ loading: false, scanned: true, list: [], truncated: false, error })
+          setRepoRel('')
+        }
+      }, [root])
 
       const load = useCallback(async () => {
+        if (repoRel === '') {
+          setState({ loading: false, status: null, error: null })
+          return
+        }
         setState((current) => ({ ...current, loading: true }))
         try {
-          const status = await callApi('git/status', { params: { root } })
+          const status = await callApi('git/status', { params: { root, repo: repoRel } })
           if (!aliveRef.current) return
           setState({ loading: false, status, error: null })
         } catch (error) {
           if (!aliveRef.current) return
           setState({ loading: false, status: null, error })
         }
-      }, [root])
+      }, [repoRel, root])
 
       useEffect(() => {
         aliveRef.current = true
-        void load()
+        void scanRepos()
         return () => { aliveRef.current = false }
-      }, [load])
+      }, [scanRepos])
+
+      useEffect(() => {
+        if (repoRel !== '') {
+          try { window.localStorage?.setItem?.(repoStorageKey, repoRel) } catch { /* storage can be unavailable */ }
+        }
+      }, [repoRel, repoStorageKey])
+
+      useEffect(() => {
+        if (repoRel !== '') void load()
+      }, [load, repoRel])
+
+      useEffect(() => () => { aliveRef.current = false }, [])
+
+      // Switching repositories must not leak history pages, expanded rows or an open
+      // diff from the previous work tree.
+      useEffect(() => {
+        setHistory({ loading: false, loaded: false, error: null, appendError: null, commits: [], hasMore: false })
+        setHistoryExpanded('')
+        setHistoryFiles(null)
+        setHistoryDiff(null)
+        setHistorySearch('')
+        setHistoryQuery('')
+        setHistoryCollapsed(new Set())
+        setHistoryDirCollapsed(new Set())
+        setHistoryFocus('')
+        setDiff(null)
+        setConflict(null)
+        setCollapsed(new Set())
+        setFocusedPath('')
+        setTab('changes')
+      }, [repoRel])
 
       useEffect(() => {
         try {
@@ -3537,11 +3626,14 @@ window.__ModuleLoader__.load({
         if (code === 'nothing-to-commit') onToast(t('git.nothingToCommit'))
         else if (code === 'identity-missing') onToast(t('git.identityMissing'))
         else if (code === 'git-unavailable') onToast(t('git.unavailable'))
+        else if (code === 'already-repo') onToast(t('git.alreadyRepo'))
         else if (code === 'discard-refused') onToast(t('git.discardRefused'))
         else if (code === 'apply-failed') onToast(t('git.applyFailed'))
         else if (code === 'no-changes') onToast(t('git.noChanges'))
         else onToast(errorText(code, error?.message))
       }, [onToast])
+      const gitParams = useCallback((extra = {}) => ({ root, repo: repoRel, ...extra }), [repoRel, root])
+      const gitBody = useCallback((extra = {}) => ({ root, repo: repoRel, ...extra }), [repoRel, root])
 
       const run = useCallback(async (label, action) => {
         setBusy(label)
@@ -3555,38 +3647,38 @@ window.__ModuleLoader__.load({
         }
       }, [load, notifyError])
 
-      const stagePaths = useCallback((paths) => run('stage', () => callApi('git/stage', { method: 'POST', body: { root, paths } })), [root, run])
-      const unstagePaths = useCallback((paths) => run('unstage', () => callApi('git/unstage', { method: 'POST', body: { root, paths } })), [root, run])
+      const stagePaths = useCallback((paths) => run('stage', () => callApi('git/stage', { method: 'POST', body: gitBody({ paths }) })), [gitBody, run])
+      const unstagePaths = useCallback((paths) => run('unstage', () => callApi('git/unstage', { method: 'POST', body: gitBody({ paths }) })), [gitBody, run])
       const discardPath = useCallback(async (path) => {
         const confirmed = typeof askConfirm === 'function'
           ? await askConfirm({ title: t('git.discard'), message: t('git.discardConfirm', { path }) })
           : false
         if (confirmed !== true) return
-        await run('discard', () => callApi('git/discard', { method: 'POST', body: { root, paths: [path] } }))
-      }, [askConfirm, root, run])
+        await run('discard', () => callApi('git/discard', { method: 'POST', body: gitBody({ paths: [path] }) }))
+      }, [askConfirm, gitBody, run])
       const openDiff = useCallback(async (path, staged) => {
         try {
-          const result = await callApi('git/diff', { method: 'POST', body: { root, path, staged } })
+          const result = await callApi('git/diff', { method: 'POST', body: gitBody({ path, staged }) })
           setSelectedDiffLines(new Set())
           setDiff(result)
         } catch (error) {
           notifyError(error)
         }
-      }, [notifyError, root])
+      }, [gitBody, notifyError])
       const openConflict = useCallback(async (path) => {
         setConflict({ path, tab: 'ours', loading: true, data: null })
         try {
-          const result = await callApi('git/conflict', { params: { root, path } })
+          const result = await callApi('git/conflict', { params: gitParams({ path }) })
           setConflict((current) => current === null || current.path !== path ? current : { path, tab: current.tab, loading: false, data: result })
         } catch (error) {
           setConflict(null)
           notifyError(error)
         }
-      }, [notifyError, root])
+      }, [gitParams, notifyError])
       const resolveSide = useCallback(async (path, side) => {
         setBusy('resolve')
         try {
-          await callApi('git/resolve', { method: 'POST', body: { root, path, side } })
+          await callApi('git/resolve', { method: 'POST', body: gitBody({ path, side }) })
           onToast(t('git.resolved'))
           setConflict(null)
           await load()
@@ -3595,7 +3687,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy('')
         }
-      }, [load, notifyError, onToast, root])
+      }, [gitBody, load, notifyError, onToast])
       const stageHunk = useCallback(async (indices) => {
         if (diff === null) return
         const parsed = gitDiffHunks(diff.diff)
@@ -3604,11 +3696,11 @@ window.__ModuleLoader__.load({
         try {
           await callApi('git/stage-hunks', {
             method: 'POST',
-            body: { root, path: diff.path, hunks: selected, reverse: diff.staged === true },
+            body: gitBody({ path: diff.path, hunks: selected, reverse: diff.staged === true }),
           })
           onToast(t('git.hunkStaged'))
           await load()
-          const refreshed = await callApi('git/diff', { method: 'POST', body: { root, path: diff.path, staged: diff.staged === true } })
+          const refreshed = await callApi('git/diff', { method: 'POST', body: gitBody({ path: diff.path, staged: diff.staged === true }) })
           setSelectedDiffLines(new Set())
           setDiff(refreshed)
         } catch (error) {
@@ -3616,7 +3708,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy('')
         }
-      }, [diff, load, notifyError, onToast, root])
+      }, [diff, gitBody, load, notifyError, onToast])
 
       const toggleDiffLine = useCallback((hunkIndex, lineIndex) => {
         const key = `${hunkIndex}:${lineIndex}`
@@ -3644,11 +3736,11 @@ window.__ModuleLoader__.load({
         try {
           await callApi('git/stage-hunks', {
             method: 'POST',
-            body: { root, path: diff.path, hunks: payload, reverse: diff.staged === true },
+            body: gitBody({ path: diff.path, hunks: payload, reverse: diff.staged === true }),
           })
           onToast(t('git.hunkStaged'))
           await load()
-          const refreshed = await callApi('git/diff', { method: 'POST', body: { root, path: diff.path, staged: diff.staged === true } })
+          const refreshed = await callApi('git/diff', { method: 'POST', body: gitBody({ path: diff.path, staged: diff.staged === true }) })
           setSelectedDiffLines(new Set())
           setDiff(refreshed)
         } catch (error) {
@@ -3656,12 +3748,12 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy('')
         }
-      }, [diff, load, notifyError, onToast, root, selectedDiffLines])
+      }, [diff, gitBody, load, notifyError, onToast, selectedDiffLines])
       const commit = useCallback(async (stageAll) => {
         if (message.trim() === '') return
         setBusy('commit')
         try {
-          await callApi('git/commit', { method: 'POST', body: { root, message, stageAll } })
+          await callApi('git/commit', { method: 'POST', body: gitBody({ message, stageAll }) })
           setMessage('')
           onToast(t('git.committed'))
           await load()
@@ -3670,14 +3762,27 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy('')
         }
-      }, [load, message, notifyError, onToast, root])
+      }, [gitBody, load, message, notifyError, onToast])
+
+      const initRepository = useCallback(async () => {
+        setBusy('init')
+        try {
+          await callApi('git/init', { method: 'POST', body: { root } })
+          onToast(t('git.initialized'))
+          await scanRepos()
+        } catch (error) {
+          notifyError(error)
+        } finally {
+          setBusy('')
+        }
+      }, [notifyError, onToast, root, scanRepos])
 
       const loadHistory = useCallback(async (append = false, queryOverride) => {
         setHistory((current) => ({ ...current, loading: true, error: null }))
         const offset = append ? history.commits.length : 0
         const effective = (queryOverride === undefined ? historyQuery : String(queryOverride)).trim()
         try {
-          const params = { root, limit: 30, offset }
+          const params = gitParams({ limit: 30, offset })
           if (effective !== '') params.grep = effective
           const result = await callApi('git/log', { params })
           if (!aliveRef.current) return
@@ -3697,7 +3802,7 @@ window.__ModuleLoader__.load({
             ? { ...current, loading: false, error: null, appendError: error }
             : { ...current, loading: false, error }))
         }
-      }, [history.commits.length, historyQuery, root])
+      }, [gitParams, history.commits.length, historyQuery])
 
       const historySearchTimer = useRef(null)
       const changeHistorySearch = useCallback((value) => {
@@ -3730,22 +3835,22 @@ window.__ModuleLoader__.load({
         setHistoryExpanded(commit.hash)
         setHistoryFiles({ hash: commit.hash, loading: true, files: [], error: null })
         try {
-          const result = await callApi('git/show', { params: { root, hash: commit.hash } })
+          const result = await callApi('git/show', { params: gitParams({ hash: commit.hash }) })
           setHistoryFiles({ hash: commit.hash, loading: false, files: Array.isArray(result?.files) ? result.files : [], error: null })
         } catch (error) {
           setHistoryFiles({ hash: commit.hash, loading: false, files: [], error })
           notifyError(error)
         }
-      }, [historyExpanded, notifyError, root])
+      }, [gitParams, historyExpanded, notifyError])
 
       const openHistoryFile = useCallback(async (hash, path) => {
         try {
-          const result = await callApi('git/show', { params: { root, hash, path } })
+          const result = await callApi('git/show', { params: gitParams({ hash, path }) })
           setHistoryDiff({ ...result, hash, path })
         } catch (error) {
           notifyError(error)
         }
-      }, [notifyError, root])
+      }, [gitParams, notifyError])
 
       const toggleHistoryGroup = useCallback((group) => {
         setHistoryCollapsed((current) => {
@@ -3765,7 +3870,42 @@ window.__ModuleLoader__.load({
         })
       }, [])
       const status = state.status
-      const repo = status?.repo === true
+      const repo = status !== null && status?.repo !== false
+      const repoList = Array.isArray(repos.list) ? repos.list : []
+      const hasRepoScan = repos.scanned === true
+      const noRepo = hasRepoScan && repoList.length === 0 && repos.error === null
+      const noRepoBody = noRepo
+        ? h('div', { key: 'norepo', className: 'dsh-ce-git-norepo', role: 'status' },
+          h('div', { className: 'dsh-ce-git-empty' }, t('git.noRepos')),
+          h('div', { className: 'dsh-ce-git-norepo-actions' },
+            h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-init',
+              disabled: busy !== '' || repos.loading,
+              onClick: () => void initRepository(),
+            }, t('git.initRepo')),
+            h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-rescan',
+              disabled: busy !== '' || repos.loading,
+              onClick: () => void scanRepos(),
+            }, t('git.rescan')),
+          ))
+        : null
+      const repoLabel = (item) => `${item.name} — ${item.branch || t('git.detached')}${typeof item.changes === 'number' ? ` (${item.changes})` : ''}`
+      const repoBar = repoList.length > 1
+        ? h('div', { key: 'repobar', className: 'dsh-ce-git-repo-bar' },
+          h('select', {
+            className: 'dsh-ce-git-repo-select',
+            value: repoRel,
+            title: repoRel,
+            'aria-label': t('git.selectRepo'),
+            onChange: (event) => setRepoRel(event.target.value),
+          }, ...repoList.map((item) => h('option', { key: item.path, value: item.path, title: item.path }, repoLabel(item)))),
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-rescan', disabled: busy !== '' || repos.loading, onClick: () => void scanRepos() }, t('git.rescan')),
+          repos.truncated ? h('span', { className: 'dsh-ce-git-scan-warn', role: 'status' }, t('git.scanTruncated')) : null,
+        )
+        : null
       const changes = Array.isArray(status?.changes) ? status.changes : []
       const staged = changes.filter((change) => change.staged === true && change.kind !== 'conflicted')
       const unstaged = changes.filter((change) => change.staged !== true || change.kind === 'conflicted')
@@ -4210,7 +4350,14 @@ window.__ModuleLoader__.load({
       const historyBody = [historyBar, ...(Array.isArray(historyContent) ? historyContent : [historyContent])]
 
       let changesBody
-      if (state.loading && status === null) {
+      if (repos.loading && !hasRepoScan) {
+        changesBody = h('div', { className: 'dsh-ce-git-empty' }, t('git.scanning'))
+      } else if (repos.error !== null) {
+        changesBody = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
+          repos.error?.code === 'git-unavailable' ? t('git.unavailable') : errorText(repos.error?.code, repos.error?.message))
+      } else if (noRepo) {
+        changesBody = noRepoBody
+      } else if (state.loading && status === null) {
         changesBody = h('div', { className: 'dsh-ce-git-empty' }, t('panel.loading'))
       } else if (state.error !== null) {
         changesBody = h('div', { className: 'dsh-ce-git-bad', role: 'status' },
@@ -4249,7 +4396,9 @@ window.__ModuleLoader__.load({
           changes.length === 0 ? h('div', { key: 'empty', className: 'dsh-ce-git-empty' }, t('git.empty')) : null,
         ]
       }
-      const body = [tabBar, ...(tab === 'history' ? (Array.isArray(historyBody) ? historyBody : [historyBody]) : (Array.isArray(changesBody) ? changesBody : [changesBody]))]
+      const body = noRepo || repos.error !== null
+        ? [repoBar, changesBody].filter(Boolean)
+        : [repoBar, tabBar, ...(tab === 'history' ? (Array.isArray(historyBody) ? historyBody : [historyBody]) : (Array.isArray(changesBody) ? changesBody : [changesBody]))].filter(Boolean)
 
       const foot = repo && tab === 'changes'
         ? h('div', { className: 'dsh-ce-git-foot' },
@@ -7291,7 +7440,7 @@ window.__ModuleLoader__.load({
               }) : null,
               toast !== ''
                 ? h('div', { className: 'dsh-ce-toast', role: 'status' },
-                  h('span', { className: 'dsh-ce-toast-text' }, toast),
+                  h('span', { className: 'dsh-ce-toast-text', title: toast }, toast),
                   toastAction !== null
                     ? h('button', {
                       type: 'button',
@@ -7934,7 +8083,7 @@ window.__ModuleLoader__.load({
           'data-kind': dialog.kind,
           onKeyDown,
         },
-          h('div', { className: 'dsh-ce-dialog-title' }, dialog.title),
+          h('div', { className: 'dsh-ce-dialog-title', title: dialog.title }, dialog.title),
           dialog.message !== undefined && dialog.message !== '' ? h('div', { className: 'dsh-ce-dialog-message' }, dialog.message) : null,
           isInput
             ? h('input', {

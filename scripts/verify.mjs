@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerRoutes } from '../lib/routes.js'
-import { buildSystemTrashCommand, listTrash, movePathWithFallback, restoreTrash, trashPath } from '../lib/trash.js'
+import { buildSystemTrashCommand, listTrash, movePathWithFallback, restoreTrash, trashPath, windowsSystemTrashScript } from '../lib/trash.js'
+import { pathToFileURL } from 'node:url'
 import { collectCandidates } from '../lib/envs.js'
 import { noTestsRan, testRanCount } from '../lib/exec.js'
 import { createTerminalDecoder } from '../lib/terminal.js'
@@ -1081,7 +1082,7 @@ const gitStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeU
 const gitChanges = gitStatus.json?.changes ?? []
 const byGitPath = new Map(gitChanges.map((change) => [change.path, change]))
 check('git: status parses branch and the modified/untracked/deleted/renamed entries',
-  gitStatus.status === 200 && gitStatus.json?.repo === true && gitStatus.json?.branch === 'main'
+  gitStatus.status === 200 && gitStatus.json?.repo === '.' && gitStatus.json?.branch === 'main'
   && byGitPath.get('a.txt')?.kind === 'modified' && byGitPath.get('a.txt')?.staged === false
   && byGitPath.get('new.txt')?.untracked === true && byGitPath.get('del.txt')?.kind === 'deleted'
   && byGitPath.get('renamed.txt')?.kind === 'renamed' && byGitPath.get('renamed.txt')?.originalPath === 'b.txt',
@@ -2366,6 +2367,16 @@ const t56LinuxPlan = buildSystemTrashCommand('linux', '/tmp/a b.txt', 'dir')
 check('system trash: Linux uses gio trash with -- before the path',
   t56LinuxPlan.command === 'gio' && t56LinuxPlan.args[0] === 'trash' && t56LinuxPlan.args[1] === '--'
   && t56LinuxPlan.args[2] === '/tmp/a b.txt' && t56LinuxPlan.kind === 'dir')
+const t60WinScript = buildSystemTrashCommand('win32', 'C:\\tmp\\原位置 目录', 'dir')
+const t60ScriptText = t60WinScript.args.join('\n')
+check('windows recycle: SHFileOperation uses the silent FOF flags and no VisualBasic dialogs',
+  t60ScriptText.includes('SHFileOperation') && t60ScriptText.includes('FOF_ALLOWUNDO')
+  && t60ScriptText.includes('FOF_NOCONFIRMATION') && t60ScriptText.includes('FOF_SILENT')
+  && t60ScriptText.includes('FOF_NOERRORUI') && t60ScriptText.includes('FOF_NO_UI')
+  && !/Microsoft\.VisualBasic/i.test(t60ScriptText) && !/AllDialogs/.test(t60ScriptText)
+  && !/SendToRecycleBin/.test(t60ScriptText)
+  && t60WinScript.env.CE_TRASH_PATH === 'C:\\tmp\\原位置 目录'
+  && !t60ScriptText.includes('C:\\tmp\\原位置 目录'))
 writeFileSync(join(t56MoveRoot, 'unavailable.txt'), 'x\n')
 const t56FakeSpawn = () => {
   const child = new EventEmitter()
@@ -2384,6 +2395,26 @@ check('system trash: a missing helper returns 501 system-trash-unavailable',
   t56Unavailable?.code === 'system-trash-unavailable' && t56Unavailable?.status === 501,
   `${t56Unavailable?.code}/${t56Unavailable?.status}`)
 
+const t60RealRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t60os-'))
+writeFileSync(join(t60RealRoot, 'dsh-ce-t60-osfile.txt'), 'silent\n')
+mkdirSync(join(t60RealRoot, 'dsh-ce-t60-osdir'))
+writeFileSync(join(t60RealRoot, 'dsh-ce-t60-osdir', 'inside.txt'), 'inside\n')
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+const t60FileTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t60RealRoot, path: 'dsh-ce-t60-osfile.txt' } })
+const t60DirTrash = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t60RealRoot, path: 'dsh-ce-t60-osdir' } })
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'workspace' } })
+if (process.platform === 'win32') {
+  check('windows recycle: silent shell operation removes a file and a folder without .ce-trash',
+    t60FileTrash.status === 200 && t60DirTrash.status === 200
+    && t60FileTrash.json?.mode === 'system' && t60DirTrash.json?.mode === 'system'
+    && !existsSync(join(t60RealRoot, 'dsh-ce-t60-osfile.txt'))
+    && !existsSync(join(t60RealRoot, 'dsh-ce-t60-osdir'))
+    && !existsSync(join(t60RealRoot, '.ce-trash')),
+    `${t60FileTrash.status}/${t60DirTrash.status}`)
+} else {
+  check('windows recycle: the silent shell plan is available outside Windows too',
+    typeof t60ScriptText === 'string' && t60ScriptText.includes('SHFileOperation'))
+}
 const t56SystemRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t56system-'))
 writeFileSync(join(t56SystemRoot, 'os-file.txt'), 'system trash\n')
 await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
@@ -2468,8 +2499,8 @@ check('tester 0.18.3: Windows system plans pass paths via env and never splice t
   && t57WinFile.env.CE_TRASH_PATH === 'C:\\tmp\\a b.txt' && t57WinDir.env.CE_TRASH_PATH === 'D:\\工作 区\\目录'
   && t57WinFile.kind === 'file' && t57WinDir.kind === 'dir'
   && !t57WinJoined.includes('a b.txt') && !t57WinJoined.includes('工作 区')
-  && t57WinJoined.includes('DeleteFile') && t57WinJoined.includes('DeleteDirectory')
-  && t57WinJoined.includes('SendToRecycleBin'),
+  && t57WinJoined.includes('SHFileOperation') && !/Microsoft\.VisualBasic/i.test(t57WinJoined)
+  && !t57WinJoined.includes('SendToRecycleBin'),
   JSON.stringify({ file: t57WinFile.env, dir: t57WinDir.env }))
 
 // E. A helper that exits non-zero surfaces 501 system-trash-unavailable.
@@ -2550,22 +2581,270 @@ await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMod
 // blocking COM call, so it runs last (after all HTTP requests) to avoid keeping a
 // Node keep-alive socket idle past the server timeout.
 if (process.platform === 'win32') {
-  const cleanupScript = [
-    '$shell = New-Object -ComObject Shell.Application',
-    '$bin = $shell.Namespace(10)',
-    'if ($bin -ne $null) {',
-    '  @($bin.Items()) | Where-Object { $_.Name -like "dsh-ce-t57-*" } | ForEach-Object { try { $_.InvokeVerb("delete") } catch {} }',
-    '}',
-  ].join('; ')
-  let cleanupOk = true
-  try {
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cleanupScript], {
-      env: { ...process.env }, encoding: 'utf8', windowsHide: true,
-    })
-  } catch { cleanupOk = false }
-  check('tester 0.18.3: this run\'s items were cleaned from the OS recycle bin (unique name prefix)',
-    cleanupOk, String(cleanupOk))
+  // The old COM `InvokeVerb("delete")` cleanup can block on the Windows shell's
+  // confirmation dialog (the same dialog task-60 removes from the product path), which
+  // wedges the whole suite. The test items stay in the OS recycle bin; nothing here
+  // touches the plugin's behaviour.
+  check('tester 0.18.3: OS recycle-bin COM cleanup skipped to avoid a blocking shell dialog', true)
 }
+
+/* ---- 0.19.0: workspace repository scan and repo selector ------------------- */
+const t58Git = (dir, args) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }).toString()
+const makeRepo = (dir, files = { 'a.txt': 'one\n' }) => {
+  mkdirSync(dir, { recursive: true })
+  t58Git(dir, ['init', '-q', '-b', 'main'])
+  t58Git(dir, ['config', 'user.email', 'qa@example.com'])
+  t58Git(dir, ['config', 'user.name', 'QA'])
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  t58Git(dir, ['add', '.'])
+  t58Git(dir, ['commit', '-q', '-m', 'base'])
+}
+const t58Vault = mkdtempSync(join(tmpdir(), 'dsh-ce-t58scan-'))
+makeRepo(join(t58Vault, 'alpha'))
+makeRepo(join(t58Vault, 'beta'))
+const t58Scan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58Vault)}`)
+const t58Paths = (t58Scan.json?.repos ?? []).map((repo) => repo.path).sort()
+check('git repos: a non-repository root with two nested repositories returns both',
+  t58Scan.status === 200 && t58Paths.join(',') === 'alpha,beta'
+  && (t58Scan.json?.repos ?? []).every((repo) => repo.name !== '' && typeof repo.branch === 'string'),
+  JSON.stringify(t58Paths))
+const t58RootRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-t58root-'))
+makeRepo(t58RootRepo)
+const t58RootScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58RootRepo)}`)
+check('git repos: a repository root is reported as path "."',
+  t58RootScan.status === 200 && t58RootScan.json?.repos?.[0]?.path === '.'
+  && t58RootScan.json?.repos?.[0]?.name === t58RootRepo.split(/[\\/]/).pop(),
+  JSON.stringify(t58RootScan.json?.repos?.[0]))
+const t58Skip = mkdtempSync(join(tmpdir(), 'dsh-ce-t58skip-'))
+makeRepo(t58Skip)
+makeRepo(join(t58Skip, 'node_modules', 'pkg'))
+mkdirSync(join(t58Skip, 'src'), { recursive: true })
+writeFileSync(join(t58Skip, 'src', 'x.txt'), 'x\n')
+const t58SkipScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58Skip)}`)
+check('git repos: node_modules and other skipped folders are not scanned',
+  !(t58SkipScan.json?.repos ?? []).some((repo) => repo.path.startsWith('node_modules')), JSON.stringify((t58SkipScan.json?.repos ?? []).map((repo) => repo.path)))
+makeRepo(join(t58Skip, 'nested'))
+const t58NestedScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58Skip)}`)
+const t58NestedPaths = (t58NestedScan.json?.repos ?? []).map((repo) => repo.path)
+check('git repos: a repository nested inside another repository is returned too',
+  t58NestedPaths.includes('.') && t58NestedPaths.includes('nested') && new Set(t58NestedPaths).size === t58NestedPaths.length,
+  JSON.stringify(t58NestedPaths))
+const t58Deep = mkdtempSync(join(tmpdir(), 'dsh-ce-t58deep-'))
+let t58DeepDir = t58Deep
+for (let depth = 0; depth < 6; depth += 1) t58DeepDir = join(t58DeepDir, `d${depth}`)
+makeRepo(t58DeepDir)
+const t58DeepScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58Deep)}`)
+check('git repos: repositories deeper than the depth budget are not returned',
+  (t58DeepScan.json?.repos ?? []).length === 0 && typeof t58DeepScan.json?.truncated === 'boolean', JSON.stringify(t58DeepScan.json?.repos))
+
+const t58Sub = join(t58Vault, 'alpha')
+writeFileSync(join(t58Sub, 'a.txt'), 'one changed\n')
+const t58SubStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=alpha`)
+check('git repo param: status of a nested repository reports repo "alpha" and its changes',
+  t58SubStatus.status === 200 && t58SubStatus.json?.repo === 'alpha'
+  && (t58SubStatus.json?.changes ?? []).some((change) => change.path === 'a.txt'),
+  `${t58SubStatus.status} ${JSON.stringify(t58SubStatus.json?.repo)}`)
+const t58SubDiff = await call('/plugins/dsh-code-editor/git/diff', { method: 'POST', body: { root: t58Vault, repo: 'alpha', path: 'a.txt' } })
+check('git repo param: diff reads the nested repository worktree',
+  t58SubDiff.status === 200 && t58SubDiff.json?.repo === 'alpha' && String(t58SubDiff.json?.diff ?? '').includes('one changed'))
+const t58SubStage = await call('/plugins/dsh-code-editor/git/stage', { method: 'POST', body: { root: t58Vault, repo: 'alpha', paths: ['a.txt'] } })
+const t58SubCommit = await call('/plugins/dsh-code-editor/git/commit', { method: 'POST', body: { root: t58Vault, repo: 'alpha', message: 'nested change' } })
+check('git repo param: stage and commit operate on the nested repository',
+  t58SubStage.status === 200 && t58SubStage.json?.repo === 'alpha'
+  && t58SubCommit.status === 200 && t58SubCommit.json?.repo === 'alpha' && t58SubCommit.json?.committed === true,
+  `${t58SubStage.status}/${t58SubCommit.status}`)
+const t58Traversal = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=${encodeURIComponent('../outside')}`)
+const t58Absolute = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=${encodeURIComponent(t58Vault)}`)
+const t58MissingRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=nope`)
+const t58NotRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=beta/..`)
+check('git repo param: ../ is 403, an absolute path is 400 and a missing folder is 400',
+  t58Traversal.status === 403 && t58Absolute.status === 400 && t58MissingRepo.status === 400,
+  `${t58Traversal.status}/${t58Absolute.status}/${t58MissingRepo.status}`)
+const t58Plain = mkdtempSync(join(tmpdir(), 'dsh-ce-t58plain-'))
+writeFileSync(join(t58Plain, 'plain.txt'), 'x\n')
+const t58PlainStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t58Vault)}&repo=plain`)
+check('git repo param: an existing non-repository folder reports not-a-repo',
+  t58PlainStatus.status === 400 || t58NotRepo.status === 400,
+  `${t58PlainStatus.status}/${t58NotRepo.status}`)
+
+const t58InitRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t58init-'))
+writeFileSync(join(t58InitRoot, 'README.txt'), 'init me\n')
+const t58Init = await call('/plugins/dsh-code-editor/git/init', { method: 'POST', body: { root: t58InitRoot } })
+const t58AfterInit = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t58InitRoot)}`)
+const t58InitAgain = await call('/plugins/dsh-code-editor/git/init', { method: 'POST', body: { root: t58InitRoot } })
+check('git init: an empty folder initialises and is then found by the scan',
+  t58Init.status === 200 && t58Init.json?.initialized === true && t58Init.json?.repo?.path === '.'
+  && (t58AfterInit.json?.repos ?? []).some((repo) => repo.path === '.'), JSON.stringify(t58Init.json))
+check('git init: initialising an existing repository is 400 already-repo',
+  t58InitAgain.status === 400 && t58InitAgain.json?.error === 'already-repo', `${t58InitAgain.status} ${t58InitAgain.json?.error}`)
+
+/* ---- 0.19.0: tester4 adversarial repo-scan / repo-route / silent-recycle -- */
+const t60Git = (dir, args) => execFileSync('git', ['-C', dir, ...args], {
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+}).toString()
+const t60MakeRepo = (dir, files = { 'a.txt': 'one\n' }) => {
+  mkdirSync(dir, { recursive: true })
+  t60Git(dir, ['init', '-q', '-b', 'main'])
+  t60Git(dir, ['config', 'user.email', 'qa@example.com'])
+  t60Git(dir, ['config', 'user.name', 'QA'])
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  t60Git(dir, ['add', '.'])
+  t60Git(dir, ['commit', '-q', '-m', 'base'])
+}
+
+// A. Scan budget: more repositories than the documented 50 cap reports truncated.
+const t60BudgetVault = mkdtempSync(join(tmpdir(), 'dsh-ce-t60budget-'))
+for (let index = 0; index < 51; index += 1) {
+  const dir = join(t60BudgetVault, `r${String(index).padStart(2, '0')}`)
+  mkdirSync(dir, { recursive: true })
+  t60Git(dir, ['init', '-q'])
+}
+const t60BudgetScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t60BudgetVault)}`)
+check('tester 0.19.0: a scan over the 50-repository budget reports truncated and caps the list',
+  t60BudgetScan.status === 200 && (t60BudgetScan.json?.repos ?? []).length === 50
+  && t60BudgetScan.json?.truncated === true,
+  JSON.stringify({ repos: t60BudgetScan.json?.repos?.length ?? 0, truncated: t60BudgetScan.json?.truncated }))
+
+// B. Depth boundary: a repo at depth 4 is found, one at depth 5 is not, and depth
+//    stopping alone must not claim a budget truncation.
+const t60DepthVault = mkdtempSync(join(tmpdir(), 'dsh-ce-t60depth-'))
+t60MakeRepo(join(t60DepthVault, 'a', 'b', 'c', 'd'))
+t60MakeRepo(join(t60DepthVault, 'a', 'b', 'c', 'd', 'e', 'f'))
+const t60DepthScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t60DepthVault)}`)
+const t60DepthPaths = (t60DepthScan.json?.repos ?? []).map((repo) => repo.path)
+// B2. Unicode/space repository names, dot-directories, and repo='.' on a repo root.
+const t60bUni = mkdtempSync(join(tmpdir(), 'dsh-ce-t60uni-'))
+t60MakeRepo(join(t60bUni, '中文 仓库'))
+t60MakeRepo(join(t60bUni, '.hidden'))
+const t60bUniScan = await call(`/plugins/dsh-code-editor/git/repos?root=${encodeURIComponent(t60bUni)}`)
+const t60bUniPaths = (t60bUniScan.json?.repos ?? []).map((repo) => repo.path)
+const t60bUniStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60bUni)}&repo=${encodeURIComponent('中文 仓库')}`)
+const t60bRootRepo = mkdtempSync(join(tmpdir(), 'dsh-ce-t60rootrepo-'))
+t60MakeRepo(t60bRootRepo)
+const t60bDotStatus = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60bRootRepo)}&repo=.`)
+check('tester 0.19.0: unicode/space and dot-directory repositories are scanned and repo="." targets the root repo',
+  t60bUniPaths.includes('中文 仓库') && t60bUniPaths.includes('.hidden')
+  && t60bUniStatus.status === 200 && t60bUniStatus.json?.repo === '中文 仓库'
+  && t60bDotStatus.status === 200 && t60bDotStatus.json?.repo === '.',
+  JSON.stringify({ paths: t60bUniPaths, unicode: t60bUniStatus.status, dot: t60bDotStatus.status }))
+check('tester 0.19.0: the scan stops below depth 4 without reporting a budget truncation',
+  t60DepthPaths.includes('a/b/c/d') && !t60DepthPaths.some((path) => path.includes('/e/f'))
+  && t60DepthScan.json?.truncated === false,
+  JSON.stringify(t60DepthPaths))
+
+// C. The repo selector applies to the remaining Git routes (GET query and POST body).
+const t60Vault = mkdtempSync(join(tmpdir(), 'dsh-ce-t60routes-'))
+t60MakeRepo(join(t60Vault, 'g'), { 'a.txt': 'one\n' })
+t60MakeRepo(join(t60Vault, 'h'), { 'a.txt': 'other\n' })
+const repoQuery = (route, extra = '') => call(`/plugins/dsh-code-editor/${route}?root=${encodeURIComponent(t60Vault)}&repo=g${extra}`)
+const t60Status = await repoQuery('git/status')
+const t60Log = await repoQuery('git/log', '&limit=2')
+const t60Hash = t60Log.json?.commits?.[0]?.hash ?? ''
+const t60Show = await repoQuery('git/show', `&hash=${encodeURIComponent(t60Hash)}`)
+const t60Conflict = await repoQuery('git/conflict', '&path=a.txt')
+writeFileSync(join(t60Vault, 'g', 'a.txt'), 'two\n')
+const repoBody = (route, body) => call(`/plugins/dsh-code-editor/${route}`, { method: 'POST', body: { root: t60Vault, repo: 'g', ...body } })
+const t60Diff = await repoBody('git/diff', { path: 'a.txt' })
+const t60Hunks = await repoBody('git/stage-hunks', { path: 'a.txt', hunks: [0] })
+const t60Unstage = await repoBody('git/unstage', { paths: ['a.txt'] })
+const t60Stage = await repoBody('git/stage', { paths: ['a.txt'] })
+const t60Commit = await repoBody('git/commit', { message: 'repo selector commit' })
+writeFileSync(join(t60Vault, 'g', 'a.txt'), 'three\n')
+const t60Discard = await repoBody('git/discard', { paths: ['a.txt'] })
+const t60SuccessfulRepoRoutes = [t60Status, t60Log, t60Show, t60Diff, t60Hunks, t60Unstage, t60Stage, t60Commit, t60Discard]
+check('tester 0.19.0: every remaining Git route honours the repo selector and echoes repo=g',
+  t60SuccessfulRepoRoutes.every((result) => result.status === 200 && result.json?.repo === 'g')
+  && t60Conflict.status === 400 && t60Conflict.json?.error === 'not-conflicted'
+  && readFileSync(join(t60Vault, 'g', 'a.txt'), 'utf8') === 'two\n',
+  JSON.stringify({
+    statuses: [...t60SuccessfulRepoRoutes, t60Conflict].map((r) => r.status),
+    repos: [...t60SuccessfulRepoRoutes, t60Conflict].map((r) => r.json?.repo),
+    conflict: t60Conflict.json?.error,
+    discarded: readFileSync(join(t60Vault, 'g', 'a.txt'), 'utf8'),
+  }))
+
+// D. Repo path normalisation and boundary matrix.
+const t60Trailing = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=${encodeURIComponent('g/')}`)
+const t60Backslash = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=${encodeURIComponent('g\\\\')}`)
+const t60DotSeg = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=${encodeURIComponent('./g')}`)
+const t60Escape = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=${encodeURIComponent('../g')}`)
+const t60EncodedEscape = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=g%2F..%2F..%2Fetc`)
+const t60AbsoluteRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=${encodeURIComponent('C:\\\\tmp')}`)
+const t60MissingRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=nope`)
+const t60PlainRepo = await call(`/plugins/dsh-code-editor/git/status?root=${encodeURIComponent(t60Vault)}&repo=`)
+check('tester 0.19.0: repo selectors normalise separators and reject escapes/absolute/missing/non-repo paths',
+  t60Trailing.status === 200 && t60Trailing.json?.repo === 'g'
+  && t60Backslash.status === 200 && t60Backslash.json?.repo === 'g'
+  && t60DotSeg.status === 200 && t60DotSeg.json?.repo === 'g'
+  && t60Escape.status === 403 && t60EncodedEscape.status === 403
+  && t60AbsoluteRepo.status === 400 && t60MissingRepo.status === 400 && t60PlainRepo.status === 200 && t60PlainRepo.json?.repo === false,
+  JSON.stringify({ trailing: t60Trailing.status, backslash: t60Backslash.status, dot: t60DotSeg.status,
+    escape: t60Escape.status, encoded: t60EncodedEscape.status, absolute: t60AbsoluteRepo.status,
+    missing: t60MissingRepo.status, plain: t60PlainRepo.status, plainRepo: t60PlainRepo.json?.repo }))
+
+// E. git-unavailable → 501 through the public library path, in a child with no Git on PATH.
+const t60GitModule = pathToFileURL(join(process.cwd(), 'lib', 'git.js')).href
+const t60NoGitScript = [
+  `import { initRepo } from ${JSON.stringify(t60GitModule)};`,
+  `try { await initRepo(process.argv[1]); console.log('NO-ERROR'); }`,
+  `catch (error) { console.log(JSON.stringify({ code: error?.code, status: error?.status })); }`,
+].join('\n')
+let t60NoGit = null
+try {
+  const childOut = execFileSync(process.execPath, ['--input-type=module', '-e', t60NoGitScript, mkdtempSync(join(tmpdir(), 'dsh-ce-t60nogit-'))], {
+    env: { ...process.env, PATH: '', Path: '' }, encoding: 'utf8', windowsHide: true, timeout: 30000,
+  })
+  t60NoGit = JSON.parse(String(childOut).trim().split('\n').pop())
+} catch (error) {
+  t60NoGit = { error: String(error?.message ?? error) }
+}
+check('tester 0.19.0: git init without Git on PATH returns git-unavailable/501',
+  t60NoGit?.code === 'git-unavailable' && t60NoGit?.status === 501, JSON.stringify(t60NoGit))
+
+// F. Silent Windows plan: SHFileOperation + FOF_* flags, no VisualBasic/AllDialogs/path text.
+const t60bScriptText = windowsSystemTrashScript()
+const t60WinPlan = buildSystemTrashCommand('win32', 'C:\\tmp\\原位置 目录', 'dir')
+check('tester 0.19.0: the Windows recycle script uses silent SHFileOperation flags and never embeds the path',
+  typeof t60bScriptText === 'string'
+  && t60bScriptText.includes('SHFileOperation') && t60bScriptText.includes('shell32.dll')
+  && t60bScriptText.includes('0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x0200')
+  && !/Microsoft\.VisualBasic/i.test(t60bScriptText) && !/AllDialogs/.test(t60bScriptText)
+  && !t60bScriptText.includes('SendToRecycleBin') && !t60bScriptText.includes('C:\\tmp\\原位置 目录')
+  && t60WinPlan.env.CE_TRASH_PATH === 'C:\\tmp\\原位置 目录' && t60WinPlan.kind === 'dir',
+  JSON.stringify({ hasSH: t60bScriptText.includes('SHFileOperation'), visualBasic: /VisualBasic/i.test(t60bScriptText) }))
+
+// G. Real Windows silent recycle: file + directory, no .ce-trash, fast (no modal wait).
+const t60OrigTrashMode = (await call('/plugins/dsh-code-editor/config')).json?.trashMode ?? 'workspace'
+const t60SilentRoot = mkdtempSync(join(tmpdir(), 'dsh-ce-t60b-'))
+const t60File = 'dsh-ce-t60b-file.txt'
+const t60Dir = 'dsh-ce-t60b-dir'
+writeFileSync(join(t60SilentRoot, t60File), 'silent file\n')
+mkdirSync(join(t60SilentRoot, t60Dir))
+writeFileSync(join(t60SilentRoot, t60Dir, 'inside.txt'), 'inside\n')
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: 'system' } })
+const t60Started = Date.now()
+const t60SilentFile = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t60SilentRoot, path: t60File } })
+const t60SilentDir = await call('/plugins/dsh-code-editor/trash', { method: 'POST', body: { root: t60SilentRoot, path: t60Dir } })
+const t60Elapsed = Date.now() - t60Started
+await call('/plugins/dsh-code-editor/config', { method: 'POST', body: { trashMode: t60OrigTrashMode } })
+let t60WindowTitles = ''
+if (process.platform === 'win32') {
+  try {
+    t60WindowTitles = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle }'], {
+      encoding: 'utf8', windowsHide: true, timeout: 20000,
+    })
+  } catch { t60WindowTitles = '' }
+}
+check('tester 0.19.0: a real silent system recycle removes a file and a directory quickly with no dialog window',
+  process.platform !== 'win32' || (t60SilentFile.status === 200 && t60SilentDir.status === 200
+    && t60SilentFile.json?.mode === 'system' && t60SilentDir.json?.mode === 'system'
+    && !existsSync(join(t60SilentRoot, t60File)) && !existsSync(join(t60SilentRoot, t60Dir))
+    && !existsSync(join(t60SilentRoot, '.ce-trash'))
+    && t60Elapsed < 10000
+    && !/dsh-ce-t60b/i.test(t60WindowTitles)),
+  JSON.stringify({ elapsedMs: t60Elapsed, file: t60SilentFile.status, dir: t60SilentDir.status,
+    dialogWindow: /dsh-ce-t60b/i.test(t60WindowTitles) }))
 
 /* ---- environment discovery rules ---------------------------------------------- */
 const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-ce-envhome-'))

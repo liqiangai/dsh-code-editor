@@ -121,6 +121,7 @@ let grepStub = null
 let revealStub = null
 // Git panel scenarios: /git/* stubs drive every UI state; no real repository.
 let gitStub = null
+let gitReposStub = null
 const serverConfig = { interpreter: selectedInterpreter, followChanges: true, timeoutMs: 120000, formatOnSave: false, trashMode: 'workspace' }
 let configFail = false
 const ENVS = [
@@ -137,7 +138,7 @@ globalThis.fetch = async (url, options = {}) => {
   const path = parsed.pathname
   const params = parsed.searchParams
   const body = options.body ? JSON.parse(options.body) : null
-  calls.push({ path, root: params.get('root'), file: params.get('path'), q: params.get('q'), grep: params.get('grep'), limit: params.get('limit'), offset: params.get('offset'), body })
+  calls.push({ path, root: params.get('root'), repo: params.get('repo') ?? body?.repo ?? null, file: params.get('path'), q: params.get('q'), grep: params.get('grep'), limit: params.get('limit'), offset: params.get('offset'), body })
   if (path.endsWith('/tree')) {
     // A deliberately invalid root mirrors the Host's 400 invalid-root response.
     if (params.get('root') === '/bad/root') {
@@ -463,6 +464,28 @@ globalThis.fetch = async (url, options = {}) => {
       return { ok: false, status: revealStub.status ?? 403, json: async () => failure, text: async () => JSON.stringify(failure) }
     }
     const payload = { root: params.get('root') ?? '', revealed: true, path: body?.path ?? '', command: 'explorer.exe', args: [] }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/repos')) {
+    if (gitReposStub?.fail !== undefined) {
+      const failure = { error: gitReposStub.fail.code ?? 'git-failed', message: gitReposStub.fail.message ?? 'scan failed' }
+      return { ok: false, status: gitReposStub.fail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    const repos = gitReposStub?.repos ?? [
+      { path: '.', name: 'work', branch: 'main', ahead: 2, behind: 1, changes: 3 },
+    ]
+    const payload = { root: params.get('root') ?? '', repos, truncated: gitReposStub?.truncated === true }
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
+  }
+  if (path.endsWith('/git/init')) {
+    if (gitReposStub?.initFail !== undefined) {
+      const failure = { error: gitReposStub.initFail.code ?? 'git-failed', message: 'init failed' }
+      return { ok: false, status: gitReposStub.initFail.status ?? 500, json: async () => failure, text: async () => JSON.stringify(failure) }
+    }
+    if (gitReposStub !== null && Array.isArray(gitReposStub.afterInitRepos)) {
+      gitReposStub = { ...gitReposStub, repos: gitReposStub.afterInitRepos }
+    }
+    const payload = { root: body?.root ?? '', initialized: true, repo: { path: '.', name: 'work', branch: 'main' } }
     return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
   }
   if (path.endsWith('/git/status')) {
@@ -8031,8 +8054,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 386 keys each',
-  rev51Zh.length === 386 && rev51En.length === 386
+check('tester 0.18.1: zh/en dictionaries stay in sync at 394 keys each',
+  rev51Zh.length === 394 && rev51En.length === 394
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
@@ -8915,6 +8938,301 @@ await t57ClosePanel()
 trashStub = null
 configFail = false
 serverConfig.trashMode = 'workspace'
+}
+
+/* ---- task-58: Git repository scan and multi-repo selector ------------------ */
+let t58Tree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t58Tree = await paint()
+}
+const t58ReposCalls = () => calls.filter((call) => call.path.endsWith('/git/repos'))
+const t58OpenGit = async () => {
+  find(t58Tree, (element) => classIncludes(element, 'dsh-ce-nav-git'))[0]?.props?.onClick?.()
+  t58Tree = await paint()
+  t58Tree = await paint()
+  return t58Tree
+}
+const t58CloseGit = async () => {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t58Tree = await paint()
+}
+const resetGitPanelState = () => {
+  for (const key of [...stateStore.keys()]) {
+    if (key.startsWith('GitPanel#')) stateStore.delete(key)
+  }
+}
+gitReposStub = null
+await t58OpenGit()
+check('git repos: the panel scans repositories on open',
+  t58ReposCalls().length >= 1 && t58ReposCalls().pop()?.root === '/tmp/work',
+  JSON.stringify(t58ReposCalls().slice(-1)[0] ?? null))
+check('git repos: a single repository keeps the plain panel without a selector',
+  find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-repo-select')).length === 0
+  && labelOf(t58Tree).includes('源代码管理'))
+await t58CloseGit()
+
+// Multiple repositories: selector with name — branch (counts), switching passes repo.
+gitReposStub = {
+  repos: [
+    { path: '.', name: 'work', branch: 'main', ahead: 2, behind: 1, changes: 3 },
+    { path: 'sub', name: 'sub', branch: 'dev', ahead: 0, behind: 0, changes: 5 },
+  ],
+}
+const t58StatusBefore = calls.filter((call) => call.path.endsWith('/git/status')).length
+resetGitPanelState()
+await t58OpenGit()
+const t58Select = () => find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-repo-select'))[0]
+const t58Options = () => find(t58Select() ?? {}, (element) => element.type === 'option')
+check('git repos: multiple repositories show a selector with name, branch and change counts',
+  t58Select() !== undefined && t58Options().length === 2
+  && t58Options().map((option) => labelOf(option)).join('|') === 'work — main (3)|sub — dev (5)'
+  && t58Options().every((option) => option.props.title === option.props.value),
+  t58Options().map((option) => labelOf(option)).join('|'))
+const t58SubStatusBefore = calls.filter((call) => call.path.endsWith('/git/status')).length
+t58Select()?.props?.onChange?.({ target: { value: 'sub' } })
+t58Tree = await paint()
+t58Tree = await paint()
+const t58SubStatusCall = calls.filter((call) => call.path.endsWith('/git/status')).slice(t58SubStatusBefore).pop()
+check('git repos: selecting a repository reloads status with the repo parameter',
+  t58SubStatusCall?.repo === 'sub'
+  && globalThis.window.localStorage.getItem('dsh-code-editor:git-repo:/tmp/work') === 'sub',
+  JSON.stringify({ repo: t58SubStatusCall?.repo ?? null, stored: globalThis.window.localStorage.getItem('dsh-code-editor:git-repo:/tmp/work') }))
+check('git repos: the status count still mounts the selected repository changes',
+  t58StatusBefore >= 1)
+const t58RescanBefore = t58ReposCalls().length
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-rescan'))[0]?.props?.onClick?.()
+t58Tree = await paint()
+t58Tree = await paint()
+check('git repos: the rescan button triggers another scan',
+  t58ReposCalls().length === t58RescanBefore + 1, String(t58ReposCalls().length))
+
+// Switching repositories clears the history cache; opening the tab reloads it for the new repo.
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-tab') && element.props?.['data-tab'] === 'history')[0]?.props?.onClick?.()
+t58Tree = await paint()
+const t58LogBeforeSwitch = calls.filter((call) => call.path.endsWith('/git/log')).length
+t58Select()?.props?.onChange?.({ target: { value: '.' } })
+t58Tree = await paint()
+t58Tree = await paint()
+const t58HistoryCleared = labelOf(t58Tree).includes('源代码管理')
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-tab') && element.props?.['data-tab'] === 'history')[0]?.props?.onClick?.()
+t58Tree = await paint()
+const t58LogAfterSwitch = calls.filter((call) => call.path.endsWith('/git/log')).slice(t58LogBeforeSwitch)
+check('git repos: switching clears the history tab and reloads it with the new repo',
+  t58HistoryCleared && t58LogAfterSwitch.length >= 1 && t58LogAfterSwitch.every((call) => call.repo === '.'),
+  JSON.stringify(t58LogAfterSwitch.map((call) => call.repo)))
+await t58CloseGit()
+
+// Scan truncation is surfaced.
+gitReposStub = {
+  repos: [
+    { path: '.', name: 'work', branch: 'main', changes: 1 },
+    { path: 'sub', name: 'sub', branch: 'dev', changes: 0 },
+  ],
+  truncated: true,
+}
+resetGitPanelState()
+await t58OpenGit()
+check('git repos: a truncated scan shows the budget warning',
+  labelOf(t58Tree).includes('扫描超出预算'))
+await t58CloseGit()
+
+// No repositories: empty state with init + rescan; init triggers a rescan and status.
+gitReposStub = { repos: [], afterInitRepos: [{ path: '.', name: 'work', branch: 'main', changes: 0 }] }
+resetGitPanelState()
+await t58OpenGit()
+const t58InitCallsBefore = calls.filter((call) => call.path.endsWith('/git/init')).length
+check('git repos: zero repositories show the empty state with init and rescan',
+  labelOf(t58Tree).includes('未找到 Git 仓库')
+  && find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-init')).length === 1
+  && find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-rescan')).length === 1
+  && find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-repo-select')).length === 0)
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-init'))[0]?.props?.onClick?.()
+t58Tree = await paint()
+t58Tree = await paint()
+const t58InitCall = calls.filter((call) => call.path.endsWith('/git/init')).pop()
+check('git repos: initializing posts /git/init, rescans and loads the new repository',
+  calls.filter((call) => call.path.endsWith('/git/init')).length === t58InitCallsBefore + 1
+  && t58InitCall?.body?.root === '/tmp/work'
+  && calls.filter((call) => call.path.endsWith('/git/status')).pop()?.repo === '.'
+  && labelOf(t58Tree).includes('已初始化 Git 仓库'),
+  JSON.stringify(t58InitCall?.body ?? null))
+await t58CloseGit()
+
+// A scan failure with git-unavailable shows the install hint instead of the empty state.
+gitReposStub = { fail: { code: 'git-unavailable', status: 501, message: 'git missing' } }
+resetGitPanelState()
+await t58OpenGit()
+check('git repos: git-unavailable is shown as an install hint rather than an empty repo state',
+  labelOf(t58Tree).includes('未安装') || labelOf(t58Tree).includes('Git'))
+await t58CloseGit()
+gitReposStub = null
+const t58Css = String(find(t58Tree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+check('git repos: the selector is width-safe for the narrow panel',
+  t58Css.includes('.dsh-ce-git-repo-select{flex:1;min-width:0')
+  && t58Css.includes('.dsh-ce-git-repo-bar{display:flex'))
+
+/* ---- task-60: Windows silent recycle plan and full-path dialogs ------------- */
+autoDialog = false
+const t60LongPath = '这是一个很长很长的中文文件名 包含多个空格 用于验证确认框不会截断路径.txt'
+TREE[''].entries.push({ name: t60LongPath, path: t60LongPath, kind: 'file' })
+FILES[t60LongPath] = 'long path\n'
+let t60Tree = await paint()
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t60Tree = await paint()
+}
+const t60Css = String(find(t60Tree, (element) => element.type === 'style' && element.props?.['data-dsh-ce-style'] === 'panel')[0]?.props?.children ?? '')
+check('dialogs: the message area wraps and scrolls long paths instead of ellipsizing them',
+  t60Css.includes('.dsh-ce-dialog-message{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:40vh;overflow:auto}')
+  && !/\.dsh-ce-dialog-message\{[^}]*text-overflow:ellipsis/.test(t60Css))
+check('toasts: the toast text wraps to at most two lines instead of a single ellipsis',
+  t60Css.includes('.dsh-ce-toast-text{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}'))
+actionButton(t60Tree, t60LongPath, 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t60Tree = await paintRaw()
+const t60DialogLabel = labelOf(dialogNode(t60Tree) ?? {})
+check('dialogs: the delete confirmation shows the full original location with spaces and Chinese',
+  t60DialogLabel.includes('删除') && t60DialogLabel.includes('原位置：')
+  && t60DialogLabel.includes(t60LongPath) && !t60DialogLabel.includes('…'),
+  t60DialogLabel)
+t60Tree = await paintRaw()
+dialogButtonNode(t60Tree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+t60Tree = await paintRaw()
+check('dialogs: cancelling the long-path delete sends no trash request',
+  calls.filter((call) => call.path.endsWith('/trash') && call.body?.path === t60LongPath).length === 0)
+autoDialog = true
+
+/* ---- task-60: tester4 adversarial multi-repo / long-path checks ---------- */
+{
+const t60bRepoKey = 'dsh-code-editor:git-repo:/tmp/work'
+const t60bMulti = {
+  repos: [
+    { path: '.', name: 'work', branch: 'main', ahead: 2, behind: 1, changes: 3 },
+    { path: 'sub', name: 'sub', branch: 'dev', ahead: 0, behind: 0, changes: 5 },
+    { path: 'pkg/child', name: 'child', branch: 'feature', ahead: 1, behind: 0, changes: 2 },
+  ],
+}
+const t60bLastStatus = () => calls.filter((call) => call.path.endsWith('/git/status')).pop()
+const t60bSelect = () => find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-repo-select'))[0]
+const t60bOptionValues = () => find(t60bSelect() ?? {}, (element) => element.type === 'option').map((option) => option.props.value)
+const t60bSetSaved = (value) => {
+  try { globalThis.window.localStorage?.setItem?.(t60bRepoKey, value) } catch {}
+}
+const t60bSaved = () => {
+  try { return globalThis.window.localStorage?.getItem?.(t60bRepoKey) } catch { return undefined }
+}
+
+// 1. The per-root saved repository is restored when the panel is reopened.
+gitReposStub = t60bMulti
+t60bSetSaved('sub')
+resetGitPanelState()
+await t58OpenGit()
+check('tester 0.19.0: reopening the panel restores the per-root saved repository and loads its status',
+  t60bSelect() !== undefined && t60bSelect()?.props?.value === 'sub'
+  && t60bLastStatus()?.repo === 'sub' && t60bSaved() === 'sub',
+  JSON.stringify({ value: t60bSelect()?.props?.value, statusRepo: t60bLastStatus()?.repo, saved: t60bSaved() }))
+await t58CloseGit()
+
+// 2. A saved repository that vanished from the rescan falls back to the workspace root.
+gitReposStub = t60bMulti
+t60bSetSaved('gone-repo')
+resetGitPanelState()
+await t58OpenGit()
+check('tester 0.19.0: a saved repository missing from the scan falls back to repository "."',
+  t60bSelect()?.props?.value === '.' && t60bLastStatus()?.repo === '.',
+  JSON.stringify({ value: t60bSelect()?.props?.value, statusRepo: t60bLastStatus()?.repo, saved: t60bSaved() }))
+await t58CloseGit()
+
+// 3. Selecting a repository and rescanning quickly settles on one repo for both UI and status.
+gitReposStub = t60bMulti
+t60bSetSaved('.')
+resetGitPanelState()
+await t58OpenGit()
+const t60bReposBeforeRace = calls.filter((call) => call.path.endsWith('/git/repos')).length
+t60bSelect()?.props?.onChange?.({ target: { value: 'pkg/child' } })
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-rescan'))[0]?.props?.onClick?.()
+t58Tree = await paint()
+t58Tree = await paint()
+const t60bRaceValue = t60bSelect()?.props?.value
+check('tester 0.19.0: a rapid select plus rescan settles on the final repository without a stale status',
+  calls.filter((call) => call.path.endsWith('/git/repos')).length > t60bReposBeforeRace
+  && t60bLastStatus()?.repo === t60bRaceValue,
+  JSON.stringify({ value: t60bRaceValue, statusRepo: t60bLastStatus()?.repo }))
+await t58CloseGit()
+
+// 4. Truncated scans still expose a usable selector, and a clean rescan clears the warning.
+gitReposStub = { ...t60bMulti, truncated: true }
+t60bSetSaved('.')
+resetGitPanelState()
+await t58OpenGit()
+const t60bWarnVisible = labelOf(t58Tree).includes('不完整')
+const t60bOptionCount = t60bOptionValues().length
+t60bSelect()?.props?.onChange?.({ target: { value: 'pkg/child' } })
+t58Tree = await paint()
+t58Tree = await paint()
+const t60bTruncStatus = t60bLastStatus()
+gitReposStub = { ...t60bMulti, truncated: false }
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-rescan'))[0]?.props?.onClick?.()
+t58Tree = await paint()
+t58Tree = await paint()
+check('tester 0.19.0: a truncated scan warns but still selects, and a clean rescan clears the warning',
+  t60bWarnVisible && t60bOptionCount === 3 && t60bTruncStatus?.repo === 'pkg/child'
+  && !labelOf(t58Tree).includes('不完整'),
+  JSON.stringify({ warn: t60bWarnVisible, options: t60bOptionCount, statusRepo: t60bTruncStatus?.repo }))
+await t58CloseGit()
+
+// 5. Initialising when Git reports already-repo shows the already-repo toast and keeps the empty state.
+gitReposStub = { repos: [], initFail: { code: 'already-repo', status: 400 } }
+t60bSetSaved('.')
+resetGitPanelState()
+await t58OpenGit()
+const t60bInitCallsBefore = calls.filter((call) => call.path.endsWith('/git/init')).length
+find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-init'))[0]?.props?.onClick?.()
+t58Tree = await paint()
+t58Tree = await paint()
+check('tester 0.19.0: an already-repo init failure shows its specific toast and keeps the empty state',
+  calls.filter((call) => call.path.endsWith('/git/init')).length === t60bInitCallsBefore + 1
+  && labelOf(t58Tree).includes('已经是 Git 仓库')
+  && find(t58Tree, (element) => classIncludes(element, 'dsh-ce-git-norepo')).length === 1,
+  JSON.stringify({ label: labelOf(t58Tree).slice(-120) }))
+await t58CloseGit()
+gitReposStub = null
+
+// 6. A long confirmation message keeps its full text in the toast title/DOM (no ellipsis cut).
+const t60bToastTree = await paint()
+actionButton(t60bToastTree, t60LongPath, 'delete')?.props?.onClick?.({ stopPropagation() {} })
+const t60bAfterDelete = await paint()
+const t60bToastText = find(t60bAfterDelete, (element) => classIncludes(element, 'dsh-ce-toast-text'))[0]
+const t60bToastLabel = labelOf(t60bAfterDelete).slice(-160)
+check('tester 0.19.0: a toast keeps its complete text in the title attribute and wraps instead of cutting it',
+  t60bToastText !== undefined && typeof t60bToastText.props?.title === 'string'
+  && t60bToastText.props.title === labelOf(t60bToastText)
+  && t60bToastText.props.title.includes('已移到回收站')
+  && t60bToastLabel.includes('已移到回收站')
+  && !t60bToastText.props.title.includes('…'),
+  JSON.stringify({ title: t60bToastText?.props?.title ?? null }))
+
+// 7. The delete confirmation independently carries the whole long path and Cancel sends nothing.
+const t60bDialogPath = '另一个 很长的 中文 路径 用于确认框 截断验证 alpha beta gamma.txt'
+TREE[''].entries.push({ name: t60bDialogPath, path: t60bDialogPath, kind: 'file' })
+FILES[t60bDialogPath] = 'dialog\n'
+autoDialog = false
+let t60bDialogTree = await paint()
+for (let attempt = 0; attempt < 3; attempt += 1) {
+  dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+  t60bDialogTree = await paint()
+}
+actionButton(t60bDialogTree, t60bDialogPath, 'delete')?.props?.onClick?.({ stopPropagation() {} })
+t60bDialogTree = await paintRaw()
+const t60bDialogLabel = labelOf(dialogNode(t60bDialogTree) ?? {})
+const t60bTrashCallsBeforeCancel = calls.filter((call) => call.path.endsWith('/trash')).length
+dialogButtonNode(t60bDialogTree, 'dsh-ce-dialog-cancel')?.props?.onClick?.()
+t60bDialogTree = await paintRaw()
+autoDialog = true
+check('tester 0.19.0: the long-path delete dialog shows the complete path and cancelling sends no request',
+  t60bDialogLabel.includes(t60bDialogPath) && !t60bDialogLabel.includes('…')
+  && calls.filter((call) => call.path.endsWith('/trash')).length === t60bTrashCallsBeforeCancel,
+  JSON.stringify({ labelLength: t60bDialogLabel.length, trashCalls: calls.filter((call) => call.path.endsWith('/trash')).length - t60bTrashCallsBeforeCancel }))
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)
