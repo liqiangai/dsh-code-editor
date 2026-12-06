@@ -202,7 +202,7 @@ node scripts/check-files.mjs                # 7 项：无 BOM / JSON 可解析 /
 node scripts/verify.mjs                     # 399 项：文件接口/操作 + 配置 + 执行/流 + 环境（含手输解释器即时生效）/测试（含回退 runner）/语法/ruff/quickfix/launch/symbols/definition/grep/tests-run-all/terminal + SSE
 node scripts/test-client.mjs                # 908 项：无头渲染（注册/树/编辑/对齐/高亮/查看方式/运行/跟随/差异/环境/测试/语法/诊断/格式化/运行配置/修复/命令面板/大纲/F12/保存时格式化/树操作/工具栏/查找/搜索（文件+内容）/对话框/刷新/SSE/标签右键菜单/回退 runner/终端/面板拖拽）
 node scripts/test-host-entry.mjs            # 7 项：按加载器方式跑 apply()，确认 41 条路由注册与释放
-node scripts/verify-live.mjs                # 38 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
+node scripts/verify-live.mjs                # 39 项：对运行中的网关做真实读写、执行、环境/测试（含 tests/run-all、回退 runner）/终端 echo 与非零退出码/语法/symbols/definition/mkdir/rename/delete/grep 与变化流
 node scripts/preview-ui.mjs                # 无头 Chrome 渲染 320/360/380/420 截图 + 布局指标（--worktree --label refactor --strict）
 node docs/qa/probe-0.7.0.mjs                # 39 项对抗探针（0.7.0 批次）
 node docs/qa/probe-0.8.0.mjs                # 111 项对抗探针（0.8.0 批次：路径安全/软链接/保留名/grep 上限/查找替换边界）
@@ -268,6 +268,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.19.1**：修复真实网关 Git 状态检查（`repo` 现为相对路径字符串而非布尔），并新增 `/git/repos` 扫描的 live 检查（live 38 → 39）。无功能变更。
 - **0.19.0**：源代码管理支持**多仓库**——打开面板自动扫描工作区（root 及子目录，深度 ≤4，跳过 node_modules/dist/.venv 等，预算截断提示），列出每个仓库的名称/分支/ahead-behind/变更数；多仓库时用选择器切换（按工作区记忆），0 仓库时提供「初始化仓库」（`git init`）；所有 `/git/*` 支持 `repo` 参数（越界 403/绝对 400/不存在 400）。系统回收站改用 **SHFileOperation 静默回收**（FOF_ALLOWUNDO/NOCONFIRMATION/SILENT，不再弹 Windows 截断路径的确认框）；插件确认框与 toast 改为**完整换行显示长路径**（`overflow-wrap:anywhere`，不省略）。路由 39 → **41**：`GET /git/repos`、`POST /git/init`。
 - **0.18.3**：回收站增强——彻底删除单条/清空均**二次确认**（不可恢复）；移到回收站后 toast 提供**撤销**（6 秒，`/trash/restore`，冲突 409 不覆盖）；跨卷移动 `EXDEV` 回退为递归复制 + 删源（失败清理半成品）；新增 **系统回收站可选**（`trashMode: workspace | system`，Windows `SendToRecycleBin`、macOS Finder、Linux `gio trash`，不可用 501 并提示切回）；回收站面板可切换工作区/系统模式，系统模式不可枚举/恢复。
 - **0.18.2**：文件树与编辑器之间新增**可拖拽分隔条**——左右拖动实时调整树宽（160px ~ min(560px, 容器 60%)），双击复位 240px，键盘 `←/→`（Shift 加速）与 `Home`，宽度记忆到 localStorage，拖拽不误触文件、移出窗口仍跟随；`≤360px` 自动隐藏并固定 112px。

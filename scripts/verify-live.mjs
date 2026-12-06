@@ -256,9 +256,16 @@ check('live: git status reports a non-repository workspace as repo:false',
   JSON.stringify(gitNonRepo.body?.repo ?? gitNonRepo.body?.error))
 const gitRepo = await api(`/git/status?root=${encodeURIComponent(join(ROOT, 'dsh-code-editor'))}`)
 check('live: git status reports the plugin repository branch and changes',
-  gitRepo.status === 200 && gitRepo.body?.repo === true && typeof gitRepo.body?.branch === 'string'
+  gitRepo.status === 200 && (gitRepo.body?.repo === true || typeof gitRepo.body?.repo === 'string')
+  && typeof gitRepo.body?.branch === 'string'
   && Array.isArray(gitRepo.body?.changes) && gitRepo.body.changes.every((change) => typeof change?.path === 'string'),
-  JSON.stringify({ branch: gitRepo.body?.branch, changes: (gitRepo.body?.changes ?? []).length }))
+  JSON.stringify({ repo: gitRepo.body?.repo, branch: gitRepo.body?.branch, changes: (gitRepo.body?.changes ?? []).length }))
+const gitRepos = await api(`/git/repos?root=${encodeURIComponent(join(ROOT, 'dsh-code-editor'))}`)
+check('live: git repos scans the workspace and reports the root repository',
+  gitRepos.status === 200 && Array.isArray(gitRepos.body?.repos)
+  && gitRepos.body.repos.some((repo) => repo?.path === '.' && typeof repo?.name === 'string'),
+  JSON.stringify((gitRepos.body?.repos ?? []).map((repo) => repo?.path)))
+
 
 rmSync(DIR, { recursive: true, force: true })
 check('live: cleaned up', !existsSync(DIR))
