@@ -275,7 +275,18 @@ window.__ModuleLoader__.load({
       'mode.markdown': 'Markdown 编辑器',
       'mode.text': '文本编辑器',
       'mode.preview': 'Markdown 预览',
+      'mode.pdf': 'PDF 阅读器',
       'mode.switch': '切换查看方式',
+      'pdf.loading': '正在加载 PDF…',
+      'pdf.pageOf': '第 {page} / {total} 页',
+      'pdf.prev': '上一页',
+      'pdf.next': '下一页',
+      'pdf.zoomIn': '放大',
+      'pdf.zoomOut': '缩小',
+      'pdf.fitWidth': '适合宽度',
+      'pdf.error': 'PDF 加载失败：{message}',
+      'pdf.openRaw': '在新标签页打开',
+      'pdf.hint': '滚动翻页，Ctrl + 滚轮缩放',
       'run.label': '运行',
       'run.test': '运行测试',
       'run.hint': '运行当前 Python 文件（会先保存）',
@@ -672,7 +683,18 @@ window.__ModuleLoader__.load({
       'mode.markdown': 'Markdown editor',
       'mode.text': 'Text editor',
       'mode.preview': 'Markdown preview',
+      'mode.pdf': 'PDF reader',
       'mode.switch': 'Switch view mode',
+      'pdf.loading': 'Loading PDF…',
+      'pdf.pageOf': 'Page {page} / {total}',
+      'pdf.prev': 'Previous page',
+      'pdf.next': 'Next page',
+      'pdf.zoomIn': 'Zoom in',
+      'pdf.zoomOut': 'Zoom out',
+      'pdf.fitWidth': 'Fit width',
+      'pdf.error': 'Could not load the PDF: {message}',
+      'pdf.openRaw': 'Open in a new tab',
+      'pdf.hint': 'Scroll to read, Ctrl + wheel to zoom',
       'run.label': 'Run',
       'run.test': 'Run tests',
       'run.hint': 'Run the current Python file (saves first)',
@@ -1473,6 +1495,7 @@ window.__ModuleLoader__.load({
     }
 
     function fileIconPath(path) {
+      if (isPdfPath(path)) return 'pdf'
       const language = languageOf(path)
       if (language === 'js' || language === 'ts') return 'js'
       if (language === 'json') return 'json'
@@ -1501,9 +1524,16 @@ window.__ModuleLoader__.load({
     const MODE_CODE = 'code'
     const MODE_TEXT = 'text'
     const MODE_PREVIEW = 'preview'
+    const MODE_PDF = 'pdf'
+
+    /** True for binary PDFs: the panel renders them instead of editing text. */
+    function isPdfPath(path) {
+      return /\.pdf$/i.test(String(path ?? ''))
+    }
 
     /** The "open with" choices for one file, mirroring an editor's view-mode menu. */
     function modesFor(path) {
+      if (isPdfPath(path)) return [{ id: MODE_PDF, key: 'mode.pdf' }]
       const markdown = languageOf(path) === 'md'
       const modes = [
         { id: MODE_CODE, key: markdown ? 'mode.markdown' : 'mode.code' },
@@ -1514,9 +1544,315 @@ window.__ModuleLoader__.load({
     }
 
     function modeKey(mode, path) {
+      if (mode === MODE_PDF) return 'mode.pdf'
       if (mode === MODE_PREVIEW) return 'mode.preview'
       if (mode === MODE_TEXT) return 'mode.text'
       return languageOf(path) === 'md' ? 'mode.markdown' : 'mode.code'
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* PDF viewing                                                         */
+    /* ------------------------------------------------------------------ */
+
+    const PDF_ZOOM_MIN = 0.4
+    const PDF_ZOOM_MAX = 4
+    const PDF_ZOOM_STEP = 0.15
+    let pdfLibrary = null
+    let pdfLibraryLoading = null
+
+    function pdfAssetUrl(file) {
+      return `/${ROUTE_PREFIX}vendor/${file}`
+    }
+
+    /** The raw-bytes URL for one PDF; the mtime is a cache-busting parameter only. */
+    function pdfRawUrl(root, path, mtimeMs) {
+      return endpoint('raw', { root, path, v: String(Number(mtimeMs) || 0) })
+    }
+
+    /** Load the vendored pdf.js once; its worker boots from the same origin. */
+    function loadPdfJs() {
+      if (pdfLibrary !== null) return Promise.resolve(pdfLibrary)
+      if (pdfLibraryLoading !== null) return pdfLibraryLoading
+      pdfLibraryLoading = new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = pdfAssetUrl('pdf.min.js')
+        script.async = true
+        script.onload = () => {
+          const lib = window.pdfjsLib
+          if (lib === undefined || lib === null) {
+            reject(new Error('pdfjs-unavailable'))
+            return
+          }
+          try {
+            lib.GlobalWorkerOptions.workerSrc = pdfAssetUrl('pdf.worker.min.js')
+          } catch (error) {
+            /* a worker-less fallback still renders, more slowly */
+          }
+          pdfLibrary = lib
+          resolve(lib)
+        }
+        script.onerror = () => { reject(new Error('pdfjs-load-failed')) }
+        document.head.appendChild(script)
+      }).catch((error) => {
+        pdfLibraryLoading = null
+        throw error
+      })
+      return pdfLibraryLoading
+    }
+
+    /** One lazily rendered PDF page: the canvas is drawn when the page nears the viewport. */
+    function PdfPage({ doc, pageNumber, scale, onMount }) {
+      const wrapRef = useRef(null)
+      const canvasRef = useRef(null)
+      const [visible, setVisible] = useState(false)
+      const [size, setSize] = useState(null)
+
+      useEffect(() => {
+        const wrap = wrapRef.current
+        if (wrap === null || typeof onMount !== 'function') return undefined
+        onMount(wrap)
+        return () => onMount(null)
+      }, [onMount])
+
+      useEffect(() => {
+        const wrap = wrapRef.current
+        if (wrap === null || typeof IntersectionObserver !== 'function') {
+          setVisible(true)
+          return undefined
+        }
+        const observer = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              setVisible(true)
+              observer.disconnect()
+            }
+          }
+        }, { rootMargin: '800px 0px' })
+        observer.observe(wrap)
+        return () => observer.disconnect()
+      }, [])
+
+      useEffect(() => {
+        if (!visible || doc === null) return undefined
+        let cancelled = false
+        let task = null
+        doc.getPage(pageNumber).then((page) => {
+          if (cancelled) return
+          const canvas = canvasRef.current
+          if (canvas === null) return
+          const viewport = page.getViewport({ scale })
+          const ratio = Math.min(2, Number(window.devicePixelRatio) || 1)
+          canvas.width = Math.max(1, Math.floor(viewport.width * ratio))
+          canvas.height = Math.max(1, Math.floor(viewport.height * ratio))
+          canvas.style.width = `${Math.floor(viewport.width)}px`
+          canvas.style.height = `${Math.floor(viewport.height)}px`
+          setSize({ width: Math.floor(viewport.width), height: Math.floor(viewport.height) })
+          const context = canvas.getContext('2d')
+          if (context === null) return
+          try {
+            task = page.render({
+              canvasContext: context,
+              viewport,
+              transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+            })
+            const pending = task.promise
+            if (pending !== undefined && pending !== null && typeof pending.catch === 'function') pending.catch(() => {})
+          } catch (error) {
+            /* a cancelled or superseded render leaves the last painted page */
+          }
+        }).catch(() => {})
+        return () => {
+          cancelled = true
+          if (task !== null) {
+            try { task.cancel() } catch (error) { /* already settled */ }
+          }
+        }
+      }, [doc, pageNumber, scale, visible])
+
+      return h('div', {
+        ref: wrapRef,
+        className: 'dsh-ce-pdf-page',
+        style: size === null ? undefined : { width: `${size.width}px`, height: `${size.height}px` },
+      },
+        h('canvas', { ref: canvasRef, className: 'dsh-ce-pdf-canvas' }),
+        size === null ? h('span', { className: 'dsh-ce-pdf-page-no' }, String(pageNumber)) : null,
+      )
+    }
+
+    /** The PDF document pane: page list, page navigation, zoom and fit-to-width. */
+    function PdfViewer({ root, path, mtimeMs }) {
+      const [status, setStatus] = useState({ kind: 'loading', message: null })
+      const [doc, setDoc] = useState(null)
+      const [pageCount, setPageCount] = useState(0)
+      const [page, setPage] = useState(1)
+      const [zoom, setZoom] = useState(1)
+      const [fitScale, setFitScale] = useState(1)
+      const hostRef = useRef(null)
+      const scrollRef = useRef(null)
+      const pageRefs = useRef(new Map())
+      const docRef = useRef(null)
+      const pageRef = useRef(1)
+
+      useEffect(() => {
+        let cancelled = false
+        setStatus({ kind: 'loading', message: null })
+        setDoc(null)
+        setPageCount(0)
+        setPage(1)
+        setZoom(1)
+        pageRef.current = 1
+        loadPdfJs()
+          .then((lib) => lib.getDocument({ url: pdfRawUrl(root, path, mtimeMs), isEvalSupported: false }).promise)
+          .then(async (next) => {
+            if (cancelled) return
+            const first = await next.getPage(1)
+            if (cancelled) return
+            const base = first.getViewport({ scale: 1 })
+            const host = hostRef.current
+            const width = host === null ? 720 : Math.max(240, host.clientWidth - 28)
+            docRef.current = next
+            setFitScale(Math.min(PDF_ZOOM_MAX, Math.max(0.2, width / Math.max(1, base.width))))
+            setPageCount(next.numPages)
+            setDoc(next)
+            setStatus({ kind: 'ready', message: null })
+          })
+          .catch((error) => {
+            if (cancelled) return
+            setStatus({ kind: 'error', message: String(error?.message ?? error) })
+          })
+        return () => {
+          cancelled = true
+          const previous = docRef.current
+          docRef.current = null
+          if (previous !== null) {
+            try { previous.destroy() } catch (error) { /* already gone */ }
+          }
+        }
+      }, [root, path, mtimeMs])
+
+      const scale = Math.min(PDF_ZOOM_MAX, Math.max(0.2, fitScale * zoom))
+
+      const goToPage = useCallback((next) => {
+        const total = pageCount
+        if (total === 0) return
+        const target = Math.min(total, Math.max(1, Math.round(Number(next) || 1)))
+        pageRef.current = target
+        setPage(target)
+        const element = pageRefs.current.get(target)
+        if (element !== undefined && element !== null && typeof element.scrollIntoView === 'function') {
+          element.scrollIntoView({ block: 'start' })
+        }
+      }, [pageCount])
+
+      const onScroll = useCallback(() => {
+        const scroller = scrollRef.current
+        if (scroller === null) return
+        const top = scroller.scrollTop
+        let current = 1
+        for (const [number, element] of pageRefs.current) {
+          if (element !== null && element.offsetTop - 32 <= top) current = Math.max(current, number)
+        }
+        if (current !== pageRef.current) {
+          pageRef.current = current
+          setPage(current)
+        }
+      }, [])
+
+      const onWheel = useCallback((event) => {
+        if (event.ctrlKey !== true && event.metaKey !== true) return
+        event.preventDefault()
+        setZoom((value) => {
+          const next = event.deltaY < 0 ? value + PDF_ZOOM_STEP : value - PDF_ZOOM_STEP
+          return Math.min(PDF_ZOOM_MAX, Math.max(PDF_ZOOM_MIN, Number(next.toFixed(2))))
+        })
+      }, [])
+
+      const registerPage = useCallback((number, element) => {
+        if (element === null) pageRefs.current.delete(number)
+        else pageRefs.current.set(number, element)
+      }, [])
+
+      const toolbar = h('div', { className: 'dsh-ce-pdf-toolbar', role: 'toolbar', 'aria-label': t('mode.pdf') },
+        h('span', { className: 'dsh-ce-pdf-name', title: path }, String(path).split('/').pop() ?? ''),
+        h('span', { className: 'dsh-ce-pdf-count' }, t('pdf.pageOf', { page, total: pageCount })),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn',
+          title: t('pdf.prev'),
+          'aria-label': t('pdf.prev'),
+          disabled: status.kind !== 'ready' || page <= 1,
+          onClick: () => goToPage(page - 1),
+        }, '‹'),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn',
+          title: t('pdf.next'),
+          'aria-label': t('pdf.next'),
+          disabled: status.kind !== 'ready' || page >= pageCount,
+          onClick: () => goToPage(page + 1),
+        }, '›'),
+        h('span', { className: 'dsh-ce-pdf-gap', 'aria-hidden': true }),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn',
+          title: t('pdf.zoomOut'),
+          'aria-label': t('pdf.zoomOut'),
+          disabled: status.kind !== 'ready',
+          onClick: () => setZoom((value) => Math.max(PDF_ZOOM_MIN, Number((value - PDF_ZOOM_STEP).toFixed(2)))),
+        }, '−'),
+        h('span', { className: 'dsh-ce-pdf-zoom' }, `${Math.round(scale * 100)}%`),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn',
+          title: t('pdf.zoomIn'),
+          'aria-label': t('pdf.zoomIn'),
+          disabled: status.kind !== 'ready',
+          onClick: () => setZoom((value) => Math.min(PDF_ZOOM_MAX, Number((value + PDF_ZOOM_STEP).toFixed(2)))),
+        }, '+'),
+        h('button', {
+          type: 'button',
+          className: 'dsh-ce-btn',
+          title: t('pdf.fitWidth'),
+          disabled: status.kind !== 'ready',
+          onClick: () => setZoom(1),
+        }, t('pdf.fitWidth')),
+      )
+
+      let body
+      if (status.kind === 'loading') {
+        body = h('div', { className: 'dsh-ce-pdf-state' }, t('pdf.loading'))
+      } else if (status.kind === 'error') {
+        body = h('div', { className: 'dsh-ce-pdf-state dsh-ce-pdf-state-error' },
+          h('span', null, t('pdf.error', { message: status.message })),
+          h('a', {
+            className: 'dsh-ce-btn',
+            href: pdfRawUrl(root, path, mtimeMs),
+            target: '_blank',
+            rel: 'noreferrer',
+          }, t('pdf.openRaw')),
+        )
+      } else {
+        body = h('div', {
+          ref: scrollRef,
+          className: 'dsh-ce-pdf-scroll',
+          onScroll,
+          onWheel,
+        },
+          ...Array.from({ length: pageCount }, (_, index) => h(PdfPage, {
+            key: `page:${index + 1}`,
+            doc,
+            pageNumber: index + 1,
+            scale,
+            onMount: (element) => registerPage(index + 1, element),
+          })),
+        )
+      }
+
+      return h('div', { ref: hostRef, className: 'dsh-ce-pdf' },
+        toolbar,
+        body,
+        h('div', { className: 'dsh-ce-pdf-hint' }, t('pdf.hint')),
+      )
     }
 
     function inlineNodes(text, prefix) {
@@ -2538,16 +2874,19 @@ window.__ModuleLoader__.load({
   .dsh-ce-side{width:112px!important}
   .dsh-ce-splitter{display:none}
 }
-@media (max-width:360px){
-  .dsh-ce-side{width:112px}
-  .dsh-ce-head.dsh-ce-rootbar{gap:4px;padding:6px 6px}
-  .dsh-ce-actions{gap:1px;padding:0}
-  .dsh-ce-actions .dsh-ce-btn,.dsh-ce-act-more{width:24px;height:24px;min-height:24px;font-size:12px;padding:0}
-  .dsh-ce-nav-btn{font-size:10px;padding:0 2px}
-  .dsh-ce-tabbar .dsh-ce-tab{min-width:88px;max-width:none}
-  .dsh-ce-tabbar .dsh-ce-tab-close{width:18px;height:18px}
-  .dsh-ce-rootbar .dsh-ce-root-input{font-size:10.5px;padding:0 4px}
-}
+.dsh-ce-pdf{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-pdf-toolbar{display:flex;align-items:center;gap:2px;height:30px;flex:none;padding:0 6px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-pdf-name{font-size:11.5px;color:var(--dsw-alias-label-primary);max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-pdf-count{font-size:11px;color:var(--dsw-alias-label-secondary);margin-left:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-ce-pdf-gap{flex:1}
+.dsh-ce-pdf-zoom{font-size:11px;color:var(--dsw-alias-label-secondary);min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+.dsh-ce-pdf-scroll{flex:1;min-height:0;overflow:auto;padding:12px 14px 24px;display:flex;flex-direction:column;align-items:center;gap:12px;position:relative;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-pdf-page{position:relative;flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);border-radius:2px;overflow:hidden;min-height:120px;min-width:80px}
+.dsh-ce-pdf-canvas{display:block}
+.dsh-ce-pdf-page-no{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#9aa0a6}
+.dsh-ce-pdf-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}
+.dsh-ce-pdf-state-error{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-pdf-hint{flex:none;padding:4px 8px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));border-top:1px solid var(--dsw-alias-border-l1)}
 `
 
     /* ------------------------------------------------------------------ */
@@ -2584,6 +2923,7 @@ window.__ModuleLoader__.load({
         css: 'var(--dsw-alias-brand-primary)',
         html: 'var(--dsw-alias-state-error-primary)',
         md: 'var(--dsw-alias-brand-primary)',
+        pdf: 'var(--dsw-alias-state-error-primary)',
         py: 'var(--dsw-alias-brand-primary)',
         sh: 'var(--dsw-alias-state-success-primary)',
         yaml: 'var(--dsw-alias-state-success-primary)',
@@ -4714,7 +5054,9 @@ window.__ModuleLoader__.load({
           const restored = []
           for (const path of stored.tabs) {
             try {
-              const payload = await callApi('file', { params: { root, path } })
+              const payload = isPdfPath(path)
+                ? { path, text: '', eol: '\n', mtimeMs: 0, pdf: true }
+                : await callApi('file', { params: { root, path } })
               restored.push(makeTab(payload, stored.modes?.[path]))
             } catch (error) {
               /* a stale tab is skipped */
@@ -4852,7 +5194,9 @@ window.__ModuleLoader__.load({
         }
         setStatus({ kind: 'loading', message: t('panel.loading') })
         try {
-          const payload = await callApi('file', { params: { root, path } })
+          const payload = isPdfPath(path)
+            ? { path, text: '', eol: '\n', mtimeMs: 0, pdf: true }
+            : await callApi('file', { params: { root, path } })
           const tab = makeTab(payload)
           setTabs((current) => {
             if (current.some((item) => item.path === tab.path)) return current
@@ -5508,7 +5852,7 @@ window.__ModuleLoader__.load({
 
       const saveActive = useCallback(async (force = false) => {
         const target = tabsRef.current[activeIndex]
-        if (!target || target.loading) return
+        if (!target || target.loading || target.mode === MODE_PDF) return
         let nextText = target.text
         // Format-on-save never blocks the write: a missing/broken ruff just warns.
         if (formatOnSave && /\.py$/i.test(target.path)) {
@@ -5566,7 +5910,7 @@ window.__ModuleLoader__.load({
 
       const reloadActive = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
-        if (!target) return
+        if (!target || target.mode === MODE_PDF) return
         try {
           const payload = await callApi('file', { params: { root, path: target.path } })
           const tab = makeTab(payload)
@@ -7189,7 +7533,9 @@ window.__ModuleLoader__.load({
                       onKeepMine: () => void keepMyVersion(),
                       onClose: () => updateActive({ diff: null }),
                     })
-                    : active.mode === MODE_PREVIEW
+                    : active.mode === MODE_PDF
+                      ? h(PdfViewer, { root, path: active.path, mtimeMs: active.mtimeMs })
+                      : active.mode === MODE_PREVIEW
                       ? h(MarkdownPreview, { text: active.text })
                       : h(CodeEditor, {
                         text: active.text,
@@ -7503,7 +7849,8 @@ window.__ModuleLoader__.load({
     function makeTab(payload, mode) {
       const text = typeof payload.text === 'string' ? payload.text : ''
       const path = String(payload.path ?? '')
-      const requested = typeof mode === 'string' ? mode : MODE_CODE
+      const pdf = payload.pdf === true || isPdfPath(path)
+      const requested = typeof mode === 'string' ? mode : (pdf ? MODE_PDF : MODE_CODE)
       const resolved = requested === MODE_PREVIEW && languageOf(path) !== 'md' ? MODE_CODE : requested
       return {
         path,
@@ -7515,7 +7862,7 @@ window.__ModuleLoader__.load({
         stale: false,
         loading: false,
         created: false,
-        mode: resolved === MODE_TEXT || resolved === MODE_PREVIEW ? resolved : MODE_CODE,
+        mode: pdf ? MODE_PDF : (resolved === MODE_TEXT || resolved === MODE_PREVIEW ? resolved : MODE_CODE),
       }
     }
 
@@ -8184,6 +8531,15 @@ window.__ModuleLoader__.load({
       apply,
       __test: {
         CodeEditor,
+        PDF_ZOOM_MAX,
+        PDF_ZOOM_MIN,
+        PdfPage,
+        PdfViewer,
+        isPdfPath,
+        loadPdfJs,
+        MODE_PDF,
+        modesFor,
+        pdfRawUrl,
         CSS,
         OutputPanel,
         TerminalView,

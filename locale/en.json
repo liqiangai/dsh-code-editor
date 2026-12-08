@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Code editor",
-    "description": "Opens a VS Code-style editor in the right sidebar of this conversation: browse the workspace, open tabs, edit with syntax highlighting and save back to disk, with quick open and a dirty-state guard."
+    "description": "Opens a VS Code-style editor in the right sidebar of this conversation: browse the workspace, open tabs, edit with syntax highlighting and save back to disk, with quick open, a dirty-state guard and a PDF reader."
   }
 }
