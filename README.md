@@ -15,6 +15,12 @@
 - **文件树右键菜单**：在文件/目录行上右键可「打开 / 展开或折叠 / 在文件资源管理器中显示 / 复制相对路径 / 重命名 / 删除」，目录额外提供「新建文件… / 新建文件夹…」；与标签右键菜单、编辑器选区菜单互斥，菜单打开时 F5/Ctrl+S 不穿透。
 - **查看方式下拉菜单**（类似 vs Code 的 Reopen Editor With / Markdown 预览）：活动标签上的 `⌄` 打开菜单，可在「代码编辑器 / Markdown 编辑器 / 文本编辑器 / Markdown 预览」之间切换；Markdown 文件提供渲染预览，非 Markdown 文件只提供两种编辑模式。选择会按文件记住。
 - **PDF 阅读器（0.20.0）**：`.pdf` 不再走文本接口（二进制会被 415 拒绝），而是进入「PDF 阅读器」查看方式，用随插件打包的 pdf.js（`vendor/`，Apache-2.0，不走 CDN）逐页渲染到画布：连续滚动翻页、`‹ / ›` 上下页、`− / +` 缩放（40%–400%）、「适合宽度」、`Ctrl + 滚轮` 缩放，工具栏实时显示页码与缩放比例；页面按可视区域懒渲染，大文档也不一次性解码全部页。加载失败时显示错误原因并提供「在新标签页打开」回退（Electron 自带的 Chrome PDF 插件默认关闭，所以不能依赖 `<iframe>`）。
+- **更多格式的查看方式（0.21.0）**：双击即用对应的查看器打开，不再落到文本编辑器报二进制错误——
+  - **表格**（`csv`/`tsv`）：浏览器内按 RFC 4180 解析（引号、转义引号、CRLF），自动猜分隔符（`,`/Tab/`;`）、可切换「首行作表头」，粘性表头 + 斑马纹，超过 1500 行 × 60 列只渲染前段并提示；仍可切回代码/文本编辑。
+  - **Excel**（`xlsx`/`xlsm`/`xls`）：用随包携带的 SheetJS 0.18.5（Apache-2.0）解析，多工作表用标签切换，日期/数字按单元格格式显示，同样走共享表格网格。
+  - **网页**（`html`/`htm`）：以 `sandbox` iframe 预览（脚本可选开关、可重新加载）；宿主对 `/raw` 的 HTML/SVG 响应同时下发 `Content-Security-Policy: sandbox`，即使「在新标签页打开」也是不透明源，读不到 DSH 的接口权限。
+  - **媒体**（`mp4`/`webm`/`mov`/`mp3`/`wav`/`m4a` 等）：原生 `<video>`/`<audio>` 播放器，依赖 `/raw` 的 Range 支持，可拖动进度。
+  - **图片**（`png`/`jpg`/`gif`/`webp`/`avif`/`bmp`/`ico`/`svg`）：棋盘底、适应窗口 / 实际大小切换。
 - **语法高亮**：JS/TS、JSON、CSS、HTML/XML/SVG、Markdown、Python/Shell/YAML、SQL、Go/Rust/Java/C、diff 等按扩展名识别。
 - **编辑体验**：行号栏、Tab/Shift+Tab 缩进、回车自动缩进、`{`/`(` 后自动补一层缩进，状态栏显示行列号、编码、换行符。高亮层与输入层强制同字体/同行高/同盒模型、关闭连字、隐藏 textarea 占位滚动条，并在文本/标签变化后主动同步滚动位置（详见「已知限制」里的对齐说明）。
 - **面板内对话框**：新建/重命名/删除确认/手输解释器路径都用面板内模态输入框（Enter 提交、Esc/取消、点遮罩关闭），不依赖 Electron 不支持的 `window.prompt`；对话框打开时编辑器快捷键不穿透。
@@ -103,8 +109,8 @@ plugin_manager  action: install_bundle  target: <克隆目录的绝对路径>
 | GET | `/info?root=` | 校验 root，返回 `defaultRoot`、单文件上限 |
 | GET | `/tree?root=&path=` | 列一层目录（目录优先，最多 2000 条） |
 | GET | `/file?root=&path=` | 读取文本文件（≤2 MB；二进制/超大返回明确错误码） |
-| GET/HEAD | `/raw?root=&path=` | 原始字节（PDF/图片）：`application/pdf` 等正确 content-type、`Content-Disposition: inline`、`Accept-Ranges: bytes`；支持单段 `Range` 返回 206 + `Content-Range`，越界 416，超大（>256 MB）413；仍做 `..`/realpath 包含校验 |
-| GET/HEAD | `/vendor/pdf.min.js`、`/vendor/pdf.worker.min.js` | 插件自带的 pdf.js 与 worker（`text/javascript`，供阅读器与 worker 同源加载） |
+| GET/HEAD | `/raw?root=&path=` | 原始字节（PDF/图片/表格/Excel/HTML/音视频）：按扩展名给 content-type、`Content-Disposition: inline`、`Accept-Ranges: bytes`；支持单段 `Range` 返回 206 + `Content-Range`，越界 416，超大（>256 MB）413；HTML/SVG 额外带 `Content-Security-Policy: sandbox`；仍做 `..`/realpath 包含校验 |
+| GET/HEAD | `/vendor/pdf.min.js`、`/vendor/pdf.worker.min.js`、`/vendor/xlsx.full.min.js` | 插件自带的 pdf.js、PDF worker 与 SheetJS（`text/javascript`，同源加载） |
 | POST | `/file` | `{ root, path, text, expectedMtimeMs, create }` 原子保存，mtime 不匹配返回 409 `stale` |
 | GET | `/search?root=&q=` | 有界遍历的快速打开（最多 8000 个文件） |
 | POST | `/grep` | `{ root, q, caseSensitive?, wholeWord? }` 工作区搜索，返回 `{ results, truncated, scanned }` |
@@ -271,6 +277,8 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.21.1**：修 0.21.0 的两个缺陷——`/vendor/xlsx.full.min.js` 漏注册路由（Excel 查看器本会 404，现与 pdf 两个脚本一起服务）；`.xhtml` 客户端归为网页预览但服务端 MIME 表缺项（返回 `application/octet-stream` 且无沙箱头，现按 `text/html` + CSP sandbox 处理）。另外 `__test` 补导出 `modeKey`/`VIEWER_MODE_KEYS`，CSV 解析修正 `""` 这种单字段空行的边界，文件树按查看器类型着色。
+- **0.21.0**：更多文件格式可直接打开——**CSV/TSV 表格查看器**（自动猜分隔符、首行表头开关、粘性表头，1500×60 上限提示）、**XLSX/XLSM/XLS 查看器**（随包 SheetJS 0.18.5，多工作表切换，按单元格格式显示日期数字）、**HTML/HTM 网页预览**（sandbox iframe、脚本开关、重载）、**音视频播放器**（mp4/webm/mov/mp3/wav/m4a 等，靠 Range 拖动）、**图片查看器**（png/jpg/gif/webp/avif/bmp/ico/svg，适应窗口/实际大小）。`/raw` 按扩展名补齐 MIME（text/csv、xlsx、text/html、video/mp4、audio/* 等）并对 HTML/SVG 下发 `Content-Security-Policy: sandbox`，即使新标签页打开也是不透明源；新增 `/vendor/xlsx.full.min.js`。PDF 仍走 0.20.0 的阅读器。
 - **0.20.0**：新增 **PDF 阅读器**——`.pdf` 走新的「PDF 阅读器」查看方式，用随包携带的 pdf.js 逐页画布渲染（连续滚动、上下页、40%–400% 缩放、适合宽度、`Ctrl+滚轮` 缩放、懒渲染），不再落到文本编辑器报「二进制文件无法编辑」；加载失败有错误说明与「在新标签页打开」回退。路由 43 → **44**：`GET/HEAD /raw`（正确 content-type、`inline`、单段 Range 206/416、256 MB 上限、realpath 包含校验），以及 `/vendor/pdf.min.js`、`/vendor/pdf.worker.min.js` 两个只读静态路由（不计入旧路由数的独立注册，共 +3）。非 PDF 文件行为不变。
 - **0.19.1**：修复真实网关 Git 状态检查（`repo` 现为相对路径字符串而非布尔），并新增 `/git/repos` 扫描的 live 检查（live 38 → 39）。无功能变更。
 - **0.19.0**：源代码管理支持**多仓库**——打开面板自动扫描工作区（root 及子目录，深度 ≤4，跳过 node_modules/dist/.venv 等，预算截断提示），列出每个仓库的名称/分支/ahead-behind/变更数；多仓库时用选择器切换（按工作区记忆），0 仓库时提供「初始化仓库」（`git init`）；所有 `/git/*` 支持 `repo` 参数（越界 403/绝对 400/不存在 400）。系统回收站改用 **SHFileOperation 静默回收**（FOF_ALLOWUNDO/NOCONFIRMATION/SILENT，不再弹 Windows 截断路径的确认框）；插件确认框与 toast 改为**完整换行显示长路径**（`overflow-wrap:anywhere`，不省略）。路由 39 → **41**：`GET /git/repos`、`POST /git/init`。

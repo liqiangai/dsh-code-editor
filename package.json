@@ -1,9 +1,9 @@
 {
   "name": "dsh-code-editor",
-  "version": "0.20.0",
+  "version": "0.21.1",
   "private": true,
   "type": "module",
-  "description": "A VS Code-style code editor in the DSH Web right sidebar: file tree, tabs, view modes, a PDF reader, follow-along changes with diffs, Python environment selection and run/test with captured output.",
+  "description": "A VS Code-style code editor in the DSH Web right sidebar: file tree, tabs, view modes, PDF/CSV/XLSX/HTML/media/image viewers, follow-along changes with diffs, Python environment selection and run/test with captured output.",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",
@@ -29,7 +29,9 @@
     "icon.svg",
     "vendor/pdf.min.js",
     "vendor/pdf.worker.min.js",
+    "vendor/xlsx.full.min.js",
     "vendor/LICENSE.pdfjs.txt",
+    "vendor/LICENSE.sheetjs.txt",
     "README.md",
     "LICENSE"
   ],

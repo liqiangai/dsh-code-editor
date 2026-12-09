@@ -287,6 +287,27 @@ window.__ModuleLoader__.load({
       'pdf.error': 'PDF 加载失败：{message}',
       'pdf.openRaw': '在新标签页打开',
       'pdf.hint': '滚动翻页，Ctrl + 滚轮缩放',
+      'mode.sheet': '表格查看器',
+      'mode.html': '网页预览',
+      'mode.media': '媒体播放器',
+      'mode.image': '图片查看器',
+      'view.loading': '正在加载…',
+      'view.error': '无法打开：{message}',
+      'view.openRaw': '在新标签页打开',
+      'view.reload': '重新加载',
+      'view.retry': '重试',
+      'view.rows': '{rows} 行 × {cols} 列',
+      'view.truncated': '内容过大，只显示前 {rows} 行 × {cols} 列',
+      'view.header': '首行作表头',
+      'view.delimiter': '分隔符',
+      'view.actual': '实际大小',
+      'view.fit': '适合窗口',
+      'view.scriptsOn': '启用脚本',
+      'view.scriptsOff': '禁用脚本',
+      'view.scriptsTitle': '允许网页里的脚本运行（沙箱隔离）',
+      'view.sandboxNote': '网页在隔离沙箱中运行，无法访问 DSH 接口；相对路径的资源可能加载不到',
+      'view.mediaError': '这个文件无法在该浏览器里播放',
+      'view.unsupported': '暂不支持这种文件类型',
       'run.label': '运行',
       'run.test': '运行测试',
       'run.hint': '运行当前 Python 文件（会先保存）',
@@ -695,6 +716,27 @@ window.__ModuleLoader__.load({
       'pdf.error': 'Could not load the PDF: {message}',
       'pdf.openRaw': 'Open in a new tab',
       'pdf.hint': 'Scroll to read, Ctrl + wheel to zoom',
+      'mode.sheet': 'Table viewer',
+      'mode.html': 'Web page preview',
+      'mode.media': 'Media player',
+      'mode.image': 'Image viewer',
+      'view.loading': 'Loading…',
+      'view.error': 'Could not open the file: {message}',
+      'view.openRaw': 'Open in a new tab',
+      'view.reload': 'Reload',
+      'view.retry': 'Retry',
+      'view.rows': '{rows} rows × {cols} columns',
+      'view.truncated': 'Showing the first {rows} rows × {cols} columns',
+      'view.header': 'First row is a header',
+      'view.delimiter': 'Delimiter',
+      'view.actual': 'Actual size',
+      'view.fit': 'Fit to window',
+      'view.scriptsOn': 'Enable scripts',
+      'view.scriptsOff': 'Disable scripts',
+      'view.scriptsTitle': 'Let the page run scripts inside the sandbox',
+      'view.sandboxNote': 'The page runs in an isolated sandbox: it cannot reach the DSH API, and relative assets may not load',
+      'view.mediaError': 'This file cannot be played in this browser',
+      'view.unsupported': 'This file type has no viewer yet',
       'run.label': 'Run',
       'run.test': 'Run tests',
       'run.hint': 'Run the current Python file (saves first)',
@@ -1495,7 +1537,8 @@ window.__ModuleLoader__.load({
     }
 
     function fileIconPath(path) {
-      if (isPdfPath(path)) return 'pdf'
+      const viewer = viewerKindOf(path)
+      if (viewer !== null) return viewer
       const language = languageOf(path)
       if (language === 'js' || language === 'ts') return 'js'
       if (language === 'json') return 'json'
@@ -1525,6 +1568,7 @@ window.__ModuleLoader__.load({
     const MODE_TEXT = 'text'
     const MODE_PREVIEW = 'preview'
     const MODE_PDF = 'pdf'
+    const MODE_VIEW = 'view'
 
     /** True for binary PDFs: the panel renders them instead of editing text. */
     function isPdfPath(path) {
@@ -1533,7 +1577,16 @@ window.__ModuleLoader__.load({
 
     /** The "open with" choices for one file, mirroring an editor's view-mode menu. */
     function modesFor(path) {
-      if (isPdfPath(path)) return [{ id: MODE_PDF, key: 'mode.pdf' }]
+      const kind = viewerKindOf(path)
+      if (kind === 'pdf') return [{ id: MODE_PDF, key: 'mode.pdf' }]
+      if (kind === 'sheet' || kind === 'html') {
+        return [
+          { id: MODE_VIEW, key: VIEWER_MODE_KEYS[kind] },
+          { id: MODE_CODE, key: 'mode.code' },
+          { id: MODE_TEXT, key: 'mode.text' },
+        ]
+      }
+      if (kind !== null) return [{ id: MODE_VIEW, key: VIEWER_MODE_KEYS[kind] }]
       const markdown = languageOf(path) === 'md'
       const modes = [
         { id: MODE_CODE, key: markdown ? 'mode.markdown' : 'mode.code' },
@@ -1544,6 +1597,7 @@ window.__ModuleLoader__.load({
     }
 
     function modeKey(mode, path) {
+      if (mode === MODE_VIEW) return VIEWER_MODE_KEYS[viewerKindOf(path)] ?? 'mode.code'
       if (mode === MODE_PDF) return 'mode.pdf'
       if (mode === MODE_PREVIEW) return 'mode.preview'
       if (mode === MODE_TEXT) return 'mode.text'
@@ -1853,6 +1907,411 @@ window.__ModuleLoader__.load({
         body,
         h('div', { className: 'dsh-ce-pdf-hint' }, t('pdf.hint')),
       )
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Tabular, web, media and image viewers                               */
+    /* ------------------------------------------------------------------ */
+
+    const VIEWER_MODE_KEYS = {
+      sheet: 'mode.sheet',
+      excel: 'mode.sheet',
+      html: 'mode.html',
+      media: 'mode.media',
+      image: 'mode.image',
+    }
+
+    const VIEWER_RULES = [
+      { kind: 'pdf', pattern: /\.pdf$/i },
+      { kind: 'sheet', pattern: /\.(?:csv|tsv)$/i },
+      { kind: 'excel', pattern: /\.(?:xlsx|xlsm|xls)$/i },
+      { kind: 'html', pattern: /\.(?:html?|xhtml)$/i },
+      { kind: 'media', pattern: /\.(?:mp4|m4v|webm|mov|ogv|mp3|wav|m4a|ogg|flac)$/i },
+      { kind: 'image', pattern: /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i },
+    ]
+
+    const TABLE_ROW_CAP = 1500
+    const TABLE_COL_CAP = 60
+    const RAW_TEXT_LIMIT = 32 * 1024 * 1024
+
+    /** Which viewer a path needs, or null for ordinary text files. */
+    function viewerKindOf(path) {
+      const name = String(path ?? '')
+      for (const rule of VIEWER_RULES) if (rule.pattern.test(name)) return rule.kind
+      return null
+    }
+
+    /** True for kinds whose bytes are not text: the tab skips the text file API. */
+    function needsRawBytes(path) {
+      const kind = viewerKindOf(path)
+      return kind !== null && kind !== 'sheet' && kind !== 'html'
+    }
+
+    async function fetchRawBuffer(root, path, mtimeMs) {
+      const response = await fetch(pdfRawUrl(root, path, mtimeMs), { credentials: 'same-origin' })
+      if (response.ok !== true) throw new Error(`HTTP ${response.status}`)
+      return await response.arrayBuffer()
+    }
+
+    async function fetchRawText(root, path, mtimeMs) {
+      const buffer = await fetchRawBuffer(root, path, mtimeMs)
+      if (buffer.byteLength > RAW_TEXT_LIMIT) throw new Error('too-large')
+      return new TextDecoder('utf-8').decode(buffer)
+    }
+
+    let sheetJsLoading = null
+
+    /** Load the vendored SheetJS once, from this origin. */
+    function loadSheetJs() {
+      if (window.XLSX !== undefined && window.XLSX !== null) return Promise.resolve(window.XLSX)
+      if (sheetJsLoading !== null) return sheetJsLoading
+      sheetJsLoading = new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = pdfAssetUrl('xlsx.full.min.js')
+        script.async = true
+        script.onload = () => {
+          if (window.XLSX === undefined || window.XLSX === null) reject(new Error('sheetjs-unavailable'))
+          else resolve(window.XLSX)
+        }
+        script.onerror = () => { reject(new Error('sheetjs-load-failed')) }
+        document.head.appendChild(script)
+      }).catch((error) => {
+        sheetJsLoading = null
+        throw error
+      })
+      return sheetJsLoading
+    }
+
+    /** Guess the delimiter from the separators outside quotes on the first line. */
+    function guessDelimiter(text) {
+      const line = String(text ?? '').split('\n')[0] ?? ''
+      const counts = { ',': 0, '\t': 0, ';': 0 }
+      let quoted = false
+      for (const ch of line) {
+        if (ch === '"') quoted = !quoted
+        else if (!quoted && Object.prototype.hasOwnProperty.call(counts, ch)) counts[ch] += 1
+      }
+      let best = ','
+      for (const candidate of [',', '\t', ';']) if (counts[candidate] > counts[best]) best = candidate
+      return best
+    }
+
+    /** RFC 4180-style parse: quoted fields, doubled quotes and CRLF. */
+    function parseDelimited(text, delimiter) {
+      const rows = []
+      let row = []
+      let field = ''
+      let quoted = false
+      // A row exists from its first character, which keeps a lone `""` a real empty
+      // field while a trailing newline still does not add a phantom row.
+      let rowStarted = false
+      const source = String(text ?? '')
+      for (let index = 0; index < source.length; index += 1) {
+        const ch = source[index]
+        if (quoted) {
+          if (ch === '"') {
+            if (source[index + 1] === '"') {
+              field += '"'
+              index += 1
+            } else {
+              quoted = false
+            }
+          } else {
+            field += ch
+          }
+          continue
+        }
+        if (ch === '"') { quoted = true; rowStarted = true; continue }
+        if (ch === delimiter) { row.push(field); field = ''; rowStarted = true; continue }
+        if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; rowStarted = false; continue }
+        if (ch === '\r') continue
+        field += ch
+        rowStarted = true
+      }
+      if (rowStarted) { row.push(field); rows.push(row) }
+      return rows
+    }
+
+    /** Trim a matrix to the rendering caps and say whether anything was dropped. */
+    function clampTable(rows, rowCap = TABLE_ROW_CAP, colCap = TABLE_COL_CAP) {
+      const seen = Array.isArray(rows) ? rows : []
+      const width = seen.reduce((max, row) => Math.max(max, Array.isArray(row) ? row.length : 0), 0)
+      const columns = Math.max(1, Math.min(width, colCap))
+      const matrix = seen.slice(0, rowCap).map((row) => {
+        const cells = Array.isArray(row) ? row : []
+        const out = []
+        for (let index = 0; index < columns; index += 1) {
+          const value = cells[index]
+          out.push(value === undefined || value === null ? '' : String(value))
+        }
+        return out
+      })
+      return { matrix, columns, truncated: seen.length > rowCap || width > colCap }
+    }
+
+    /** One shared table body: sticky header, zebra rows and a bounded cell count. */
+    function TableGrid({ matrix, columns, header }) {
+      return h('div', { className: 'dsh-ce-grid-scroll' },
+        h('table', { className: 'dsh-ce-grid' },
+          ...matrix.map((row, rowIndex) => h('tr', {
+            key: `r${rowIndex}`,
+            className: header && rowIndex === 0 ? 'dsh-ce-grid-head' : undefined,
+          },
+            ...Array.from({ length: columns }, (_, colIndex) => {
+              const cell = row[colIndex] ?? ''
+              const tag = header && rowIndex === 0 ? 'th' : 'td'
+              return h(tag, { key: `c${colIndex}`, title: cell.length > 100 ? cell : undefined }, cell)
+            }),
+          )),
+        ),
+      )
+    }
+
+    function ViewerToolbar({ path, root, mtimeMs, children }) {
+      return h('div', { className: 'dsh-ce-view-toolbar', role: 'toolbar' },
+        h('span', { className: 'dsh-ce-view-name', title: path }, String(path).split('/').pop() ?? ''),
+        ...(Array.isArray(children) ? children : children === undefined ? [] : [children]),
+        h('span', { className: 'dsh-ce-view-gap', 'aria-hidden': true }),
+        h('a', {
+          className: 'dsh-ce-btn',
+          href: pdfRawUrl(root, path, mtimeMs),
+          target: '_blank',
+          rel: 'noreferrer',
+          title: t('view.openRaw'),
+        }, t('view.openRaw')),
+      )
+    }
+
+    function ViewerState({ status, root, path, mtimeMs, onRetry }) {
+      if (status.kind === 'loading') return h('div', { className: 'dsh-ce-view-state' }, t('view.loading'))
+      return h('div', { className: 'dsh-ce-view-state dsh-ce-view-error' },
+        h('span', null, t('view.error', { message: status.message })),
+        h('a', { className: 'dsh-ce-btn', href: pdfRawUrl(root, path, mtimeMs), target: '_blank', rel: 'noreferrer' }, t('view.openRaw')),
+        onRetry === undefined ? null : h('button', { type: 'button', className: 'dsh-ce-btn', onClick: onRetry }, t('view.retry')),
+      )
+    }
+
+    /** CSV/TSV: parsed in the browser, rendered as a capped table. */
+    function TableView({ root, path, mtimeMs }) {
+      const [status, setStatus] = useState({ kind: 'loading', message: null })
+      const [source, setSource] = useState('')
+      const [delimiter, setDelimiter] = useState(',')
+      const [header, setHeader] = useState(true)
+      const [attempt, setAttempt] = useState(0)
+
+      useEffect(() => {
+        let cancelled = false
+        setStatus({ kind: 'loading', message: null })
+        fetchRawText(root, path, mtimeMs)
+          .then((text) => {
+            if (cancelled) return
+            setSource(text)
+            setDelimiter(guessDelimiter(text))
+            setStatus({ kind: 'ready', message: null })
+          })
+          .catch((error) => {
+            if (cancelled) return
+            setStatus({ kind: 'error', message: String(error?.message ?? error) })
+          })
+        return () => { cancelled = true }
+      }, [root, path, mtimeMs, attempt])
+
+      const table = useMemo(() => {
+        if (status.kind !== 'ready') return null
+        return clampTable(parseDelimited(source, delimiter))
+      }, [status.kind, source, delimiter])
+
+      const toolbar = h(ViewerToolbar, { path, root, mtimeMs },
+        h('span', { className: 'dsh-ce-view-meta' }, table === null ? '' : t('view.rows', { rows: table.matrix.length, cols: table.columns })),
+        h('label', { className: 'dsh-ce-view-label' },
+          h('input', { type: 'checkbox', checked: header, onChange: (event) => setHeader(event.target.checked) }),
+          t('view.header'),
+        ),
+        h('select', {
+          className: 'dsh-ce-view-select',
+          value: delimiter,
+          title: t('view.delimiter'),
+          onChange: (event) => setDelimiter(event.target.value),
+        },
+          h('option', { value: ',' }, ','),
+          h('option', { value: '\t' }, 'tab'),
+          h('option', { value: ';' }, ';'),
+        ),
+      )
+
+      return h('div', { className: 'dsh-ce-view' },
+        toolbar,
+        status.kind !== 'ready' || table === null
+          ? h(ViewerState, { status, root, path, mtimeMs, onRetry: () => setAttempt((value) => value + 1) })
+          : h(React.Fragment, null,
+            h(TableGrid, { matrix: table.matrix, columns: table.columns, header }),
+            table.truncated
+              ? h('div', { className: 'dsh-ce-view-hint' }, t('view.truncated', { rows: TABLE_ROW_CAP, cols: TABLE_COL_CAP }))
+              : null,
+          ),
+      )
+    }
+
+    /** XLSX/XLS: parsed with the vendored SheetJS and rendered through the shared grid. */
+    function ExcelView({ root, path, mtimeMs }) {
+      const [status, setStatus] = useState({ kind: 'loading', message: null })
+      const [book, setBook] = useState(null)
+      const [sheetIndex, setSheetIndex] = useState(0)
+      const [header, setHeader] = useState(true)
+      const [attempt, setAttempt] = useState(0)
+
+      useEffect(() => {
+        let cancelled = false
+        setStatus({ kind: 'loading', message: null })
+        setBook(null)
+        Promise.all([loadSheetJs(), fetchRawBuffer(root, path, mtimeMs)])
+          .then(([lib, buffer]) => {
+            if (cancelled) return
+            const workbook = lib.read(new Uint8Array(buffer), { type: 'array', cellDates: true })
+            setBook({ lib, workbook })
+            setSheetIndex(0)
+            setStatus({ kind: 'ready', message: null })
+          })
+          .catch((error) => {
+            if (cancelled) return
+            setStatus({ kind: 'error', message: String(error?.message ?? error) })
+          })
+        return () => { cancelled = true }
+      }, [root, path, mtimeMs, attempt])
+
+      const sheets = book === null ? [] : book.workbook.SheetNames
+      const activeName = sheets.length === 0 ? '' : sheets[Math.min(sheetIndex, sheets.length - 1)]
+
+      const table = useMemo(() => {
+        if (book === null || activeName === '') return null
+        const worksheet = book.workbook.Sheets[activeName]
+        if (worksheet === undefined || worksheet === null) return null
+        try {
+          const rows = book.lib.utils.sheet_to_json(worksheet, { header: 1, raw: false, defval: '', blankrows: false })
+          return clampTable(rows)
+        } catch (error) {
+          return null
+        }
+      }, [book, activeName])
+
+      const toolbar = h(ViewerToolbar, { path, root, mtimeMs },
+        h('span', { className: 'dsh-ce-view-meta' }, table === null ? '' : t('view.rows', { rows: table.matrix.length, cols: table.columns })),
+        h('label', { className: 'dsh-ce-view-label' },
+          h('input', { type: 'checkbox', checked: header, onChange: (event) => setHeader(event.target.checked) }),
+          t('view.header'),
+        ),
+      )
+
+      const body = status.kind !== 'ready' || table === null
+        ? h(ViewerState, { status, root, path, mtimeMs, onRetry: () => setAttempt((value) => value + 1) })
+        : h(React.Fragment, null,
+          h(TableGrid, { matrix: table.matrix, columns: table.columns, header }),
+          table.truncated
+            ? h('div', { className: 'dsh-ce-view-hint' }, t('view.truncated', { rows: TABLE_ROW_CAP, cols: TABLE_COL_CAP }))
+            : null,
+        )
+
+      return h('div', { className: 'dsh-ce-view' },
+        toolbar,
+        sheets.length > 1
+          ? h('div', { className: 'dsh-ce-view-tabs' },
+            ...sheets.map((name, index) => h('button', {
+              key: `sheet:${name}`,
+              type: 'button',
+              className: 'dsh-ce-view-tab',
+              'aria-pressed': index === Math.min(sheetIndex, sheets.length - 1),
+              onClick: () => setSheetIndex(index),
+            }, name)),
+          )
+          : null,
+        body,
+      )
+    }
+
+    /** HTML/SVG: an opaque-origin iframe, so workspace markup cannot call the DSH API. */
+    function HtmlView({ root, path, mtimeMs }) {
+      const [nonce, setNonce] = useState(0)
+      const [scripts, setScripts] = useState(true)
+      const reload = () => setNonce((value) => value + 1)
+      const src = `${pdfRawUrl(root, path, mtimeMs)}${nonce > 0 ? `&r=${nonce}` : ''}`
+      return h('div', { className: 'dsh-ce-view' },
+        h(ViewerToolbar, { path, root, mtimeMs },
+          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: reload }, t('view.reload')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            'aria-pressed': scripts,
+            title: t('view.scriptsTitle'),
+            onClick: () => {
+              setScripts((value) => !value)
+              setNonce((value) => value + 1)
+            },
+          }, scripts ? t('view.scriptsOff') : t('view.scriptsOn')),
+        ),
+        h('iframe', {
+          key: `${scripts ? 'js' : 'static'}:${nonce}`,
+          className: 'dsh-ce-view-frame',
+          src,
+          title: path,
+          sandbox: scripts ? 'allow-scripts allow-forms allow-popups allow-modals' : '',
+          referrerPolicy: 'no-referrer',
+        }),
+        h('div', { className: 'dsh-ce-view-hint' }, t('view.sandboxNote')),
+      )
+    }
+
+    /** MP4/WebM/MOV and audio: the browser's own player over the ranged raw route. */
+    function MediaView({ root, path, mtimeMs }) {
+      const audioOnly = /\.(?:mp3|wav|m4a|ogg|flac)$/i.test(path)
+      const [failed, setFailed] = useState(false)
+      const src = pdfRawUrl(root, path, mtimeMs)
+      return h('div', { className: 'dsh-ce-view' },
+        h(ViewerToolbar, { path, root, mtimeMs }),
+        h('div', { className: 'dsh-ce-media' },
+          failed
+            ? h('div', { className: 'dsh-ce-view-state dsh-ce-view-error' }, t('view.mediaError'))
+            : audioOnly
+              ? h('audio', { className: 'dsh-ce-audio', controls: true, src, onError: () => setFailed(true) })
+              : h('video', { className: 'dsh-ce-video', controls: true, src, onError: () => setFailed(true) }),
+        ),
+      )
+    }
+
+    /** PNG/JPEG/GIF/WebP/AVIF/BMP/ICO/SVG as an image, with fit and 1:1 modes. */
+    function ImageView({ root, path, mtimeMs }) {
+      const [actual, setActual] = useState(false)
+      const [failed, setFailed] = useState(false)
+      return h('div', { className: 'dsh-ce-view' },
+        h(ViewerToolbar, { path, root, mtimeMs },
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn',
+            'aria-pressed': actual,
+            onClick: () => setActual((value) => !value),
+          }, actual ? t('view.fit') : t('view.actual')),
+        ),
+        h('div', { className: `dsh-ce-image-wrap${actual ? ' dsh-ce-image-actual' : ''}` },
+          failed
+            ? h('div', { className: 'dsh-ce-view-state dsh-ce-view-error' }, t('view.mediaError'))
+            : h('img', {
+              className: 'dsh-ce-image',
+              src: pdfRawUrl(root, path, mtimeMs),
+              alt: path,
+              onError: () => setFailed(true),
+            }),
+        ),
+      )
+    }
+
+    /** Dispatch one tab's bytes to the viewer its extension asks for. */
+    function ViewerPane(props) {
+      const kind = viewerKindOf(props.path)
+      if (kind === 'sheet') return h(TableView, props)
+      if (kind === 'excel') return h(ExcelView, props)
+      if (kind === 'html') return h(HtmlView, props)
+      if (kind === 'media') return h(MediaView, props)
+      if (kind === 'image') return h(ImageView, props)
+      return h('div', { className: 'dsh-ce-full' }, t('view.unsupported'))
     }
 
     function inlineNodes(text, prefix) {
@@ -2887,6 +3346,31 @@ window.__ModuleLoader__.load({
 .dsh-ce-pdf-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}
 .dsh-ce-pdf-state-error{color:var(--dsw-alias-state-error-primary)}
 .dsh-ce-pdf-hint{flex:none;padding:4px 8px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));border-top:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-view{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-view-toolbar{display:flex;align-items:center;gap:4px;height:30px;flex:none;padding:0 6px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-view-name{font-size:11.5px;color:var(--dsw-alias-label-primary);max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ce-view-meta{font-size:11px;color:var(--dsw-alias-label-secondary);margin-left:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-ce-view-gap{flex:1}
+.dsh-ce-view-label{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.dsh-ce-view-select{height:20px;font-size:11px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:3px}
+.dsh-ce-view-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}
+.dsh-ce-view-error{color:var(--dsw-alias-state-error-primary)}
+.dsh-ce-view-hint{flex:none;padding:4px 8px;font-size:10.5px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));border-top:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-grid-scroll{flex:1;min-height:0;overflow:auto;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-grid{border-collapse:separate;border-spacing:0;font-family:var(--ce-mono);font-size:11.5px;color:var(--dsw-alias-label-primary)}
+.dsh-ce-grid th,.dsh-ce-grid td{border-right:1px solid var(--dsw-alias-border-l1);border-bottom:1px solid var(--dsw-alias-border-l1);padding:2px 6px;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.dsh-ce-grid tr:nth-child(even) td{background:var(--dsw-alias-bg-layer-2)}
+.dsh-ce-grid-head th{position:sticky;top:0;z-index:1;background:var(--dsw-alias-bg-layer-2);font-weight:600}
+.dsh-ce-view-tabs{display:flex;gap:2px;flex:none;padding:4px 6px;border-bottom:1px solid var(--dsw-alias-border-l1);overflow:auto}
+.dsh-ce-view-tab{font-size:11px;padding:2px 8px;border-radius:3px;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
+.dsh-ce-view-tab[aria-pressed='true']{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-view-frame{flex:1;min-height:0;width:100%;border:none;background:#fff}
+.dsh-ce-media{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:12px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-ce-video{max-width:100%;max-height:100%;background:#000;border-radius:3px}
+.dsh-ce-audio{width:min(560px,100%)}
+.dsh-ce-image-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:12px;background-color:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(45deg,var(--dsw-alias-bg-layer-2) 25%,transparent 25%,transparent 75%,var(--dsw-alias-bg-layer-2) 75%),linear-gradient(45deg,var(--dsw-alias-bg-layer-2) 25%,transparent 25%,transparent 75%,var(--dsw-alias-bg-layer-2) 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.dsh-ce-image{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.dsh-ce-image-actual .dsh-ce-image{max-width:none;max-height:none}
 `
 
     /* ------------------------------------------------------------------ */
@@ -2924,6 +3408,10 @@ window.__ModuleLoader__.load({
         html: 'var(--dsw-alias-state-error-primary)',
         md: 'var(--dsw-alias-brand-primary)',
         pdf: 'var(--dsw-alias-state-error-primary)',
+        sheet: 'var(--dsw-alias-state-success-primary)',
+        excel: 'var(--dsw-alias-state-success-primary)',
+        media: 'var(--dsw-alias-brand-primary)',
+        image: 'var(--dsw-alias-state-warn-primary)',
         py: 'var(--dsw-alias-brand-primary)',
         sh: 'var(--dsw-alias-state-success-primary)',
         yaml: 'var(--dsw-alias-state-success-primary)',
@@ -5054,9 +5542,17 @@ window.__ModuleLoader__.load({
           const restored = []
           for (const path of stored.tabs) {
             try {
-              const payload = isPdfPath(path)
-                ? { path, text: '', eol: '\n', mtimeMs: 0, pdf: true }
-                : await callApi('file', { params: { root, path } })
+              let payload
+              if (needsRawBytes(path)) {
+                payload = { path, text: '', eol: '\n', mtimeMs: 0, readOnly: true }
+              } else {
+                try {
+                  payload = await callApi('file', { params: { root, path } })
+                } catch (error) {
+                  if (viewerKindOf(path) === null) throw error
+                  payload = { path, text: '', eol: '\n', mtimeMs: 0, readOnly: true }
+                }
+              }
               restored.push(makeTab(payload, stored.modes?.[path]))
             } catch (error) {
               /* a stale tab is skipped */
@@ -5194,9 +5690,18 @@ window.__ModuleLoader__.load({
         }
         setStatus({ kind: 'loading', message: t('panel.loading') })
         try {
-          const payload = isPdfPath(path)
-            ? { path, text: '', eol: '\n', mtimeMs: 0, pdf: true }
-            : await callApi('file', { params: { root, path } })
+          let payload
+          if (needsRawBytes(path)) {
+            payload = { path, text: '', eol: '\n', mtimeMs: 0, readOnly: true }
+          } else {
+            try {
+              payload = await callApi('file', { params: { root, path } })
+            } catch (error) {
+              // A CSV/HTML file above the text limit still previews from raw bytes.
+              if (viewerKindOf(path) === null) throw error
+              payload = { path, text: '', eol: '\n', mtimeMs: 0, readOnly: true }
+            }
+          }
           const tab = makeTab(payload)
           setTabs((current) => {
             if (current.some((item) => item.path === tab.path)) return current
@@ -5852,7 +6357,7 @@ window.__ModuleLoader__.load({
 
       const saveActive = useCallback(async (force = false) => {
         const target = tabsRef.current[activeIndex]
-        if (!target || target.loading || target.mode === MODE_PDF) return
+        if (!target || target.loading || target.readOnly === true || target.mode === MODE_PDF) return
         let nextText = target.text
         // Format-on-save never blocks the write: a missing/broken ruff just warns.
         if (formatOnSave && /\.py$/i.test(target.path)) {
@@ -5910,7 +6415,7 @@ window.__ModuleLoader__.load({
 
       const reloadActive = useCallback(async () => {
         const target = tabsRef.current[activeIndex]
-        if (!target || target.mode === MODE_PDF) return
+        if (!target || target.readOnly === true || target.mode === MODE_PDF) return
         try {
           const payload = await callApi('file', { params: { root, path: target.path } })
           const tab = makeTab(payload)
@@ -7535,6 +8040,8 @@ window.__ModuleLoader__.load({
                     })
                     : active.mode === MODE_PDF
                       ? h(PdfViewer, { root, path: active.path, mtimeMs: active.mtimeMs })
+                      : active.mode === MODE_VIEW
+                      ? h(ViewerPane, { root, path: active.path, mtimeMs: active.mtimeMs })
                       : active.mode === MODE_PREVIEW
                       ? h(MarkdownPreview, { text: active.text })
                       : h(CodeEditor, {
@@ -7849,9 +8356,15 @@ window.__ModuleLoader__.load({
     function makeTab(payload, mode) {
       const text = typeof payload.text === 'string' ? payload.text : ''
       const path = String(payload.path ?? '')
-      const pdf = payload.pdf === true || isPdfPath(path)
-      const requested = typeof mode === 'string' ? mode : (pdf ? MODE_PDF : MODE_CODE)
-      const resolved = requested === MODE_PREVIEW && languageOf(path) !== 'md' ? MODE_CODE : requested
+      const kind = viewerKindOf(path)
+      const readOnly = payload.readOnly === true
+      const fallback = kind === 'pdf' ? MODE_PDF : kind === null ? MODE_CODE : MODE_VIEW
+      let requested = typeof mode === 'string' && mode !== '' ? mode : fallback
+      const known = [MODE_CODE, MODE_TEXT, MODE_PREVIEW, MODE_PDF, MODE_VIEW]
+      if (known.includes(requested) !== true) requested = fallback
+      if (requested === MODE_PREVIEW && languageOf(path) !== 'md') requested = MODE_CODE
+      if (requested === MODE_VIEW && kind === null) requested = MODE_CODE
+      const resolved = readOnly ? (kind === 'pdf' ? MODE_PDF : MODE_VIEW) : requested
       return {
         path,
         text,
@@ -7862,7 +8375,8 @@ window.__ModuleLoader__.load({
         stale: false,
         loading: false,
         created: false,
-        mode: pdf ? MODE_PDF : (resolved === MODE_TEXT || resolved === MODE_PREVIEW ? resolved : MODE_CODE),
+        readOnly,
+        mode: resolved,
       }
     }
 
@@ -8535,11 +9049,29 @@ window.__ModuleLoader__.load({
         PDF_ZOOM_MIN,
         PdfPage,
         PdfViewer,
+        MODE_PDF,
+        MODE_VIEW,
+        ExcelView,
+        HtmlView,
+        ImageView,
+        MediaView,
+        TableGrid,
+        TableView,
+        ViewerPane,
+        ViewerToolbar,
+        VIEWER_RULES,
+        clampTable,
+        guessDelimiter,
         isPdfPath,
         loadPdfJs,
-        MODE_PDF,
+        loadSheetJs,
         modesFor,
+        modeKey,
+        needsRawBytes,
+        parseDelimited,
         pdfRawUrl,
+        viewerKindOf,
+        VIEWER_MODE_KEYS,
         CSS,
         OutputPanel,
         TerminalView,
