@@ -8054,8 +8054,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 394 keys each',
-  rev51Zh.length === 394 && rev51En.length === 394
+check('tester 0.18.1: zh/en dictionaries stay in sync at 429 keys each',
+  rev51Zh.length === 429 && rev51En.length === 429
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
@@ -9233,6 +9233,35 @@ check('tester 0.19.0: the long-path delete dialog shows the complete path and ca
   t60bDialogLabel.includes(t60bDialogPath) && !t60bDialogLabel.includes('…')
   && calls.filter((call) => call.path.endsWith('/trash')).length === t60bTrashCallsBeforeCancel,
   JSON.stringify({ labelLength: t60bDialogLabel.length, trashCalls: calls.filter((call) => call.path.endsWith('/trash')).length - t60bTrashCallsBeforeCancel }))
+}
+
+/* ---- status bar: output-panel toggle (local patch) ---------------------------- */
+{
+let pt = await paint()
+const panelBtn = () => find(pt, (element) => classIncludes(element, 'dsh-ce-status-panel'))[0]
+if (panelBtn()?.props?.['aria-pressed'] === 'true') {
+  panelBtn()?.props?.onClick?.()
+  pt = await paint()
+}
+check('status panel toggle: the button sits in the status bar and starts closed',
+  panelBtn() !== undefined && panelBtn().props['aria-pressed'] === 'false'
+  && labelOf(panelBtn()).includes('输出面板') && labelOf(panelBtn()).includes('▾'),
+  labelOf(panelBtn() ?? {}))
+check('status panel toggle: no output panel while closed',
+  find(pt, (element) => classIncludes(element, 'dsh-ce-output')).length === 0)
+panelBtn()?.props?.onClick?.()
+pt = await paint()
+const openedPanel = find(pt, (element) => classIncludes(element, 'dsh-ce-output'))
+const openedTabs = find(pt, (element) => classIncludes(element, 'dsh-ce-output-tab'))
+check('status panel toggle: one click opens the bottom panel with its four tabs',
+  openedPanel.length === 1 && openedTabs.length === 4
+  && panelBtn().props['aria-pressed'] === 'true' && labelOf(panelBtn()).includes('▴'),
+  JSON.stringify({ panel: openedPanel.length, tabs: openedTabs.length, label: labelOf(panelBtn()) }))
+panelBtn()?.props?.onClick?.()
+pt = await paint()
+check('status panel toggle: a second click hides it again',
+  find(pt, (element) => classIncludes(element, 'dsh-ce-output')).length === 0
+  && panelBtn().props['aria-pressed'] === 'false' && labelOf(panelBtn()).includes('▾'))
 }
 
 console.log(gaps === 0 ? 'no requirement gaps recorded' : `${gaps} requirement gap(s) recorded`)

@@ -270,6 +270,9 @@ window.__ModuleLoader__.load({
       'status.crlf': 'CRLF',
       'status.dirty': '未保存',
       'status.tabs': '{count} 个标签',
+      'status.panel': '输出面板',
+      'status.panelShow': '显示输出面板',
+      'status.panelHide': '隐藏输出面板',
       'mode.label': '查看方式',
       'mode.code': '代码编辑器',
       'mode.markdown': 'Markdown 编辑器',
@@ -699,6 +702,9 @@ window.__ModuleLoader__.load({
       'status.crlf': 'CRLF',
       'status.dirty': 'Unsaved',
       'status.tabs': '{count} tabs',
+      'status.panel': 'Panel',
+      'status.panelShow': 'Show panel',
+      'status.panelHide': 'Hide panel',
       'mode.label': 'View mode',
       'mode.code': 'Code editor',
       'mode.markdown': 'Markdown editor',
@@ -3078,6 +3084,10 @@ window.__ModuleLoader__.load({
 .dsh-ce-status-env-version{color:var(--dsw-alias-label-secondary)}
 .dsh-ce-runtime{font-size:11px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;padding:0 5px;white-space:nowrap}
 .dsh-ce-status-item{white-space:nowrap}
+.dsh-ce-status-panel{display:flex;align-items:center;gap:4px;height:22px;padding:0 6px;border:1px solid transparent;border-radius:2px;background:transparent;color:inherit;font:inherit;font-size:12px;font-family:var(--ce-ui);cursor:pointer;white-space:nowrap}
+.dsh-ce-status-panel:hover{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}
+.dsh-ce-status-panel[aria-pressed='true']{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-status-panel-arrow{font-size:9px;line-height:1}
 .dsh-ce-status-path{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-menu{border-radius:4px;padding:4px 0;min-width:200px;box-shadow:0 2px 8px rgba(0,0,0,.32)}
 .dsh-ce-menu-row{height:24px;padding:0 10px;border-radius:0;font-size:13px;font-family:var(--ce-ui)}
@@ -6868,6 +6878,14 @@ window.__ModuleLoader__.load({
         openTerminal()
       }, [closeOutputPanel, openTerminal, output.open, outputTab])
 
+      const toggleOutputPanel = useCallback(() => {
+        if (output.open === true) {
+          closeOutputPanel()
+          return
+        }
+        setOutput((current) => ({ ...current, open: true }))
+      }, [closeOutputPanel, output.open])
+
       const runTest = useCallback(async (id) => {
         const target = tabsRef.current[activeIndex]
         if (!target) return
@@ -8339,6 +8357,16 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-ce-status-item' }, t('status.utf8')),
           active === null ? null : h('span', { className: 'dsh-ce-status-item' }, active.eol === '\r\n' ? t('status.crlf') : t('status.lf')),
           active === null ? null : h('span', { className: 'dsh-ce-status-item' }, t(modeKey(active.mode, active.path))),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-status-panel',
+            'aria-pressed': output.open === true ? 'true' : 'false',
+            title: output.open === true ? t('status.panelHide') : t('status.panelShow'),
+            onClick: () => { toggleOutputPanel() },
+          },
+            h('span', null, t('status.panel')),
+            h('span', { className: 'dsh-ce-status-panel-arrow', 'aria-hidden': true }, output.open === true ? '▴' : '▾'),
+          ),
           dirtyCount > 0 ? h('span', { className: 'dsh-ce-status-item' }, t('status.tabs', { count: tabs.length })) : null,
         ),
         dialog !== null
