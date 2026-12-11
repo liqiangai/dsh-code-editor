@@ -3381,6 +3381,17 @@ window.__ModuleLoader__.load({
 .dsh-ce-image-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:12px;background-color:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(45deg,var(--dsw-alias-bg-layer-2) 25%,transparent 25%,transparent 75%,var(--dsw-alias-bg-layer-2) 75%),linear-gradient(45deg,var(--dsw-alias-bg-layer-2) 25%,transparent 25%,transparent 75%,var(--dsw-alias-bg-layer-2) 75%);background-size:16px 16px;background-position:0 0,8px 8px}
 .dsh-ce-image{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .dsh-ce-image-actual .dsh-ce-image{max-width:none;max-height:none}
+@media (max-width:360px){
+  .dsh-ce-side{width:112px}
+  .dsh-ce-head.dsh-ce-rootbar{gap:4px;padding:6px 6px}
+  .dsh-ce-actions{gap:1px;padding:0}
+  .dsh-ce-actions .dsh-ce-btn,.dsh-ce-act-more{width:24px;height:24px;min-height:24px;font-size:12px;padding:0}
+  .dsh-ce-nav-btn{font-size:10px;padding:0 2px}
+  .dsh-ce-tabbar .dsh-ce-tab{min-width:88px;max-width:none}
+  .dsh-ce-tabbar .dsh-ce-tab-close{width:18px;height:18px}
+  .dsh-ce-status-panel{padding:0 3px;font-size:11px}
+  .dsh-ce-rootbar .dsh-ce-root-input{font-size:10.5px;padding:0 4px}
+}
 `
 
     /* ------------------------------------------------------------------ */

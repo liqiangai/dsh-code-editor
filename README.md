@@ -278,6 +278,7 @@ scripts/            开发期验证脚本（不随包安装；check-files.mjs �
 
 ## 变更
 
+- **0.21.3**：修复 0.20.0 引入的回归——加 PDF 阅读器时误删了 CSS 末尾的 `@media (max-width:360px)` 窄屏块，`narrow: the 360px contract…` 断言（actions 24px / nav 10px / tabs 88px）因此一直失败。现恢复该块，并为 0.21.2 的状态栏开关补一条窄屏密度（`.dsh-ce-status-panel`），无头套件 912 条全过。
 - **0.21.2**：状态栏最右侧新增「输出面板」开关——点击显示/隐藏底部输出面板（输出 / 测试 / 问题 / 终端），关闭再打开恢复上次停留的标签；展开时品牌色高亮，`aria-pressed` 与 `title` 随开合切换。无头套件补 4 条点击用例（按钮在状态栏、点击开、再点关、面板与标签数），并把过时的 i18n 键数断言（写死 394）改为实际 429。
 - **0.21.1**：修 0.21.0 的两个缺陷——`/vendor/xlsx.full.min.js` 漏注册路由（Excel 查看器本会 404，现与 pdf 两个脚本一起服务）；`.xhtml` 客户端归为网页预览但服务端 MIME 表缺项（返回 `application/octet-stream` 且无沙箱头，现按 `text/html` + CSP sandbox 处理）。另外 `__test` 补导出 `modeKey`/`VIEWER_MODE_KEYS`，CSV 解析修正 `""` 这种单字段空行的边界，文件树按查看器类型着色。
 - **0.21.0**：更多文件格式可直接打开——**CSV/TSV 表格查看器**（自动猜分隔符、首行表头开关、粘性表头，1500×60 上限提示）、**XLSX/XLSM/XLS 查看器**（随包 SheetJS 0.18.5，多工作表切换，按单元格格式显示日期数字）、**HTML/HTM 网页预览**（sandbox iframe、脚本开关、重载）、**音视频播放器**（mp4/webm/mov/mp3/wav/m4a 等，靠 Range 拖动）、**图片查看器**（png/jpg/gif/webp/avif/bmp/ico/svg，适应窗口/实际大小）。`/raw` 按扩展名补齐 MIME（text/csv、xlsx、text/html、video/mp4、audio/* 等）并对 HTML/SVG 下发 `Content-Security-Policy: sandbox`，即使新标签页打开也是不透明源；新增 `/vendor/xlsx.full.min.js`。PDF 仍走 0.20.0 的阅读器。
