@@ -8,6 +8,15 @@ window.__ModuleLoader__.load({
   id: 'dsh-code-editor',
   factory(require) {
     const React = require('react')
+    // `react-dom` is optional: the expanded diff portals to document.body when the
+    // host exposes it (the real Web client does) and falls back to an in-pane
+    // overlay in the headless harness.
+    let ReactDOM = null
+    try {
+      ReactDOM = require('react-dom')
+    } catch (error) {
+      ReactDOM = null
+    }
     const h = React.createElement
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
@@ -523,6 +532,14 @@ window.__ModuleLoader__.load({
       'git.unstageAll': '全部取消暂存',
       'git.stagedLabel': '已暂存',
       'git.diffTruncated': '差异过大，已截断显示',
+      'git.diffExpand': '放大查看',
+      'git.diffRestore': '还原窗口',
+      'git.split': '分栏对比',
+      'git.unified': '统一视图',
+      'git.zoomIn': '放大字号（Ctrl+滚轮）',
+      'git.zoomOut': '缩小字号（Ctrl+滚轮）',
+      'git.dragWindow': '拖动标题栏移动窗口',
+      'git.resizeWindow': '拖动右下角调整大小',
       'git.markResolved': '标记已解决',
       'git.viewTree': '树形',
       'git.viewList': '列表',
@@ -956,6 +973,14 @@ window.__ModuleLoader__.load({
       'git.unstageAll': 'Unstage all',
       'git.stagedLabel': 'staged',
       'git.diffTruncated': 'The diff is large and was truncated',
+      'git.diffExpand': 'Expand',
+      'git.diffRestore': 'Restore window',
+      'git.split': 'Side by side',
+      'git.unified': 'Unified view',
+      'git.zoomIn': 'Larger text (Ctrl + wheel)',
+      'git.zoomOut': 'Smaller text (Ctrl + wheel)',
+      'git.dragWindow': 'Drag the title bar to move this window',
+      'git.resizeWindow': 'Drag the corner to resize',
       'git.markResolved': 'Mark resolved',
       'git.viewTree': 'Tree',
       'git.viewList': 'List',
@@ -3222,10 +3247,29 @@ window.__ModuleLoader__.load({
 .dsh-ce-git-diff-head{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;flex:none;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-ce-git-diff-body{flex:1;min-height:0;overflow:auto;margin:0;padding:4px 0;font-family:var(--ce-mono);font-size:11.5px;line-height:1.45;color:var(--dsw-alias-label-primary);white-space:pre}
 .dsh-ce-git-diff-body div{padding:0 10px}
-.dsh-ce-git-diff-add{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-primary))}
-.dsh-ce-git-diff-del{color:var(--dsw-alias-state-error-primary)}
-.dsh-ce-git-diff-hunk{color:var(--dsw-alias-label-secondary)}
+.dsh-ce-git-diff-add{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-primary));background:rgba(46,160,67,.18);background:color-mix(in srgb,var(--dsw-alias-file-diff-added-marker) 20%,transparent);box-shadow:inset 3px 0 0 var(--dsw-alias-file-diff-added-marker,var(--dsw-alias-state-success-primary))}
+.dsh-ce-git-diff-del{color:var(--dsw-alias-state-error-primary);background:rgba(248,81,73,.18);background:color-mix(in srgb,var(--dsw-alias-file-diff-deleted-marker) 20%,transparent);box-shadow:inset 3px 0 0 var(--dsw-alias-file-diff-deleted-marker,var(--dsw-alias-state-error-primary))}
+.dsh-ce-git-diff-hunk{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1)}
 .dsh-ce-git-diff-file{color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-diff[data-expanded='true']{position:fixed;left:3vw;top:20px;right:auto;bottom:auto;box-sizing:border-box;width:94vw;height:calc(100vh - 40px);min-width:360px;min-height:220px;max-width:94vw;max-height:calc(100vh - 40px);z-index:9000;resize:both;overflow:hidden;--ce-ui:"Segoe UI","Segoe UI Variable Text",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--ce-mono:Consolas,"Cascadia Code","Cascadia Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+.dsh-ce-git-diff[data-expanded='true'] .dsh-ce-git-diff-body{font-family:var(--ce-mono);font-size:inherit;line-height:1.55}
+.dsh-ce-git-diff[data-expanded='true'] .dsh-ce-git-diff-head{height:32px}
+.dsh-ce-git-diff[data-expanded='true'] .dsh-ce-git-diff-head[data-drag-handle='true']{cursor:grab;user-select:none}
+.dsh-ce-git-diff[data-dragging='true'] .dsh-ce-git-diff-head{cursor:grabbing}
+.dsh-ce-git-diff[data-dragging='true']{cursor:grabbing}
+.dsh-ce-git-diff-resize{position:absolute;right:2px;bottom:2px;width:16px;height:16px;cursor:nwse-resize;border-right:2px solid var(--dsw-alias-border-l2);border-bottom:2px solid var(--dsw-alias-border-l2);opacity:.75}
+.dsh-ce-git-diff-resize:hover{opacity:1;border-color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-diff[data-resizing='true']{cursor:nwse-resize}
+.dsh-ce-git-diff-expand[aria-pressed='true']{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dsh-ce-git-split{display:flex;flex-direction:column;min-width:100%}
+.dsh-ce-git-diff-body .dsh-ce-git-split-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-git-diff-body .dsh-ce-git-split-cell{display:flex;gap:8px;min-width:0;padding:0 8px}
+.dsh-ce-git-diff-body .dsh-ce-git-split-cell + .dsh-ce-git-split-cell{border-left:1px solid var(--dsw-alias-border-l1)}
+.dsh-ce-git-split-no{width:40px;flex:none;text-align:right;color:var(--dsw-alias-label-secondary);opacity:.7;user-select:none}
+.dsh-ce-git-split-sign{width:12px;flex:none;text-align:center;color:inherit;opacity:.9;user-select:none}
+.dsh-ce-git-split-cell[data-empty='true']{background:var(--dsw-alias-bg-layer-2);opacity:.55}
+.dsh-ce-git-split-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}
+.dsh-ce-git-diff-body .dsh-ce-git-split-wide{padding:0 10px;white-space:pre}
 .dsh-ce-git-viewbar{display:flex;align-items:center;gap:4px;padding:3px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
 .dsh-ce-git-viewbar button{border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;padding:1px 6px;border-radius:3px;cursor:pointer}
 .dsh-ce-git-viewbar button[aria-pressed='true']{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
@@ -4357,6 +4401,48 @@ window.__ModuleLoader__.load({
       return 'dsh-ce-git-diff-line'
     }
 
+    /**
+     * Turn a parsed unified diff into two-column rows: removed lines pair up with
+     * added lines (VS Code's side-by-side order), context lines fill both sides and
+     * the old/new line numbers advance as the hunk header says.
+     */
+    function gitSplitRows(parsed) {
+      const rows = []
+      for (const hunk of parsed.hunks) {
+        const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header)
+        let oldNo = match === null ? 0 : Number(match[1])
+        let newNo = match === null ? 0 : Number(match[3])
+        rows.push({ kind: 'hunk', text: hunk.header })
+        let dels = []
+        let adds = []
+        const flush = () => {
+          const count = Math.max(dels.length, adds.length)
+          for (let index = 0; index < count; index += 1) {
+            rows.push({ kind: 'pair', left: dels[index] ?? null, right: adds[index] ?? null })
+          }
+          dels = []
+          adds = []
+        }
+        for (const line of hunk.lines.slice(1)) {
+          if (line.startsWith('\\')) {
+            flush()
+            rows.push({ kind: 'meta', text: line })
+            continue
+          }
+          const sign = line.slice(0, 1)
+          const body = line.slice(1)
+          if (sign === '-') { dels.push({ no: oldNo, text: body }); oldNo += 1; continue }
+          if (sign === '+') { adds.push({ no: newNo, text: body }); newNo += 1; continue }
+          flush()
+          rows.push({ kind: 'context', left: { no: oldNo, text: body }, right: { no: newNo, text: body } })
+          oldNo += 1
+          newNo += 1
+        }
+        flush()
+      }
+      return rows
+    }
+
     function GitPanel({ root, changeTick, askConfirm, onToast, onClose }) {
       const [state, setState] = useState({ loading: true, status: null, error: null })
       const [message, setMessage] = useState('')
@@ -4384,9 +4470,110 @@ window.__ModuleLoader__.load({
       const [historySearch, setHistorySearch] = useState('')
       const [historyQuery, setHistoryQuery] = useState('')
       const [selectedDiffLines, setSelectedDiffLines] = useState(() => new Set())
+      const [diffExpanded, setDiffExpanded] = useState(false)
+      const [diffSplit, setDiffSplit] = useState(false)
+      const [diffZoom, setDiffZoom] = useState(12.5)
+      const [historyDiffExpanded, setHistoryDiffExpanded] = useState(false)
+      const [diffPos, setDiffPos] = useState(null)
+      const [historyDiffPos, setHistoryDiffPos] = useState(null)
+      const [dragging, setDragging] = useState(false)
+      const [resizing, setResizing] = useState(false)
+
+      /** Drag the expanded diff by its head; the first move pins an explicit size. */
+      const beginWindowDrag = (event, setPos) => {
+        const target = event?.target
+        if (target !== null && target !== undefined && typeof target.closest === 'function' && target.closest('button') !== null) return
+        if (typeof event?.button === 'number' && event.button !== 0) return
+        const handle = event?.currentTarget
+        const root = handle !== null && handle !== undefined && typeof handle.closest === 'function'
+          ? handle.closest('.dsh-ce-git-diff')
+          : null
+        const rect = root !== null && typeof root.getBoundingClientRect === 'function' ? root.getBoundingClientRect() : null
+        if (rect === null) return
+        const startX = Number(event.clientX)
+        const startY = Number(event.clientY)
+        if (!Number.isFinite(startX) || !Number.isFinite(startY)) return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        const width = Number(rect.width) || 0
+        const height = Number(rect.height) || 0
+        const originX = Number(rect.left) || 0
+        const originY = Number(rect.top) || 0
+        const viewWidth = Number(window.innerWidth) || 1920
+        const viewHeight = Number(window.innerHeight) || 1080
+        const clampX = (value) => Math.min(Math.max(0, viewWidth - 160), Math.max(0, value))
+        const clampY = (value) => Math.min(Math.max(0, viewHeight - 48), Math.max(0, value))
+        setPos({ x: clampX(originX), y: clampY(originY), width, height })
+        setDragging(true)
+        const move = (moveEvent) => {
+          const dx = Number(moveEvent?.clientX) - startX
+          const dy = Number(moveEvent?.clientY) - startY
+          setPos({
+            x: clampX(originX + (Number.isFinite(dx) ? dx : 0)),
+            y: clampY(originY + (Number.isFinite(dy) ? dy : 0)),
+            width,
+            height,
+          })
+        }
+        const up = () => {
+          setDragging(false)
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+
+      const floatingStyle = (pos) => (pos === null
+        ? undefined
+        : { left: `${pos.x}px`, top: `${pos.y}px`, width: `${pos.width}px`, height: `${pos.height}px`, right: 'auto', bottom: 'auto' })
+
+      /** Resize the expanded diff from its bottom-right corner (360×220 minimum). */
+      const beginWindowResize = (event, setPos) => {
+        if (typeof event?.button === 'number' && event.button !== 0) return
+        const handle = event?.currentTarget
+        const root = handle !== null && handle !== undefined && typeof handle.closest === 'function'
+          ? handle.closest('.dsh-ce-git-diff')
+          : null
+        const rect = root !== null && typeof root.getBoundingClientRect === 'function' ? root.getBoundingClientRect() : null
+        if (rect === null) return
+        const startX = Number(event.clientX)
+        const startY = Number(event.clientY)
+        if (!Number.isFinite(startX) || !Number.isFinite(startY)) return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        const originX = Number(rect.left) || 0
+        const originY = Number(rect.top) || 0
+        const originWidth = Number(rect.width) || 0
+        const originHeight = Number(rect.height) || 0
+        const viewWidth = Number(window.innerWidth) || 1920
+        const viewHeight = Number(window.innerHeight) || 1080
+        const clampWidth = (value) => Math.min(Math.max(360, viewWidth - originX - 8), Math.max(360, value))
+        const clampHeight = (value) => Math.min(Math.max(220, viewHeight - originY - 8), Math.max(220, value))
+        setPos({ x: originX, y: originY, width: clampWidth(originWidth), height: clampHeight(originHeight) })
+        setResizing(true)
+        const move = (moveEvent) => {
+          const dw = Number(moveEvent?.clientX) - startX
+          const dh = Number(moveEvent?.clientY) - startY
+          setPos({
+            x: originX,
+            y: originY,
+            width: clampWidth(originWidth + (Number.isFinite(dw) ? dw : 0)),
+            height: clampHeight(originHeight + (Number.isFinite(dh) ? dh : 0)),
+          })
+        }
+        const up = () => {
+          setResizing(false)
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+
       const historyRefs = useRef(new Map())
       const aliveRef = useRef(true)
       const rowRefs = useRef(new Map())
+      const diffBoxRef = useRef(null)
+      const historyDiffBoxRef = useRef(null)
       const repoStorageKey = `dsh-code-editor:git-repo:${root}`
       const readSavedRepo = () => {
         try {
@@ -4491,7 +4678,9 @@ window.__ModuleLoader__.load({
         const onKeyDown = (event) => {
           if (event.key !== 'Escape') return
           if (typeof event.preventDefault === 'function') event.preventDefault()
-          if (conflict !== null) setConflict(null)
+          if (diffExpanded === true) { setDiffExpanded(false); setDiffPos(null) }
+          else if (historyDiffExpanded === true) { setHistoryDiffExpanded(false); setHistoryDiffPos(null) }
+          else if (conflict !== null) setConflict(null)
           else if (historyDiff !== null) setHistoryDiff(null)
           else if (diff !== null) setDiff(null)
           else onClose()
@@ -4504,6 +4693,8 @@ window.__ModuleLoader__.load({
               || target.closest('.dsh-ce-git-history-diff') !== null
               || target.closest('.dsh-ce-git-conflict') !== null)) return
           if (conflict !== null) setConflict(null)
+          else if (diffExpanded === true) { setDiffExpanded(false); setDiffPos(null) }
+          else if (historyDiffExpanded === true) { setHistoryDiffExpanded(false); setHistoryDiffPos(null) }
           else if (historyDiff !== null) setHistoryDiff(null)
           else if (diff !== null) setDiff(null)
           else onClose()
@@ -4514,7 +4705,31 @@ window.__ModuleLoader__.load({
           window.removeEventListener('keydown', onKeyDown)
           window.removeEventListener('mousedown', onPointerDown)
         }
-      }, [conflict, diff, historyDiff, onClose])
+      }, [conflict, diff, diffExpanded, historyDiff, historyDiffExpanded, onClose])
+
+      // 放大后的差异窗口：Ctrl/⌘ + 滚轮缩放字号（普通滚轮仍滚动内容）。
+      useEffect(() => {
+        const targets = []
+        if (diffExpanded === true && diffBoxRef.current) targets.push(diffBoxRef.current)
+        if (historyDiffExpanded === true && historyDiffBoxRef.current) targets.push(historyDiffBoxRef.current)
+        if (targets.length === 0) return undefined
+        const onWheel = (event) => {
+          if (event.ctrlKey !== true && event.metaKey !== true) return
+          if (typeof event.preventDefault === 'function') event.preventDefault()
+          const step = event.deltaY < 0 ? 1 : -1
+          setDiffZoom((current) => Math.min(22, Math.max(10, current + step)))
+        }
+        targets.forEach((node) => {
+          if (node && typeof node.addEventListener === 'function') {
+            node.addEventListener('wheel', onWheel, { passive: false })
+          }
+        })
+        return () => targets.forEach((node) => {
+          if (node && typeof node.removeEventListener === 'function') {
+            node.removeEventListener('wheel', onWheel)
+          }
+        })
+      }, [diffExpanded, historyDiffExpanded])
 
       const notifyError = useCallback((error) => {
         const code = error?.code
@@ -5379,12 +5594,93 @@ window.__ModuleLoader__.load({
           })
         }
       }
-      const diffView = diff === null ? null : h('div', { className: 'dsh-ce-git-diff', role: 'dialog', 'aria-label': t('git.diff'), 'data-path': diff.path },
-        h('div', { className: 'dsh-ce-git-diff-head' },
+      const overlayNode = (node, expanded) => (expanded === true
+        && ReactDOM !== null
+        && typeof ReactDOM.createPortal === 'function'
+        && typeof document !== 'undefined'
+        && document !== null
+        && document.body !== undefined
+        && document.body !== null
+        ? ReactDOM.createPortal(node, document.body)
+        : node)
+      const splitRows = diff !== null && parsedDiff !== null && diffExpanded === true && diffSplit === true && parsedDiff.hunks.length > 0
+        ? gitSplitRows(parsedDiff)
+        : null
+      const splitNodes = splitRows === null ? null : splitRows.map((row, index) => {
+        if (row.kind === 'hunk' || row.kind === 'meta') {
+          return h('div', { key: index, className: 'dsh-ce-git-split-wide' }, row.text)
+        }
+        const cell = (side) => {
+          const value = row[side]
+          const changed = row.kind !== 'context'
+          const kindClass = changed ? side === 'left' ? ' dsh-ce-git-diff-del' : ' dsh-ce-git-diff-add' : ''
+          return h('div', {
+            key: side,
+            className: `dsh-ce-git-split-cell${kindClass}`,
+            'data-empty': value === null ? 'true' : undefined,
+          },
+            h('span', { className: 'dsh-ce-git-split-no' }, value === null ? '' : String(value.no)),
+            changed && value !== null ? h('span', { className: 'dsh-ce-git-split-sign', 'aria-hidden': true }, side === 'left' ? '−' : '+') : null,
+            h('span', { className: 'dsh-ce-git-split-text' }, value === null ? '' : (value.text === '' ? ' ' : value.text)),
+          )
+        }
+        return h('div', { key: index, className: 'dsh-ce-git-split-row' }, cell('left'), cell('right'))
+      })
+      const diffView = diff === null ? null : overlayNode(h('div', {
+        className: 'dsh-ce-git-diff',
+        ref: diffBoxRef,
+        role: 'dialog',
+        'aria-label': t('git.diff'),
+        'data-path': diff.path,
+        'data-expanded': diffExpanded === true ? 'true' : undefined,
+        'data-dragging': dragging === true ? 'true' : undefined,
+        'data-resizing': resizing === true ? 'true' : undefined,
+        style: floatingStyle(diffPos),
+      },
+        h('div', {
+          className: 'dsh-ce-git-diff-head',
+          'data-drag-handle': diffExpanded === true ? 'true' : undefined,
+          title: diffExpanded === true ? t('git.dragWindow') : undefined,
+          onPointerDown: (event) => { if (diffExpanded === true) beginWindowDrag(event, setDiffPos) },
+        },
           h('span', { className: 'dsh-ce-git-title' }, `${diff.path}${diff.staged === true ? ` (${t('git.stagedLabel')})` : ''}`),
           ...diffHeadActions,
           h('span', { className: 'dsh-ce-output-spacer' }),
-          h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setDiff(null) }, t('diff.close')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-diff-expand',
+            'aria-pressed': diffExpanded === true ? 'true' : 'false',
+            title: diffExpanded === true ? t('git.diffRestore') : t('git.diffExpand'),
+            onClick: () => {
+              if (diffExpanded === true) {
+                setDiffExpanded(false)
+                setDiffPos(null)
+              } else {
+                setDiffExpanded(true)
+              }
+            },
+          }, diffExpanded === true ? t('git.diffRestore') : t('git.diffExpand')),
+          diffExpanded === true ? h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-diff-split',
+            'aria-pressed': diffSplit === true ? 'true' : 'false',
+            onClick: () => setDiffSplit((current) => !current),
+          }, diffSplit === true ? t('git.unified') : t('git.split')) : null,
+          diffExpanded === true ? h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-diff-zoom-out',
+            disabled: diffZoom <= 10,
+            title: t('git.zoomOut'),
+            onClick: () => setDiffZoom((current) => Math.max(10, current - 1)),
+          }, 'A−') : null,
+          diffExpanded === true ? h('button', {
+            type: 'button',
+            className: 'dsh-ce-btn dsh-ce-git-diff-zoom-in',
+            disabled: diffZoom >= 22,
+            title: t('git.zoomIn'),
+            onClick: () => setDiffZoom((current) => Math.min(22, current + 1)),
+          }, 'A+') : null,
+          h('button', { type: 'button', className: 'dsh-ce-btn dsh-ce-git-diff-close', onClick: () => { setDiff(null); setDiffExpanded(false); setDiffPos(null) } }, t('diff.close')),
         ),
         parsedDiff !== null && parsedDiff.hunks.length > 0 ? h('div', { className: 'dsh-ce-git-line-tools' },
           h('span', { className: 'dsh-ce-git-selected-lines' }, t('git.selectedLines', { count: selectedDiffLines.size })),
@@ -5408,8 +5704,19 @@ window.__ModuleLoader__.load({
           }, diff.staged === true ? t('git.unstageSelectedLines') : t('git.stageSelectedLines')),
         ) : null,
         diff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
-        h('pre', { className: 'dsh-ce-git-diff-body' }, ...diffLines),
-      )
+        h('pre', {
+          className: 'dsh-ce-git-diff-body',
+          style: diffExpanded === true ? { fontSize: `${diffZoom}px` } : undefined,
+        }, splitNodes === null
+          ? diffLines
+          : h('div', { className: 'dsh-ce-git-split' }, ...splitNodes)),
+        diffExpanded === true ? h('div', {
+          className: 'dsh-ce-git-diff-resize',
+          title: t('git.resizeWindow'),
+          'aria-hidden': true,
+          onPointerDown: (event) => beginWindowResize(event, setDiffPos),
+        }) : null,
+      ), diffExpanded)
 
       const conflictView = conflict === null ? null : (() => {
         const data = conflict.data
@@ -5463,15 +5770,99 @@ window.__ModuleLoader__.load({
             })
           })
         }
-        return h('div', { className: 'dsh-ce-git-diff dsh-ce-git-history-diff', role: 'dialog', 'aria-label': t('git.tabHistory'), 'data-hash': historyDiff.hash, 'data-path': historyDiff.path },
-          h('div', { className: 'dsh-ce-git-diff-head' },
+        const historySplitRows = parsed.hunks.length > 0 && historyDiffExpanded === true && diffSplit === true
+          ? gitSplitRows(parsed)
+          : null
+        const historySplitNodes = historySplitRows === null ? null : historySplitRows.map((row, index) => {
+          if (row.kind === 'hunk' || row.kind === 'meta') {
+            return h('div', { key: index, className: 'dsh-ce-git-split-wide' }, row.text)
+          }
+          const cell = (side) => {
+            const value = row[side]
+            const changed = row.kind !== 'context'
+            const kindClass = changed ? side === 'left' ? ' dsh-ce-git-diff-del' : ' dsh-ce-git-diff-add' : ''
+            return h('div', {
+              key: side,
+              className: `dsh-ce-git-split-cell${kindClass}`,
+              'data-empty': value === null ? 'true' : undefined,
+            },
+              h('span', { className: 'dsh-ce-git-split-no' }, value === null ? '' : String(value.no)),
+              changed && value !== null ? h('span', { className: 'dsh-ce-git-split-sign', 'aria-hidden': true }, side === 'left' ? '−' : '+') : null,
+              h('span', { className: 'dsh-ce-git-split-text' }, value === null ? '' : (value.text === '' ? ' ' : value.text)),
+            )
+          }
+          return h('div', { key: index, className: 'dsh-ce-git-split-row' }, cell('left'), cell('right'))
+        })
+        return overlayNode(h('div', {
+          className: 'dsh-ce-git-diff dsh-ce-git-history-diff',
+          ref: historyDiffBoxRef,
+          role: 'dialog',
+          'aria-label': t('git.tabHistory'),
+          'data-hash': historyDiff.hash,
+          'data-path': historyDiff.path,
+          'data-expanded': historyDiffExpanded === true ? 'true' : undefined,
+          'data-dragging': dragging === true ? 'true' : undefined,
+          'data-resizing': resizing === true ? 'true' : undefined,
+          style: floatingStyle(historyDiffPos),
+        },
+          h('div', {
+            className: 'dsh-ce-git-diff-head',
+            'data-drag-handle': historyDiffExpanded === true ? 'true' : undefined,
+            title: historyDiffExpanded === true ? t('git.dragWindow') : undefined,
+            onPointerDown: (event) => { if (historyDiffExpanded === true) beginWindowDrag(event, setHistoryDiffPos) },
+          },
             h('span', { className: 'dsh-ce-git-title' }, `${String(historyDiff.hash ?? '').slice(0, 7)} · ${historyDiff.path}`),
             h('span', { className: 'dsh-ce-output-spacer' }),
-            h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => setHistoryDiff(null) }, t('diff.close')),
+            h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-diff-expand',
+              'aria-pressed': historyDiffExpanded === true ? 'true' : 'false',
+              title: historyDiffExpanded === true ? t('git.diffRestore') : t('git.diffExpand'),
+              onClick: () => {
+                if (historyDiffExpanded === true) {
+                  setHistoryDiffExpanded(false)
+                  setHistoryDiffPos(null)
+                } else {
+                  setHistoryDiffExpanded(true)
+                }
+              },
+            }, historyDiffExpanded === true ? t('git.diffRestore') : t('git.diffExpand')),
+            historyDiffExpanded === true ? h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-diff-split',
+              'aria-pressed': diffSplit === true ? 'true' : 'false',
+              onClick: () => setDiffSplit((current) => !current),
+            }, diffSplit === true ? t('git.unified') : t('git.split')) : null,
+            historyDiffExpanded === true ? h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-diff-zoom-out',
+              disabled: diffZoom <= 10,
+              title: t('git.zoomOut'),
+              onClick: () => setDiffZoom((current) => Math.max(10, current - 1)),
+            }, 'A−') : null,
+            historyDiffExpanded === true ? h('button', {
+              type: 'button',
+              className: 'dsh-ce-btn dsh-ce-git-diff-zoom-in',
+              disabled: diffZoom >= 22,
+              title: t('git.zoomIn'),
+              onClick: () => setDiffZoom((current) => Math.min(22, current + 1)),
+            }, 'A+') : null,
+            h('button', { type: 'button', className: 'dsh-ce-btn', onClick: () => { setHistoryDiff(null); setHistoryDiffExpanded(false); setHistoryDiffPos(null) } }, t('diff.close')),
           ),
           historyDiff.truncated === true ? h('div', { className: 'dsh-ce-git-hint dsh-ce-git-diff-truncated' }, t('git.diffTruncated')) : null,
-          h('pre', { className: 'dsh-ce-git-diff-body' }, ...lines),
-        )
+          h('pre', {
+            className: 'dsh-ce-git-diff-body',
+            style: historyDiffExpanded === true ? { fontSize: `${diffZoom}px` } : undefined,
+          }, historySplitNodes === null
+            ? lines
+            : h('div', { className: 'dsh-ce-git-split' }, ...historySplitNodes)),
+          historyDiffExpanded === true ? h('div', {
+            className: 'dsh-ce-git-diff-resize',
+            title: t('git.resizeWindow'),
+            'aria-hidden': true,
+            onPointerDown: (event) => beginWindowResize(event, setHistoryDiffPos),
+          }) : null,
+        ), historyDiffExpanded)
       })()
 
       return h('div', { className: 'dsh-ce-git-panel', role: 'dialog', 'aria-label': t('git.title') },

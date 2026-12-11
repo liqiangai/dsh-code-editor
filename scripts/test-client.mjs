@@ -6698,6 +6698,87 @@ check('git: the diff overlay renders file/hunk/add/del lines',
   && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-hunk')).length >= 1
   && find(gitDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-file')).length >= 1,
   String(gitDiffBody !== undefined))
+const gitDiffExpandButton = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-expand'))[0]
+const gitDiffBodyNode = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-body'))[0]
+check('git: the diff offers an expand toggle that starts off',
+  gitDiffExpandButton() !== undefined && gitDiffExpandButton().props['aria-pressed'] === 'false',
+  String(gitDiffExpandButton()?.props?.['aria-pressed']))
+gitDiffExpandButton()?.props?.onClick?.()
+gitTree = await paint()
+check('git: expanding marks the overlay expanded and reveals split/zoom controls',
+  gitDiffNode()?.props?.['data-expanded'] === 'true'
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-split')).length === 1
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-zoom-in')).length === 1
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-zoom-out')).length === 1)
+check('git: the expanded body uses the larger default font size',
+  gitDiffBodyNode()?.props?.style?.fontSize === '12.5px', String(gitDiffBodyNode()?.props?.style?.fontSize))
+find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-split'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git: side-by-side renders two columns with numbered cells',
+  find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split')).length === 1
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-cell')).length >= 2
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-no')).length >= 2,
+  String(find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-cell')).length))
+const splitCellHas = (name) => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-cell') && classIncludes(element, name)).length
+check('git: side-by-side cells keep the add/del colour classes and +/- signs',
+  splitCellHas('dsh-ce-git-diff-add') >= 1 && splitCellHas('dsh-ce-git-diff-del') >= 1
+  && find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-sign')).length >= 2,
+  JSON.stringify({ add: splitCellHas('dsh-ce-git-diff-add'), del: splitCellHas('dsh-ce-git-diff-del'), signs: find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-sign')).length }))
+check('git: add/del rows carry a background tint, not only a text colour',
+  source.includes('var(--dsw-alias-file-diff-added-marker) 20%,transparent')
+  && source.includes('var(--dsw-alias-file-diff-deleted-marker) 20%,transparent')
+  && source.includes('background:rgba(46,160,67,.18)')
+  && source.includes('inset 3px 0 0 var(--dsw-alias-file-diff-added-marker'))
+find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-zoom-in'))[0]?.props?.onClick?.()
+gitTree = await paint()
+check('git: zooming in enlarges the diff text', gitDiffBodyNode()?.props?.style?.fontSize === '13.5px', String(gitDiffBodyNode()?.props?.style?.fontSize))
+const diffHeadNode = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-head'))[0]
+check('git: the expanded diff head is a drag handle with a hint',
+  diffHeadNode()?.props?.['data-drag-handle'] === 'true' && typeof diffHeadNode()?.props?.onPointerDown === 'function',
+  String(diffHeadNode()?.props?.['data-drag-handle']))
+const fakeDiffBox = { getBoundingClientRect: () => ({ left: 20, top: 30, width: 800, height: 600 }) }
+const fakeHandle = { closest: (selector) => (selector === '.dsh-ce-git-diff' ? fakeDiffBox : null) }
+diffHeadNode()?.props?.onPointerDown?.({
+  button: 0, clientX: 600, clientY: 300, target: {}, currentTarget: fakeHandle, preventDefault() {},
+})
+gitTree = await paint()
+check('git: dragging pins the expanded diff to an explicit position and size',
+  gitDiffNode()?.props?.style?.left === '20px' && gitDiffNode()?.props?.style?.top === '30px'
+  && gitDiffNode()?.props?.style?.width === '800px' && gitDiffNode()?.props?.style?.height === '600px'
+  && gitDiffNode()?.props?.['data-dragging'] === 'true',
+  JSON.stringify(gitDiffNode()?.props?.style ?? null))
+dispatchWindowEvent('pointermove', { clientX: 700, clientY: 340 })
+gitTree = await paint()
+check('git: the window follows the pointer while dragging',
+  gitDiffNode()?.props?.style?.left === '120px' && gitDiffNode()?.props?.style?.top === '70px',
+  JSON.stringify(gitDiffNode()?.props?.style ?? null))
+dispatchWindowEvent('pointerup', {})
+gitTree = await paint()
+check('git: releasing the pointer ends the drag', gitDiffNode()?.props?.['data-dragging'] === undefined)
+const diffResizeGrip = () => find(gitDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-resize'))[0]
+check('git: the expanded diff exposes a corner resize grip',
+  diffResizeGrip() !== undefined && typeof diffResizeGrip().props?.onPointerDown === 'function')
+const fakeResizeBox = { getBoundingClientRect: () => ({ left: 20, top: 30, width: 800, height: 600 }) }
+diffResizeGrip()?.props?.onPointerDown?.({
+  button: 0, clientX: 600, clientY: 300,
+  currentTarget: { closest: (selector) => (selector === '.dsh-ce-git-diff' ? fakeResizeBox : null) },
+  preventDefault() {},
+})
+gitTree = await paint()
+check('git: the resize grip pins the window rect', gitDiffNode()?.props?.style?.width === '800px' && gitDiffNode()?.props?.style?.height === '600px')
+dispatchWindowEvent('pointermove', { clientX: 700, clientY: 360 })
+gitTree = await paint()
+check('git: resizing follows the pointer', gitDiffNode()?.props?.style?.width === '900px' && gitDiffNode()?.props?.style?.height === '660px',
+  JSON.stringify(gitDiffNode()?.props?.style ?? null))
+dispatchWindowEvent('pointerup', {})
+gitTree = await paint()
+check('git: releasing the corner ends the resize', gitDiffNode()?.props?.['data-resizing'] === undefined)
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git: Escape restores the inline diff and keeps it open',
+  gitDiffNode() !== undefined && gitDiffNode()?.props?.['data-expanded'] === undefined
+  && gitDiffNode()?.props?.style === undefined,
+  String(gitDiffNode()?.props?.['data-expanded']))
 find(gitDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
 gitTree = await paint()
 check('git: closing the diff returns to the change list', gitDiffNode() === undefined && gitRows().length === 3)
@@ -7273,6 +7354,26 @@ check('git history: clicking a file opens that commit file diff',
   && find(gitHistoryDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-del')).length >= 1
   && find(gitHistoryDiffNode(), (element) => classIncludes(element, 'dsh-ce-git-diff-hunk')).length >= 1,
   JSON.stringify(calls.filter((call) => call.path.endsWith('/git/show')).slice(-1)[0] ?? null))
+const historyExpandButton = () => find(gitHistoryDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-expand'))[0]
+historyExpandButton()?.props?.onClick?.()
+gitTree = await paint()
+check('git history: the commit diff can be expanded like the working-tree diff',
+  gitHistoryDiffNode()?.props?.['data-expanded'] === 'true',
+  String(gitHistoryDiffNode()?.props?.['data-expanded']))
+const historySplitButton = () => find(gitHistoryDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-diff-split'))[0]
+if (historySplitButton()?.props?.['aria-pressed'] === 'true') {
+  historySplitButton()?.props?.onClick?.()
+  gitTree = await paint()
+}
+historySplitButton()?.props?.onClick?.()
+gitTree = await paint()
+check('git history: the expanded commit diff renders side by side',
+  find(gitHistoryDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-cell')).length >= 2,
+  String(find(gitHistoryDiffNode() ?? {}, (element) => classIncludes(element, 'dsh-ce-git-split-cell')).length))
+dispatchWindowEvent('keydown', { key: 'Escape', preventDefault() {} })
+gitTree = await paint()
+check('git history: Escape collapses the expanded commit diff but keeps it open',
+  gitHistoryDiffNode() !== undefined && gitHistoryDiffNode()?.props?.['data-expanded'] === undefined)
 find(gitHistoryDiffNode(), (element) => element.type === 'button' && labelOf(element).includes('关闭差异'))[0]?.props?.onClick?.()
 gitTree = await paint()
 check('git history: closing the history diff returns to the history list', gitHistoryDiffNode() === undefined)
@@ -8073,8 +8174,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 430 keys each',
-  rev51Zh.length === 430 && rev51En.length === 430
+check('tester 0.18.1: zh/en dictionaries stay in sync at 438 keys each',
+  rev51Zh.length === 438 && rev51En.length === 438
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
