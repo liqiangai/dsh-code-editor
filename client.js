@@ -427,6 +427,7 @@ window.__ModuleLoader__.load({
       'tree.deleteConfirm': '将「{path}」移到回收站（可恢复）？\n\n原位置：{path}',
       'tree.deleteRecursive': '「{path}」不是空目录，要连同其中的内容一起删除吗？',
       'find.placeholder': '查找',
+      'find.button': '在文件中查找',
       'find.replacePlaceholder': '替换',
       'find.next': '下一个（Enter）',
       'find.prev': '上一个（Shift+Enter）',
@@ -859,6 +860,7 @@ window.__ModuleLoader__.load({
       'tree.deleteConfirm': 'Move "{path}" to the recycle bin (restorable)?\n\nOriginal location: {path}',
       'tree.deleteRecursive': '"{path}" is not empty. Delete everything inside too?',
       'find.placeholder': 'Find',
+      'find.button': 'Find in file',
       'find.replacePlaceholder': 'Replace',
       'find.next': 'Next (Enter)',
       'find.prev': 'Previous (Shift+Enter)',
@@ -3149,6 +3151,8 @@ window.__ModuleLoader__.load({
 .dsh-ce-find-count{min-width:46px;text-align:center;font-size:11px;color:var(--dsw-alias-label-secondary);font-family:var(--ce-mono)}
 .dsh-ce-find-case[data-active='true'],.dsh-ce-find-word[data-active='true'],.dsh-ce-find-regex[data-active='true'],.dsh-ce-search-case[data-active='true'],.dsh-ce-search-word[data-active='true']{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
 .dsh-ce-find-hint{font-size:10.5px;color:var(--dsw-alias-state-warn-primary);white-space:nowrap}
+.dsh-ce-find-hit{background:var(--dsw-alias-bg-document-selection);color:inherit;border-radius:2px;padding:0}
+.dsh-ce-find-hit-active{outline:1px solid var(--dsw-alias-brand-primary);outline-offset:-1px;border-radius:2px}
 .dsh-ce-find-close{font-size:14px;line-height:1;padding:0 6px}
 
 /* --- workspace search panel --------------------------------------------- */
@@ -4003,16 +4007,58 @@ window.__ModuleLoader__.load({
     /* Editor                                                              */
     /* ------------------------------------------------------------------ */
 
-    function highlightNodes(code, language) {
-      const family = familyOf(language)
-      if (code.length > HIGHLIGHT_LIMIT || family === 'text') return [h('span', { key: 'plain' }, code)]
-      const tokens = highlight(code, family)
-      return tokens.map((token, index) => token.cls
-        ? h('span', { key: index, className: `dsh-ce-${token.cls}` }, token.text)
-        : h('span', { key: index }, token.text))
+    const NO_FIND_MATCHES = []
+
+    /** Split highlighted tokens at the find-match boundaries and wrap the hits. */
+    function highlightWithMatches(tokens, matches, activeStart) {
+      const nodes = []
+      let key = 0
+      let offset = 0
+      let index = 0
+      const pushPlain = (token, text) => {
+        if (text === '') return
+        nodes.push(token.cls
+          ? h('span', { key: key++, className: `dsh-ce-${token.cls}` }, text)
+          : h('span', { key: key++ }, text))
+      }
+      for (const token of tokens) {
+        const piece = typeof token.text === 'string' ? token.text : ''
+        const end = offset + piece.length
+        let at = offset
+        while (at < end && index < matches.length) {
+          const match = matches[index]
+          if (match.end <= at) { index += 1; continue }
+          if (match.start >= end) break
+          const from = Math.max(match.start, at)
+          const to = Math.min(match.end, end)
+          pushPlain(token, piece.slice(at - offset, from - offset))
+          nodes.push(h('mark', {
+            key: key++,
+            className: match.start === activeStart ? 'dsh-ce-find-hit dsh-ce-find-hit-active' : 'dsh-ce-find-hit',
+          }, piece.slice(from - offset, to - offset)))
+          at = to
+          if (to >= match.end) index += 1
+        }
+        pushPlain(token, piece.slice(at - offset))
+        offset = end
+      }
+      return nodes
     }
 
-    function CodeEditor({ text, language, onChange, onScrollState, textareaRef, preRef: injectedPreRef, onSelectionChange, onSelectionClear, onSelectionContextMenu }) {
+    function highlightNodes(code, language, matches = NO_FIND_MATCHES, activeStart = null) {
+      const family = familyOf(language)
+      const tokens = code.length > HIGHLIGHT_LIMIT || family === 'text'
+        ? [{ text: code, cls: null }]
+        : highlight(code, family)
+      if (matches.length === 0) {
+        return tokens.map((token, index) => token.cls
+          ? h('span', { key: index, className: `dsh-ce-${token.cls}` }, token.text)
+          : h('span', { key: index }, token.text))
+      }
+      return highlightWithMatches(tokens, matches, activeStart)
+    }
+
+    function CodeEditor({ text, language, onChange, onScrollState, textareaRef, preRef: injectedPreRef, onSelectionChange, onSelectionClear, onSelectionContextMenu, findMatches = NO_FIND_MATCHES, findActiveStart = null }) {
       const internalPreRef = useRef(null)
       const gutterRef = useRef(null)
       // Tests can inject a pre ref to observe the scroll bridge without a real DOM.
@@ -4020,7 +4066,7 @@ window.__ModuleLoader__.load({
       const scrollStateRef = useRef(onScrollState)
       scrollStateRef.current = onScrollState
       const lineCount = useMemo(() => text.split('\n').length, [text])
-      const highlighted = useMemo(() => highlightNodes(text, language), [text, language])
+      const highlighted = useMemo(() => highlightNodes(text, language, findMatches, findActiveStart), [text, language, findMatches, findActiveStart])
 
       // `sync` must stay stable across renders: it used to depend on the inline
       // onScrollState callback, which would make the effect below run on every render.
@@ -7973,6 +8019,7 @@ window.__ModuleLoader__.load({
                 )),
               ),
               h('div', { className: 'dsh-ce-actions', role: 'toolbar', 'aria-label': t('panel.actionsMenu') },
+                actionButton('find', ceIcon('search'), t('find.button'), active === null || active.mode === MODE_PREVIEW || active.mode === MODE_PDF || active.mode === MODE_VIEW, () => { if (findOpen) closeFind(); else openFindBar() }, findOpen),
                 actionButton('save', ceIcon('save'), t('panel.save'), root === '' || active === null, () => void saveActive(false)),
                 actionButton('run', ceIcon('play'), t('run.label'), active === null || !/\.py$/i.test(active.path), () => void runCurrent('file')),
                 actionButton('test', ceIcon('check'), t('run.test'), active === null || !/\.py$/i.test(active.path), openTests),
@@ -8076,6 +8123,8 @@ window.__ModuleLoader__.load({
                       : h(CodeEditor, {
                         text: active.text,
                         language: active.mode === MODE_TEXT ? 'text' : language,
+                        findMatches: findOpen ? findMatches : NO_FIND_MATCHES,
+                        findActiveStart: findOpen && findMatches.length > 0 ? findMatches[findPosition]?.start ?? null : null,
                         textareaRef,
                         onChange: (next) => {
                           pushUndoSnapshot(active.text)

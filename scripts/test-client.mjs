@@ -1700,6 +1700,18 @@ check('tree: cancelling the delete confirmation never calls the host',
 /* ---- in-file find and replace (Ctrl/Cmd+F) ---------------------------------- */
 nodeByTitle(opsTree, 'find.txt')?.props?.onClick?.()
 opsTree = await paint()
+const findToolbarButton = () => find(opsTree, (element) => element.props?.['data-act'] === 'find')[0]
+check('find: the toolbar exposes a find button with a localised label',
+  findToolbarButton() !== undefined && findToolbarButton().props.title === '在文件中查找',
+  String(findToolbarButton()?.props?.title))
+findToolbarButton()?.props?.onClick?.()
+opsTree = await paint()
+check('find: the toolbar button opens the find bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1)
+findToolbarButton()?.props?.onClick?.()
+opsTree = await paint()
+check('find: pressing the toolbar button again closes the bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 0)
+findToolbarButton()?.props?.onClick?.()
+opsTree = await paint()
 dispatchKey(opsTree, { key: 'f', ctrlKey: true, preventDefault() {} })
 opsTree = await paint()
 check('find: Ctrl/Cmd+F opens the find bar', find(opsTree, (element) => classIncludes(element, 'dsh-ce-find')).length === 1)
@@ -1709,9 +1721,16 @@ find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.prop
 opsTree = await paint()
 opsTree = await paint()
 check('find: the match count is shown as 1/3', findCountLabel(opsTree) === '1/3', findCountLabel(opsTree))
+const findHits = () => find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-hit'))
+const findActiveHit = () => find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-hit-active'))[0]
+check('find: every match is highlighted in the code layer', findHits().length === 3, String(findHits().length))
+check('find: exactly one highlighted match is active and it is the first one',
+  findHits().indexOf(findActiveHit()) === 0, String(findHits().indexOf(findActiveHit())))
 find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-next'))[0]?.props?.onClick?.()
 opsTree = await paint()
 check('find: next moves the counter to 2/3', findCountLabel(opsTree) === '2/3', findCountLabel(opsTree))
+check('find: stepping forward moves the active highlight to the second match',
+  findHits().indexOf(findActiveHit()) === 1, String(findHits().indexOf(findActiveHit())))
 find(opsTree, (element) => classIncludes(element, 'dsh-ce-find-query'))[0]?.props?.onKeyDown?.({ key: 'Enter', shiftKey: true, preventDefault() {} })
 opsTree = await paint()
 check('find: Shift+Enter steps back to 1/3', findCountLabel(opsTree) === '1/3', findCountLabel(opsTree))
@@ -7964,9 +7983,9 @@ v2Tree = await paint()
 
 const v2Tabbar = find(v2Tree, (element) => classIncludes(element, 'dsh-ce-tabbar'))[0]
 const v2Actions = find(v2Tabbar ?? {}, (element) => classIncludes(element, 'dsh-ce-actions'))[0]
-check('v2: the tab bar has a fixed right-side action area with five buttons',
+check('v2: the tab bar has a fixed right-side action area with six buttons',
   v2Tabbar !== undefined && v2Actions !== undefined
-  && find(v2Actions, (element) => element.type === 'button').length === 5
+  && find(v2Actions, (element) => element.type === 'button').length === 6
   && find(v2Actions, (element) => classIncludes(element, 'dsh-ce-act-more')).length === 1
   && v2Css.includes('.dsh-ce-actions{display:flex') && v2Css.includes('flex:none'),
   String(find(v2Actions, (element) => element.type === 'button').length))
@@ -8054,8 +8073,8 @@ for (let attempt = 0; attempt < 5; attempt += 1) await rev51Esc()
 // 1. i18n parity: both dictionaries carry the same complete key set.
 const rev51Zh = Object.keys(dictionaries.zh ?? {})
 const rev51En = Object.keys(dictionaries.en ?? {})
-check('tester 0.18.1: zh/en dictionaries stay in sync at 429 keys each',
-  rev51Zh.length === 429 && rev51En.length === 429
+check('tester 0.18.1: zh/en dictionaries stay in sync at 430 keys each',
+  rev51Zh.length === 430 && rev51En.length === 430
   && rev51Zh.every((key) => rev51En.includes(key))
   && rev51En.every((key) => rev51Zh.includes(key))
   && rev51Zh.every((key) => String(dictionaries.zh[key]).trim() !== '')
@@ -8217,7 +8236,7 @@ const rev51Controls = [
   ...find(rev51TreeHeadNode, (element) => element.type === 'button'),
 ]
 check('tester 0.18.1: nav, action and tree-head controls stay clickable at narrow widths',
-  rev51Controls.length === 13 && rev51Controls.every((control) => typeof control.props?.onClick === 'function'),
+  rev51Controls.length === 14 && rev51Controls.every((control) => typeof control.props?.onClick === 'function'),
   JSON.stringify({ controls: rev51Controls.length, clickable: rev51Controls.filter((control) => typeof control.props?.onClick === 'function').length }))
 
 // 9. Tree-head icons: refresh refetches, collapse closes children, new-file/new-folder open dialogs.

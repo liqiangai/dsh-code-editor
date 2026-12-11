@@ -1,6 +1,6 @@
 {
   "name": "dsh-code-editor",
-  "version": "0.21.3",
+  "version": "0.21.4",
   "private": true,
   "type": "module",
   "description": "A VS Code-style code editor in the DSH Web right sidebar: file tree, tabs, view modes, PDF/CSV/XLSX/HTML/media/image viewers, follow-along changes with diffs, Python environment selection and run/test with captured output.",
